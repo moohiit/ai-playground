@@ -13,6 +13,8 @@ export const metadata: Metadata = {
   title: "AI Playground",
   description:
     "A collection of Generative AI projects in one place — resume matching, SQL generation, expense tracking, and more.",
+  authors: [{ name: "Mohit Patel", url: "https://mohitpatel.org" }],
+  creator: "Mohit Patel",
 };
 
 export default function RootLayout({
@@ -28,7 +30,16 @@ export default function RootLayout({
             <SiteHeader />
             <main className="flex-1 py-8">{children}</main>
             <footer className="border-t border-zinc-800 py-6 text-center text-xs text-zinc-500">
-              Built with Next.js, Tailwind & Gemini — free tier friendly.
+              Built by{" "}
+              <a
+                href="https://mohitpatel.org"
+                target="_blank"
+                rel="author noopener"
+                className="font-medium text-zinc-300 hover:text-white hover:underline"
+              >
+                Mohit Patel
+              </a>{" "}
+              with Next.js, Tailwind & Gemini — free tier friendly.
             </footer>
           </div>
         </Providers>
