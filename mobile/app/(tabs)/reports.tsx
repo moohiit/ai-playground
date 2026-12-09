@@ -24,6 +24,7 @@ import {
   type QuickRange,
 } from "../../components/reportControls";
 
+import { Glass } from "../../components/glass";
 type Scope = "all" | "personal" | "group";
 type Settled = "all" | "false" | "true";
 
@@ -308,11 +309,11 @@ export default function ReportsTab() {
             <ActivityIndicator color="#6366f1" />
           </View>
         ) : !summary || summary.totalCount === 0 ? (
-          <View className="items-center rounded-2xl border border-white/10 bg-white/[0.03] py-12">
+          <Glass className="items-center py-12">
             <Text className="text-sm text-zinc-400">
               {hasFilters ? "No expenses match these filters." : "No expenses yet."}
             </Text>
-          </View>
+          </Glass>
         ) : (
           <ReportBody summary={summary} baseCurrency={baseCurrency} />
         )}

@@ -7,11 +7,13 @@ import {
   Text,
   View,
 } from "react-native";
+import type { ScrollViewInstance } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { useAuth } from "../../lib/auth";
 import { AppBackground, Input } from "../../components/ui";
 
+import { Glass } from "../../components/glass";
 type Msg = { role: "user" | "assistant"; content: string };
 
 const STARTERS = [
@@ -27,7 +29,8 @@ export default function CoachScreen() {
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
-  const scrollRef = useRef<ScrollView>(null);
+  // RN 0.88: ScrollView is a function component; its ref is the instance type.
+  const scrollRef = useRef<ScrollViewInstance>(null);
 
   async function send(text: string) {
     const content = text.trim();
@@ -101,9 +104,9 @@ export default function CoachScreen() {
           )}
           {sending && (
             <View className="items-start">
-              <View className="rounded-2xl border border-white/10 bg-white/[0.05] px-4 py-2.5">
+              <Glass className="px-4 py-2.5">
                 <Text className="text-sm text-zinc-500">Thinking…</Text>
-              </View>
+              </Glass>
             </View>
           )}
         </ScrollView>

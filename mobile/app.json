@@ -69,8 +69,9 @@
         "expo-build-properties",
         {
           "android": {
-            "enableMinifyInReleaseBuilds": false,
-            "enableShrinkResourcesInReleaseBuilds": false
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true,
+            "extraProguardRules": "# Build 15 (1.11.0) outage, 2026-09-11: expo-modules' Record converter reads\n# @Field properties through kotlin-reflect, which needs kotlin.Metadata and the\n# runtime annotations. With them stripped, every expo-secure-store call threw\n# and nobody could log in. Keep both, and SecureStore wholesale.\n-keep class kotlin.Metadata { *; }\n-keepattributes RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations,AnnotationDefault,Signature,InnerClasses,EnclosingMethod\n-keepclassmembers class * implements expo.modules.kotlin.records.Record { *; }\n-keep class expo.modules.securestore.** { *; }\n-keep class expo.modules.kotlin.records.** { *; }\n-keep class expo.modules.kotlin.types.** { *; }\n-dontwarn kotlin.reflect.jvm.internal.**"
           }
         }
       ],
@@ -84,7 +85,8 @@
           "resizeMode": "contain",
           "imageWidth": 200
         }
-      ]
+      ],
+      "./plugins/withR8Optimize"
     ],
     "experiments": {
       "typedRoutes": true

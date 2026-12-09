@@ -32,9 +32,36 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
 
+// The phone tab bar shows these four plus More (the rest live in a sheet).
+const PHONE_TABS = ["Dashboard", "Groups", "Budgets", "Notes"] as const;
+
+function MoreIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="1.2" />
+      <circle cx="19" cy="12" r="1.2" />
+      <circle cx="5" cy="12" r="1.2" />
+    </svg>
+  );
+}
+
+/** Four glows drifting behind the app — see .splitzy-aurora in globals.css. */
+function Aurora() {
+  return (
+    <div className="splitzy-aurora" aria-hidden="true">
+      <span />
+      <span />
+      <span />
+      <span />
+    </div>
+  );
+}
+
 export function ExpenseApp() {
   const { user, loading } = useAuth();
   const [tab, setTab] = useState<Tab>("Dashboard");
+  // iPhone: the More sheet behind the fifth tab.
+  const [moreOpen, setMoreOpen] = useState(false);
   // A clicked notification names a tab and, for group pushes, a group.
   const [openGroupId, setOpenGroupId] = useState<string | null>(null);
 
@@ -73,7 +100,9 @@ export function ExpenseApp() {
 
   if (!user) {
     return (
-      <div className="relative overflow-hidden rounded-2xl border border-zinc-800/80 bg-gradient-to-b from-zinc-900/60 to-zinc-950/40 p-12 text-center backdrop-blur-sm">
+      <div className="splitzy">
+      <Aurora />
+      <div className="glass relative overflow-hidden rounded-3xl p-12 text-center">
         <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-brand-500/60 to-transparent" />
         <div className="pointer-events-none absolute left-1/2 top-1/2 h-64 w-64 -translate-x-1/2 -translate-y-1/2 rounded-full bg-brand-500/10 blur-3xl" />
         <div className="relative">
@@ -96,21 +125,32 @@ export function ExpenseApp() {
           </a>
         </div>
       </div>
+      </div>
     );
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <nav className="relative flex gap-1 overflow-x-auto rounded-xl border border-zinc-800/80 bg-zinc-900/40 p-1 backdrop-blur-sm [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    // Liquid Glass (redesign, Dec 2026): an aurora fixed behind the app, and a
+    // glass tab bar — floating at the bottom on phones, sticky at the top on
+    // larger screens. pb-28 keeps the last card clear of the phone bar.
+    <div className="splitzy splitzy-app relative flex flex-col gap-6">
+      <Aurora />
+
+      {/* Tablet and desktop: every section in one sticky glass bar. */}
+      <nav
+        aria-label="Splitzy sections"
+        className="glass sticky top-3 z-40 hidden gap-1 overflow-x-auto rounded-2xl p-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex"
+      >
         {TABS.map(({ id, icon: Icon }) => (
           <button
             key={id}
             onClick={() => setTab(id)}
+            aria-current={tab === id ? "page" : undefined}
             className={cn(
-              "relative flex flex-1 shrink-0 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-all sm:flex-none",
+              "relative flex shrink-0 items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition-all duration-300",
               tab === id
-                ? "bg-gradient-to-br from-brand-600 to-brand-500 text-white shadow-lg shadow-brand-500/30"
-                : "text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-100"
+                ? "glass-active text-white"
+                : "text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100"
             )}
           >
             <Icon />
@@ -118,6 +158,83 @@ export function ExpenseApp() {
           </button>
         ))}
       </nav>
+
+      {/* iPhone: a floating glass tab bar above the home indicator — four
+          sections and More, like the app — with the rest in a sheet. */}
+      <nav
+        aria-label="Splitzy sections"
+        className="splitzy-tabbar glass fixed inset-x-3 z-40 flex rounded-[26px] p-1.5 sm:hidden"
+      >
+        {PHONE_TABS.map((id) => {
+          const Icon = TABS.find((t) => t.id === id)!.icon;
+          return (
+            <button
+              key={id}
+              onClick={() => {
+                setTab(id);
+                setMoreOpen(false);
+              }}
+              aria-current={tab === id ? "page" : undefined}
+              className={cn(
+                "flex min-h-[52px] flex-1 flex-col items-center justify-center gap-0.5 rounded-[20px] text-[10.5px] font-semibold transition-all duration-300",
+                tab === id ? "glass-active text-white" : "text-zinc-400 active:scale-95"
+              )}
+            >
+              <Icon />
+              <span>{id === "Dashboard" ? "Home" : id}</span>
+            </button>
+          );
+        })}
+        <button
+          onClick={() => setMoreOpen((v) => !v)}
+          aria-expanded={moreOpen}
+          aria-haspopup="dialog"
+          className={cn(
+            "flex min-h-[52px] flex-1 flex-col items-center justify-center gap-0.5 rounded-[20px] text-[10.5px] font-semibold transition-all duration-300",
+            moreOpen || !PHONE_TABS.includes(tab as (typeof PHONE_TABS)[number])
+              ? "glass-active text-white"
+              : "text-zinc-400 active:scale-95"
+          )}
+        >
+          <MoreIcon />
+          <span>{PHONE_TABS.includes(tab as (typeof PHONE_TABS)[number]) ? "More" : tab}</span>
+        </button>
+      </nav>
+
+      {moreOpen && (
+        <div className="fixed inset-0 z-30 sm:hidden" onClick={() => setMoreOpen(false)}>
+          <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" />
+          <div
+            role="dialog"
+            aria-label="More sections"
+            onClick={(e) => e.stopPropagation()}
+            className="splitzy-sheet glass-strong absolute inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+84px)] animate-fade-up rounded-[28px] p-3"
+          >
+            <div className="grid grid-cols-3 gap-2">
+              {TABS.filter((t) => !PHONE_TABS.includes(t.id as (typeof PHONE_TABS)[number])).map(
+                ({ id, icon: Icon }) => (
+                  <button
+                    key={id}
+                    onClick={() => {
+                      setTab(id);
+                      setMoreOpen(false);
+                    }}
+                    className={cn(
+                      "flex min-h-[72px] flex-col items-center justify-center gap-1.5 rounded-2xl text-xs font-medium transition-all",
+                      tab === id
+                        ? "glass-active text-white"
+                        : "bg-white/[0.04] text-zinc-300 active:scale-95"
+                    )}
+                  >
+                    <Icon />
+                    <span>{id}</span>
+                  </button>
+                )
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Outside the keyed wrapper below, so switching tabs does not remount it. */}
       {tab === "Dashboard" && <PushBanner />}

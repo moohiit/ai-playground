@@ -20,6 +20,9 @@ import { formatMoney } from "../../lib/currency";
 import { formatDay, localISODate } from "../../lib/dates";
 import { getBaseCurrency } from "../../lib/prefs";
 
+import { Glass, GlassSegmented } from "../../components/glass";
+import { useCountUp } from "../../lib/useCountUp";
+import { theme } from "../../lib/theme";
 const shortDate = (iso: string) =>
   new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 
@@ -294,30 +297,14 @@ export default function Dashboard() {
             <ActivityIndicator color="#6366f1" />
           </View>
         ) : !summary ? (
-          <View className="items-center rounded-2xl border border-white/10 bg-white/[0.03] py-12">
+          <Glass className="items-center py-12">
             <Text className="text-sm text-zinc-400">Couldn’t load analytics.</Text>
-          </View>
+          </Glass>
         ) : (
           <>
             {/* Scope switcher */}
             <Animated.View entering={FadeInDown.duration(400)}>
-              <View className="flex-row gap-1 rounded-xl border border-white/10 bg-zinc-900/50 p-1">
-                {VIEW_TABS.map((t) => (
-                  <Pressable
-                    key={t.id}
-                    onPress={() => setView(t.id)}
-                    className={`flex-1 rounded-lg py-2 ${view === t.id ? "bg-brand-600" : ""}`}
-                  >
-                    <Text
-                      className={`text-center text-[13px] font-semibold ${
-                        view === t.id ? "text-white" : "text-zinc-400"
-                      }`}
-                    >
-                      {t.label}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
+              <GlassSegmented options={VIEW_TABS} value={view} onChange={setView} />
             </Animated.View>
 
             {/* Hero */}
@@ -330,9 +317,7 @@ export default function Dashboard() {
                     entries in full + only my split of every group entry).
                     Overall — the same entries including every other member's
                     share — sits below so both numbers stay comparable. */}
-                <Text className="mt-1 text-4xl font-extrabold text-emerald-300">
-                  {fmt(cur!.myShare)}
-                </Text>
+                <HeroFigure value={cur!.myShare} format={fmt} />
                 <Text className="mt-0.5 text-xs text-zinc-300">
                   {cur!.totalCount} entries · {cur!.daysCovered} days
                   {view === "settled" && lastPersonalSettle
@@ -527,7 +512,7 @@ export default function Dashboard() {
 
             {insights && (insights.subscriptions.length > 0 || insights.anomalies.length > 0) && (
               <Animated.View entering={FadeInDown.duration(400).delay(120)}>
-                <View className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+                <Glass className="p-4">
                   <Text className="mb-3 text-sm font-semibold text-zinc-100">💡 Insights</Text>
                   <View className="gap-2">
                     {insights.subscriptions.slice(0, 4).map((s) => (
@@ -558,7 +543,7 @@ export default function Dashboard() {
                       </View>
                     ))}
                   </View>
-                </View>
+                </Glass>
               </Animated.View>
             )}
 
@@ -751,7 +736,7 @@ function Stat({
         STAT_ACCENTS.length
     ];
   return (
-    <View className="min-w-[45%] flex-1 overflow-hidden rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+    <Glass className="min-w-[45%] flex-1 overflow-hidden p-4">
       <View style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 3, backgroundColor: accent }} />
       <Text className="text-[12px] uppercase tracking-wider text-zinc-500">
         {label}
@@ -766,7 +751,7 @@ function Stat({
           <Text className="text-[11px] text-zinc-500">mine</Text>
         </View>
       )}
-    </View>
+    </Glass>
   );
 }
 
@@ -825,10 +810,29 @@ function MiniStat({
 function Panel({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <Animated.View entering={FadeInDown.duration(400).delay(160)}>
-      <View className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+      <Glass className="p-4">
         <Text className="mb-3 text-sm font-semibold text-zinc-100">{title}</Text>
         {children}
-      </View>
+      </Glass>
     </Animated.View>
+  );
+}
+
+/** The headline figure: counts up to its value and glows softly. */
+function HeroFigure({ value, format }: { value: number; format: (n: number) => string }) {
+  const shown = useCountUp(value);
+  return (
+    <Text
+      className="mt-1 text-4xl font-extrabold"
+      style={{
+        color: theme.money.owed,
+        textShadowColor: "rgba(92,242,181,0.55)",
+        textShadowOffset: { width: 0, height: 0 },
+        textShadowRadius: 18,
+        fontVariant: ["tabular-nums"],
+      }}
+    >
+      {format(shown)}
+    </Text>
   );
 }

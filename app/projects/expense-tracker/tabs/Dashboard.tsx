@@ -1211,11 +1211,11 @@ function StatCard({
   footer?: ReactNode;
 }) {
   return (
-    <div className="relative overflow-hidden rounded-xl border border-zinc-800/80 bg-gradient-to-b from-zinc-900/60 to-zinc-950/40 p-5 backdrop-blur-sm">
+    <div className="glass relative overflow-hidden rounded-2xl p-5 transition-transform duration-300 hover:-translate-y-0.5">
       <div
         className={cn(
           "pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r to-transparent",
-          accent ?? "from-brand-500/40"
+          accent ?? "from-brand-500/60"
         )}
       />
       <div className="text-[11px] uppercase tracking-wider text-zinc-500">
@@ -1223,7 +1223,7 @@ function StatCard({
       </div>
       <div
         className={cn(
-          "mt-1 text-2xl font-bold tabular-nums",
+          "mt-1 text-2xl font-bold tabular-nums [text-shadow:0_0_18px_rgba(139,124,255,0.35)]",
           valueClassName ?? "text-zinc-100"
         )}
       >
@@ -1364,10 +1364,10 @@ function FilterChip({
       type="button"
       onClick={onClick}
       className={cn(
-        "rounded-lg border px-3 py-1.5 text-xs font-medium capitalize transition-all",
+        "rounded-full border px-3.5 py-1.5 text-xs font-medium capitalize transition-all duration-300",
         active
-          ? "border-brand-500/60 bg-brand-500/15 text-brand-500 shadow-[0_0_20px_-5px_rgba(99,102,241,0.5)]"
-          : "border-zinc-800 bg-zinc-900/40 text-zinc-400 hover:-translate-y-0.5 hover:border-zinc-600 hover:text-zinc-200"
+          ? "glass-active border-transparent text-white"
+          : "border-white/10 bg-white/[0.04] text-zinc-400 backdrop-blur-md hover:bg-white/[0.08] hover:text-zinc-100"
       )}
     >
       {children}

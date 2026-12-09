@@ -430,18 +430,22 @@ export function AddExpenseModal({ onClose, onSaved, preselectedGroupId, editExpe
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+      // Portalled to <body>, so it carries .splitzy itself for the glass
+      // styles. On iPhone it is a bottom sheet; centred from sm up.
+      className="splitzy fixed inset-0 z-[9999] flex items-end justify-center bg-black/60 backdrop-blur-sm sm:items-center sm:p-4"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-lg overflow-hidden rounded-2xl border border-zinc-800/80 bg-zinc-950 shadow-2xl shadow-brand-500/10"
+        className="glass-sheet sheet-safe relative flex max-h-[94dvh] w-full max-w-lg animate-fade-up flex-col overflow-hidden rounded-t-[28px] sm:max-h-[90dvh] sm:rounded-3xl"
       >
+        {/* iPhone grab handle */}
+        <div className="mx-auto mt-2 h-1.5 w-10 shrink-0 rounded-full bg-white/25 sm:hidden" aria-hidden="true" />
         <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-brand-500/60 to-transparent" />
 
-        <div className="flex items-center justify-between border-b border-zinc-800/80 bg-zinc-950/95 px-6 py-4 backdrop-blur">
+        <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5 sm:px-6 sm:py-4">
           <div>
             <div className="text-[11px] uppercase tracking-[0.18em] text-brand-500/90">
               {isEdit ? "Update" : "Quick add"}
@@ -465,7 +469,7 @@ export function AddExpenseModal({ onClose, onSaved, preselectedGroupId, editExpe
         <form
           id="expense-form"
           onSubmit={handleSubmit}
-          className="max-h-[calc(100vh-15rem)] overflow-y-auto px-6 py-5"
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6"
         >
           <div className="flex flex-col gap-4">
             {lockedToGroup && selectedGroup && (

@@ -17,6 +17,7 @@ import { invalidatePrefs } from "../../lib/prefs";
 import { WEB_BASE_URL } from "../../lib/api";
 import { AppBackground, Input, KeyboardAwareScreen } from "../../components/ui";
 import { SUPPORTED_CURRENCIES, currencySymbol } from "../../lib/currency";
+import { Glass } from "../../components/glass";
 const WEB_APP_URL = `${WEB_BASE_URL}/projects/expense-tracker`;
 
 type Prefs = {
@@ -294,7 +295,7 @@ export default function SettingsScreen() {
       ) : (
         <KeyboardAwareScreen contentContainerStyle={{ padding: 16, gap: 16 }}>
           {/* Profile */}
-          <View className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+          <Glass className="p-4">
             <View className="flex-row items-center gap-3">
               {profile?.profilePhotoUrl ? (
                 <Image
@@ -368,7 +369,7 @@ export default function SettingsScreen() {
                 </Text>
               </Pressable>
             </View>
-          </View>
+          </Glass>
 
           <Card
             title="Base currency"
@@ -560,7 +561,7 @@ function Card({
   children: React.ReactNode;
 }) {
   return (
-    <View className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+    <Glass className="p-4">
       <Text className="text-sm font-semibold text-zinc-100">{title}</Text>
       {description ? (
         <Text className="mb-3 mt-0.5 text-xs text-zinc-500">{description}</Text>
@@ -568,6 +569,6 @@ function Card({
         <View className="mb-3" />
       )}
       {children}
-    </View>
+    </Glass>
   );
 }

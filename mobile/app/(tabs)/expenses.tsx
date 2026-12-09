@@ -27,6 +27,7 @@ import { formatMoney, currencySymbol } from "../../lib/currency";
 import { formatDay, localISODate } from "../../lib/dates";
 import { getBaseCurrency } from "../../lib/prefs";
 
+import { Glass } from "../../components/glass";
 type ViewMode = "all" | "personal" | "group";
 type DirectionFilter = "expense" | "income" | "all";
 type RangeKey = "all" | "month" | "30d" | "7d";
@@ -263,7 +264,7 @@ export default function ExpensesScreen() {
         }
         ListHeaderComponent={
           <View className="mb-2 gap-4">
-            <View className="overflow-hidden rounded-2xl border border-white/10 bg-white/[0.04] p-5">
+            <Glass className="overflow-hidden p-5">
               <Text className="text-[13px] uppercase tracking-wider text-zinc-500">
                 {headline.label}
               </Text>
@@ -313,9 +314,9 @@ export default function ExpensesScreen() {
                   </Text>
                 </Text>
               </View>
-            </View>
+            </Glass>
 
-            <View className="gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-3">
+            <Glass className="gap-3 p-3">
               <View className="flex-row items-center justify-between">
                 <Text className="text-[13px] uppercase tracking-wider text-zinc-500">
                   Filters
@@ -448,7 +449,7 @@ export default function ExpensesScreen() {
                 ))}
               </ScrollView>
 
-            </View>
+            </Glass>
           </View>
         }
         renderItem={({ item, index }) => (
@@ -468,9 +469,9 @@ export default function ExpensesScreen() {
               <ActivityIndicator color="#6366f1" />
             </View>
           ) : (
-            <View className="items-center rounded-2xl border border-white/10 bg-white/[0.03] py-12">
+            <Glass className="items-center py-12">
               <Text className="text-sm text-zinc-400">No expenses found.</Text>
-            </View>
+            </Glass>
           )
         }
         ListFooterComponent={
@@ -490,7 +491,7 @@ export default function ExpensesScreen() {
                 onPress={() => setPage((p) => Math.min(totalPages, p + 1))}
               />
             </View>
-          ) : null
+          ) : undefined
         }
       />
     </SafeAreaView>
@@ -578,7 +579,7 @@ function ExpenseCard({
   })();
 
   return (
-    <View className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+    <Glass className="p-4">
       <View className="flex-row items-start justify-between gap-3">
         <View className="flex-1">
           <Text className="font-medium text-zinc-100" numberOfLines={1}>
@@ -673,6 +674,6 @@ function ExpenseCard({
           </>
         )}
       </View>
-    </View>
+    </Glass>
   );
 }

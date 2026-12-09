@@ -20,6 +20,7 @@ import { formatMoney, parseAmount } from "../../lib/currency";
 import { categoryColor } from "../../lib/colors";
 import { getBaseCurrency } from "../../lib/prefs";
 
+import { Glass } from "../../components/glass";
 type BudgetItem = {
   _id: string;
   scope: "overall" | "category";
@@ -137,12 +138,12 @@ export default function BudgetsScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#6366f1" />}
       >
         {budgets.length === 0 ? (
-          <View className="items-center rounded-2xl border border-white/10 bg-white/[0.03] py-12">
+          <Glass className="items-center py-12">
             <Text className="text-sm text-zinc-400">No budgets yet.</Text>
             <Text className="mt-1 px-8 text-center text-xs text-zinc-500">
               Add an overall monthly cap or per-category budgets to track overspending.
             </Text>
-          </View>
+          </Glass>
         ) : (
           <>
             {overall && (

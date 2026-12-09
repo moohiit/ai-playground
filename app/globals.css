@@ -160,3 +160,214 @@ html {
 .animate-pulse-ring {
   animation: pulse-ring 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
+
+/* ── Splitzy · Liquid Glass (redesign, Dec 2026) ─────────────────────────
+   Scoped to .splitzy so the rest of AI Playground keeps its look. Unlayered
+   on purpose: the `.dark *` border rule above is unlayered too and would
+   otherwise win over anything inside @layer. Mirrors mobile/lib/theme.ts. */
+
+.splitzy .glass,
+.splitzy .glass-strong {
+  /* No position here: this selector outranks Tailwind's fixed/sticky. */
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.085), rgba(255, 255, 255, 0.03));
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
+  backdrop-filter: blur(22px) saturate(170%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.04),
+    0 18px 48px -20px rgba(0, 0, 0, 0.7);
+}
+
+.splitzy .glass-strong {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.06));
+}
+
+/* Panels that were already translucent become glass: deeper blur, more
+   saturation, and a lit top rim. Covers every existing card in one place. */
+.splitzy .backdrop-blur-sm {
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 12px 36px -18px rgba(0, 0, 0, 0.65);
+}
+
+/* The active tab: a liquid highlight rather than a flat fill. */
+.splitzy .glass-active {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.08));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 0 0 1px rgba(139, 124, 255, 0.35),
+    0 8px 24px -8px rgba(139, 124, 255, 0.55);
+}
+
+/* Aurora: four glows drifting slowly over near-black, fixed behind the app. */
+.splitzy-aurora {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background: #04050b;
+}
+.splitzy-aurora span {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(60px);
+  opacity: 0.55;
+  animation: aurora-drift 26s ease-in-out infinite alternate;
+}
+.splitzy-aurora span:nth-child(1) {
+  width: 70vmax; height: 70vmax; left: -25vmax; top: -30vmax;
+  background: radial-gradient(circle, rgba(99, 102, 241, 0.75), transparent 65%);
+}
+.splitzy-aurora span:nth-child(2) {
+  width: 50vmax; height: 50vmax; right: -18vmax; top: 5vmax;
+  background: radial-gradient(circle, rgba(94, 231, 255, 0.35), transparent 65%);
+  animation-duration: 31s;
+}
+.splitzy-aurora span:nth-child(3) {
+  width: 55vmax; height: 55vmax; right: -10vmax; top: -25vmax;
+  background: radial-gradient(circle, rgba(255, 107, 214, 0.4), transparent 65%);
+  animation-duration: 37s;
+}
+.splitzy-aurora span:nth-child(4) {
+  width: 65vmax; height: 65vmax; left: 10vmax; bottom: -35vmax;
+  background: radial-gradient(circle, rgba(139, 124, 255, 0.45), transparent 65%);
+  animation-duration: 43s;
+}
+.splitzy-aurora::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(4, 5, 11, 0) 35%, rgba(4, 5, 11, 0.6) 100%);
+}
+
+@keyframes aurora-drift {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(6vmax, 4vmax, 0) scale(1.08); }
+  100% { transform: translate3d(-4vmax, 8vmax, 0) scale(1.12); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .splitzy-aurora span { animation: none; }
+}
+
+/* Surface remap: Splitzy's dark zinc panels become light glass over the
+   aurora. One place instead of editing ~300 class lists; text colours and
+   inputs (zinc-950 fills) are untouched so contrast holds. */
+.splitzy .from-zinc-900\/60,
+.splitzy .from-zinc-900\/40 {
+  --tw-gradient-from: rgba(255, 255, 255, 0.075) var(--tw-gradient-from-position);
+  --tw-gradient-to: rgba(255, 255, 255, 0) var(--tw-gradient-to-position);
+  --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to);
+}
+.splitzy .to-zinc-950\/40 {
+  --tw-gradient-to: rgba(255, 255, 255, 0.025) var(--tw-gradient-to-position);
+}
+.splitzy .bg-zinc-900\/30 { background-color: rgba(255, 255, 255, 0.035); }
+.splitzy .bg-zinc-900\/40 { background-color: rgba(255, 255, 255, 0.045); }
+.splitzy .bg-zinc-900\/50 { background-color: rgba(255, 255, 255, 0.055); }
+.splitzy .bg-zinc-900\/60 { background-color: rgba(255, 255, 255, 0.065); }
+.splitzy .bg-zinc-900\/80 { background-color: rgba(20, 21, 34, 0.86); }
+.splitzy .border-zinc-800,
+.splitzy .border-zinc-800\/80,
+.splitzy .border-zinc-800\/70 { border-color: rgba(255, 255, 255, 0.11); }
+.splitzy .border-zinc-800\/60,
+.splitzy .border-zinc-800\/50 { border-color: rgba(255, 255, 255, 0.08); }
+
+/* iPhone (web): safe areas, no zoom-on-focus, no grey tap flash. */
+body {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+  /* Only non-zero in a full-screen home-screen launch with a translucent
+     status bar — keeps the header out from under the clock. */
+  padding-top: env(safe-area-inset-top);
+}
+.splitzy { -webkit-text-size-adjust: 100%; }
+.splitzy button,
+.splitzy a,
+.splitzy [role="button"] { -webkit-tap-highlight-color: transparent; }
+
+/* The floating tab bar sits above the home indicator; content clears it. */
+.splitzy-tabbar { bottom: calc(env(safe-area-inset-bottom) + 10px); }
+.splitzy-sheet { padding-bottom: calc(env(safe-area-inset-bottom) + 16px); }
+.splitzy-fab { bottom: calc(env(safe-area-inset-bottom) + 92px); }
+@media (max-width: 639px) {
+  /* The page container only — portalled sheets also carry .splitzy. */
+  .splitzy-app { padding-bottom: calc(env(safe-area-inset-bottom) + 112px); }
+  /* Safari zooms into any field under 16px when it is focused. */
+  .splitzy input,
+  .splitzy select,
+  .splitzy textarea { font-size: 16px !important; }
+}
+
+/* The aurora is fixed at z-index -1. Body paints its background after
+   negative layers (html has its own background, so body's is not hoisted to
+   the canvas), which hid the aurora completely. On pages that render it, the
+   root carries the black and body goes transparent. */
+html:has(.splitzy-aurora) { background-color: #04050b; }
+body:has(.splitzy-aurora) { background-color: transparent; }
+
+/* Sheets and dialogs: darker glass so dense forms stay readable. */
+.splitzy .glass-sheet {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.035)),
+    rgba(10, 11, 22, 0.86);
+  -webkit-backdrop-filter: blur(28px) saturate(170%);
+  backdrop-filter: blur(28px) saturate(170%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 -20px 60px -20px rgba(99, 102, 241, 0.35),
+    0 30px 80px -20px rgba(0, 0, 0, 0.8);
+}
+/* iPhone bottom sheets keep their last row above the home indicator. */
+@media (max-width: 639px) {
+  .splitzy .sheet-safe { padding-bottom: calc(env(safe-area-inset-bottom) + 12px); }
+}
+
+/* No visible scroll bars anywhere in Splitzy (Mohit, Dec 2026). Scrolling
+   still works by touch, wheel and keyboard; only the bars are hidden. */
+html:has(.splitzy-aurora),
+.splitzy,
+.splitzy * {
+  scrollbar-width: none;
+}
+html:has(.splitzy-aurora)::-webkit-scrollbar,
+.splitzy ::-webkit-scrollbar,
+.splitzy::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* Buttons and chips: solid brand fills become the aurora gradient under a
+   lit glass rim; gradient CTAs and tinted chips gain the same rim. */
+.splitzy .bg-brand-600 {
+  background-image: linear-gradient(135deg, #6366f1 0%, #7c3aed 60%, #db2777 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 8px 24px -10px rgba(124, 58, 237, 0.65);
+}
+.splitzy .bg-brand-600:hover { filter: brightness(1.08); }
+.splitzy [class*="from-brand-600"] {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 10px 30px -12px rgba(139, 124, 255, 0.7);
+}
+.splitzy .bg-brand-500\/15,
+.splitzy .bg-brand-500\/10 {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+/* Softer, iOS-like corners. */
+.splitzy .rounded-xl { border-radius: 1rem; }
+.splitzy .rounded-2xl { border-radius: 1.4rem; }
+
+/* iPhone, signed in: the page is an app, not a landing page — drop the
+   marketing header so the tab content starts at the top. (.splitzy-app only
+   renders for a signed-in user.) */
+@media (max-width: 639px) {
+  main:has(.splitzy-app) .splitzy-hero { display: none; }
+}

@@ -11,6 +11,8 @@ import { useRouter } from "expo-router";
 import { useAuth } from "../../lib/auth";
 import { AppBackground } from "../../components/ui";
 
+import { Glass } from "../../components/glass";
+import { haptic } from "../../lib/haptics";
 // ── SVG icons ──────────────────────────────────────────────────────────────
 
 function CoachIcon() {
@@ -209,14 +211,18 @@ export default function MoreScreen() {
         {ITEMS.map((it) => (
           <Pressable
             key={it.route}
-            onPress={() => router.push(it.route as never)}
-            className="flex-row items-center gap-4 rounded-2xl border border-white/10 bg-white/[0.04] p-4"
+            onPress={() => {
+              haptic.select();
+              router.push(it.route as never);
+            }}
+            style={({ pressed }) => ({ transform: [{ scale: pressed ? 0.98 : 1 }] })}
           >
+            <Glass className="flex-row items-center gap-4 p-4">
             <View
               style={{
                 width: 44,
                 height: 44,
-                borderRadius: 12,
+                borderRadius: 14,
                 backgroundColor: it.bg,
                 alignItems: "center",
                 justifyContent: "center",
@@ -231,6 +237,7 @@ export default function MoreScreen() {
               <Text className="text-xs text-zinc-500">{it.sub}</Text>
             </View>
             <Text className="text-lg text-zinc-600">›</Text>
+            </Glass>
           </Pressable>
         ))}
       </ScrollView>

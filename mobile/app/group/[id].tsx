@@ -51,7 +51,14 @@ import { SPLIT_LABEL } from "../../lib/splits";
 import { formatDay } from "../../lib/dates";
 import { getBaseCurrency } from "../../lib/prefs";
 
+import { Glass, GlassSegmented } from "../../components/glass";
 type Tab = "active" | "settled" | "report" | "activity";
+const GROUP_TABS = [
+  { id: "active", label: "Active" },
+  { id: "settled", label: "Settled" },
+  { id: "report", label: "Report" },
+  { id: "activity", label: "Activity" },
+] as const satisfies readonly { id: Tab; label: string }[];
 
 // Groups are single-currency in practice (v1); format amounts with the
 // currency most of the group's expenses were entered in, instead of a
@@ -1026,24 +1033,12 @@ export default function GroupDetailScreen() {
         </Pressable>
       </View>
 
-      <View className="flex-row gap-1 px-4 pb-2">
-        {(["active", "settled", "report", "activity"] as const).map((t) => (
-          <Pressable
-            key={t}
-            onPress={() => setTab(t)}
-            className={`flex-1 items-center rounded-lg py-2 ${
-              tab === t ? "bg-brand-600" : "bg-zinc-900/40"
-            }`}
-          >
-            <Text
-              className={`text-xs font-medium capitalize ${
-                tab === t ? "text-white" : "text-zinc-400"
-              }`}
-            >
-              {t}
-            </Text>
-          </Pressable>
-        ))}
+      <View className="px-4 pb-2">
+        <GlassSegmented
+          options={GROUP_TABS}
+          value={tab}
+          onChange={setTab}
+        />
       </View>
 
       <KeyboardAwareScreen
@@ -1066,7 +1061,7 @@ export default function GroupDetailScreen() {
           <>
             {/* Members + balances. Read-only here — adding and removing
                 people lives in the settings sheet. */}
-            <View className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+            <Glass className="p-4">
               <View className="mb-3 flex-row items-center justify-between">
                 <Text className="text-sm font-semibold text-zinc-100">Members</Text>
                 <Pressable
@@ -1117,7 +1112,7 @@ export default function GroupDetailScreen() {
                   );
                 })}
               </View>
-            </View>
+            </Glass>
 
             {/* Settle up */}
             {settlements.length > 0 && (
@@ -1331,7 +1326,7 @@ export default function GroupDetailScreen() {
             {/* Active expenses */}
             {/* Between two members */}
             {(group?.members.filter((m) => m.isActive).length ?? 0) > 1 && (
-              <View className="gap-2 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+              <Glass className="gap-2 p-4">
                 <Text className="text-[12px] uppercase tracking-wider text-zinc-500">
                   Between two members
                 </Text>
@@ -1405,7 +1400,7 @@ export default function GroupDetailScreen() {
                     Tap two members to see what they have between them.
                   </Text>
                 )}
-              </View>
+              </Glass>
             )}
 
             <View className="flex-row items-start justify-between">
@@ -1471,13 +1466,13 @@ export default function GroupDetailScreen() {
             </View>
 
             {visibleExpenses.length === 0 ? (
-              <View className="items-center rounded-2xl border border-white/10 bg-white/[0.03] py-10">
+              <Glass className="items-center py-10">
                 <Text className="text-sm text-zinc-400">
                   {onlyMine
                     ? "No active expenses include you."
                     : "All cleared! No unsettled expenses."}
                 </Text>
-              </View>
+              </Glass>
             ) : (
               visibleExpenses.map((e) => (
                 <View
@@ -1581,9 +1576,9 @@ export default function GroupDetailScreen() {
           </>
         ) : tab === "settled" ? (
           history.length === 0 ? (
-            <View className="items-center rounded-2xl border border-white/10 bg-white/[0.03] py-12">
+            <Glass className="items-center py-12">
               <Text className="text-sm text-zinc-400">No settlement history yet.</Text>
-            </View>
+            </Glass>
           ) : (
             history.map((rec, i) => (
               <SettlementCard
@@ -1844,7 +1839,7 @@ function SettlementCard({
       : plan;
 
   return (
-    <View className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+    <Glass className="p-4">
       <View className="mb-3 flex-row items-center justify-between">
         <Text className="text-sm font-semibold text-zinc-100">
           {new Date(record.settledAt).toLocaleDateString("en-IN", {
@@ -1970,6 +1965,6 @@ function SettlementCard({
           </View>
         ))}
       </View>
-    </View>
+    </Glass>
   );
 }

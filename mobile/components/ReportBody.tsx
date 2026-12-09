@@ -7,6 +7,7 @@ import { categoryColor, personalVsGroupSlices } from "../lib/colors";
 import { formatMoney } from "../lib/currency";
 import { formatDay } from "../lib/dates";
 
+import { Glass } from "./glass";
 const MONTHS = [
   "Jan", "Feb", "Mar", "Apr", "May", "Jun",
   "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -338,10 +339,10 @@ function Stat({
 function Panel({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <Animated.View entering={FadeInDown.duration(350)}>
-      <View className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+      <Glass className="p-4">
         <Text className="mb-3 text-sm font-semibold text-zinc-100">{title}</Text>
         {children}
-      </View>
+      </Glass>
     </Animated.View>
   );
 }

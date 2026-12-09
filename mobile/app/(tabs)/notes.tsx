@@ -25,6 +25,7 @@ import {
 } from "../../components/ui";
 import type { KnownPerson, MoneyNote } from "../../lib/types";
 
+import { Glass } from "../../components/glass";
 type TodoItem = {
   _id: string;
   text: string;
@@ -576,12 +577,12 @@ export default function NotesScreen() {
 
             {/* Money notes */}
             {openNotes.length === 0 && settledNotes.length === 0 ? (
-              <View className="items-center rounded-2xl border border-white/10 bg-white/[0.03] py-10">
+              <Glass className="items-center py-10">
                 <Text className="px-6 text-center text-sm text-zinc-500">
                   No money notes yet. Track cash you've lent to friends and when
                   they promised to return it.
                 </Text>
-              </View>
+              </Glass>
             ) : (
               <>
                 {openNotes.map((n) => (
@@ -678,9 +679,9 @@ export default function NotesScreen() {
             )}
 
             {todos.length === 0 ? (
-              <View className="items-center rounded-2xl border border-white/10 bg-white/[0.03] py-8">
+              <Glass className="items-center py-8">
                 <Text className="text-sm text-zinc-500">Nothing to do — nice.</Text>
-              </View>
+              </Glass>
             ) : (
               todos.map((t) =>
                 editingTodoId === t._id ? (

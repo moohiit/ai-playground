@@ -4,6 +4,7 @@ import { useFocusEffect } from "expo-router";
 import { useAuth } from "../lib/auth";
 import { relativeTime } from "../lib/dates";
 
+import { Glass } from "./glass";
 type ActivityRow = {
   _id: string;
   actorId: string;
@@ -46,11 +47,11 @@ export function GroupActivityView({ groupId }: { groupId: string }) {
   if (!rows) return <ActivityIndicator color="#818cf8" className="mt-6" />;
   if (rows.length === 0) {
     return (
-      <View className="items-center rounded-2xl border border-white/10 bg-white/[0.03] py-8">
+      <Glass className="items-center py-8">
         <Text className="px-6 text-center text-sm text-zinc-500">
           Nothing yet — adds, edits, payments and member changes show up here.
         </Text>
-      </View>
+      </Glass>
     );
   }
   return (
