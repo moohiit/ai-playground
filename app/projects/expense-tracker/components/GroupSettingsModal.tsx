@@ -420,7 +420,11 @@ export function GroupSettingsModal(props: Props) {
             </div>
           </section>
 
-          {/* d. Share link */}
+          {/* d. Share link. Creating and revoking it is creator-only on the
+              server; offering it to every member only produced "Couldn't
+              create the share link". Members can still copy an existing one,
+              as on mobile. */}
+          {(canManage || shareId) && (
           <section className="flex flex-col gap-2">
             <SectionLabel>Share link</SectionLabel>
             {shareId ? (
@@ -429,14 +433,16 @@ export function GroupSettingsModal(props: Props) {
                   <div className="text-sm font-semibold text-zinc-100">
                     🔗 Public split link
                   </div>
-                  <button
-                    type="button"
-                    onClick={onToggleShare}
-                    disabled={shareBusy}
-                    className="text-xs text-red-400 hover:text-red-300 disabled:opacity-50"
-                  >
-                    {shareBusy ? "Turning off..." : "Turn off"}
-                  </button>
+                  {canManage && (
+                    <button
+                      type="button"
+                      onClick={onToggleShare}
+                      disabled={shareBusy}
+                      className="text-xs text-red-400 hover:text-red-300 disabled:opacity-50"
+                    >
+                      {shareBusy ? "Turning off..." : "Turn off"}
+                    </button>
+                  )}
                 </div>
                 <p className="mt-0.5 text-xs text-zinc-500">
                   Anyone with this link sees a read-only "who owes whom" — no login, no amounts editable.
@@ -474,6 +480,7 @@ export function GroupSettingsModal(props: Props) {
               </div>
             )}
           </section>
+          )}
 
           {/* e. Danger zone */}
           <section className="flex flex-col gap-2">

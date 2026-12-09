@@ -46,7 +46,7 @@ import {
   type ExpenseChange,
 } from "./push";
 import { evaluateBudget } from "./budget";
-import { advance, dueOccurrences, isDue } from "./recurring";
+import { advance, dueOccurrences, isDue, resumeFrom } from "./recurring";
 import { goalProgress } from "./goal";
 
 /**
@@ -1407,6 +1407,24 @@ export async function updateExpense(
         splitMode === "exact" && amountChanged && input.splitValues === undefined;
       effectiveMode = staleExact ? "equal" : splitMode;
       effectiveValues = staleExact ? undefined : splitValues;
+
+      // The schema only checks exact amounts against the total when the
+      // request carries `amount`. An edit that sends new values alone, or
+      // changes who is in the split, slipped past it and saved shares that
+      // never net to zero. Check what will actually be stored.
+      if (effectiveMode === "exact") {
+        const inSplit = new Set((splitAmong ?? []).map((m) => m.memberId));
+        const total = (effectiveValues ?? [])
+          .filter((v) => inSplit.has(v.memberId))
+          .reduce((sum, v) => sum + v.value, 0);
+        if (Math.abs(total - amount) > 0.01 + 1e-9) {
+          throw new Error(
+            `The amounts must add up to ${amount} (they add up to ${
+              Math.round(total * 100) / 100
+            })`
+          );
+        }
+      }
     }
 
     expense.splitAmong = splitAmong as typeof expense.splitAmong;
@@ -2473,6 +2491,27 @@ export async function settleGroup(groupId: string, auth: JWTPayload) {
   const group = await Group.findById(groupId).lean();
   if (!group || !isActiveMember(group, auth.userId)) {
     throw new Error("Group not found or access denied");
+  }
+
+  // Settling closes the books on whatever is still owed. With debts open,
+  // that is a decision for someone who is OWED (they are writing the money
+  // off, or were paid outside the app) or the creator — never for the person
+  // who owes, who could otherwise wipe their own debt with one tap. Once
+  // everyone is square, any member may close the window.
+  const open = await Expense.find({
+    groupId: group._id,
+    type: "group",
+    $or: [{ settledAt: null }, { settledAt: { $exists: false } }],
+  }).lean();
+  const plan = calculateSettlements(calculateBalances(open as ExpenseDoc[]));
+  if (
+    plan.length > 0 &&
+    group.createdBy !== auth.userId &&
+    !plan.some((t) => t.to.id === auth.userId)
+  ) {
+    throw new Error(
+      "Only the group creator or someone who is owed money can mark the group as settled while debts are open"
+    );
   }
 
   return closeActiveWindow(group, auth);
@@ -3605,7 +3644,14 @@ export async function updateRecurring(
   if (input.category !== undefined) rule.template.category = input.category;
   if (input.cadence !== undefined) rule.cadence = input.cadence;
   if (input.autoPost !== undefined) rule.autoPost = input.autoPost;
-  if (input.active !== undefined) rule.active = input.active;
+  if (input.active !== undefined) {
+    // Resuming: start again from the next occurrence instead of letting the
+    // next read back-post every period that fell inside the pause.
+    if (input.active && !rule.active) {
+      rule.nextRunAt = resumeFrom(rule.nextRunAt, rule.cadence, new Date());
+    }
+    rule.active = input.active;
+  }
   if (input.endDate !== undefined)
     rule.endDate = input.endDate ? new Date(input.endDate) : null;
 
@@ -4417,13 +4463,15 @@ export async function remindDebt(
 /**
  * Runs once a day from the cron route. Three nudges, each rate-limited so a
  * dormant group is not pestered:
- *  - Monday digest: last week's activity per group, with the reader's share
- *    and where they stand.
+ *  - Monday digest: to each member who was part of last week's expenses,
+ *    how many, their own share of them, and where they stand. No group
+ *    totals; members untouched by last week hear nothing.
  *  - Debt nudge: after 7 quiet days each debtor hears what they owe — one
  *    push per group listing everyone they owe in it — at most once a week
  *    per creditor (a person's own "Remind" counts too).
- *  - Settle-up suggestion: after 30 quiet days with money outstanding, the
- *    whole group hears it once, then not for another 30 days.
+ *  - Settle-up suggestion: after 30 quiet days with money outstanding, every
+ *    member who owes or is owed hears their own figure once, then not for
+ *    another 30 days. Members already square are not told.
  * "Quiet" is measured from the newest unsettled row, payments included, so
  * any movement resets the clock. Muted members hear none of these.
  */
@@ -4500,26 +4548,29 @@ export async function runDailyGroupJobs(
           isSettlement: { $ne: true },
           createdAt: { $gte: weekAgo },
         }).lean();
-        const total = week.reduce((sum, e) => sum + (e.amountBase ?? e.amount), 0);
+        // Per member: the expenses they were part of and their share of them.
+        // The group-wide total is not what anyone owes, so it is not sent.
         const shares: Record<string, number> = {};
+        const counts: Record<string, number> = {};
         for (const e of week) {
           for (const [id, v] of Object.entries(sharesInBase(e))) {
             shares[id] = (shares[id] ?? 0) + v;
           }
+          for (const id of involvedIn(e)) counts[id] = (counts[id] ?? 0) + 1;
         }
+        const digestTo = recipients.filter((id) => (counts[id] ?? 0) > 0);
         if (dry) {
-          for (const to of recipients) {
+          for (const to of digestTo) {
             planned.push({ kind: "digest", group: group.name, to, amount: shares[to] ?? 0 });
           }
         } else {
           await Promise.all(
-            recipients.map((recipientId) =>
+            digestTo.map((recipientId) =>
               notifyGroupDigest({
                 recipientId,
                 groupName: group.name,
                 groupId: group._id.toString(),
-                count: week.length,
-                totalBase: total,
+                count: counts[recipientId],
                 shareBase: shares[recipientId] ?? 0,
                 netBase:
                   balances.find((b) => b.memberId === recipientId)?.netBalance ?? 0,
@@ -4528,7 +4579,7 @@ export async function runDailyGroupJobs(
             )
           );
         }
-        done.digests += 1;
+        if (digestTo.length > 0) done.digests += 1;
       }
 
       if (settlements.length === 0) continue;
@@ -4543,17 +4594,22 @@ export async function runDailyGroupJobs(
         ? new Date(group.settleNudgedAt).getTime()
         : 0;
       if (quietDays >= 30 && now.getTime() - lastSuggested >= 30 * DAY_MS) {
-        const outstanding = settlements.reduce((sum, t) => sum + t.amount, 0);
+        // Each member's own position, not the group's outstanding total;
+        // members already square have nothing to settle and are skipped.
+        const nets: Record<string, number> = {};
+        for (const id of recipients) {
+          const net = balances.find((b) => b.memberId === id)?.netBalance ?? 0;
+          if (Math.abs(net) > 0.01) nets[id] = net;
+        }
         if (dry) {
-          for (const to of recipients) {
-            planned.push({ kind: "settleUp", group: group.name, to, amount: outstanding, days: quietDays });
+          for (const [to, net] of Object.entries(nets)) {
+            planned.push({ kind: "settleUp", group: group.name, to, amount: net, days: quietDays });
           }
         } else {
           await notifySettleUpSuggestion({
-            memberIds: recipients,
+            nets,
             groupName: group.name,
             groupId: group._id.toString(),
-            outstandingBase: outstanding,
             currency,
             daysQuiet: quietDays,
           });

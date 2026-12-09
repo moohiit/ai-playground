@@ -9,6 +9,7 @@ import {
   ScrollView,
   Share,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import { showAlert } from "../../lib/dialog";
@@ -177,6 +178,10 @@ export default function GroupDetailScreen() {
     initialTab === "settled" || initialTab === "report" ? initialTab : "active"
   );
   const [loading, setLoading] = useState(true);
+  // The group was deleted, or the viewer was removed from it — typically
+  // reached by tapping an old notification. Web says "Group not found";
+  // this screen used to render an empty "All cleared!" with an add button.
+  const [notFound, setNotFound] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [settling, setSettling] = useState(false);
   const [newMember, setNewMember] = useState("");
@@ -370,9 +375,15 @@ export default function GroupDetailScreen() {
         ),
         authFetch(`/api/projects/expense-tracker/groups/${groupId}/history`),
       ]);
+      if (gRes.status === 404 || gRes.status === 403) {
+        setNotFound(true);
+        setGroup(null);
+        return;
+      }
       const [g, b, e, s, h] = await Promise.all([
         gRes.json(), bRes.json(), eRes.json(), sRes.json(), hRes.json(),
       ]);
+      setNotFound(false);
       setGroup(g.group ?? null);
       setPairA((prev) => prev ?? user?.userId ?? null);
       setShareId(g.group?.shareId ?? null);
@@ -432,9 +443,16 @@ export default function GroupDetailScreen() {
   }
 
   function handleSettle() {
+    // With debts still open, settling writes them off. Say which, so nobody
+    // closes the books thinking it records the payments.
+    const open = settlements
+      .map((s) => `• ${s.from.name} → ${s.to.name}: ${baseMoney(s.amount)}`)
+      .join("\n");
     showAlert(
       "Settle up",
-      "Settle all active expenses? They move to settled history and balances reset.",
+      settlements.length > 0
+        ? `These debts are still open and will be closed WITHOUT a payment being recorded:\n\n${open}\n\nOnly do this if they were paid outside the app or are being written off.`
+        : "Settle all active expenses? They move to settled history and balances reset.",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -569,14 +587,18 @@ export default function GroupDetailScreen() {
   // Record an individual "X paid Y" settlement payment for one transfer row.
   const [payingKey, setPayingKey] = useState<string | null>(null);
 
-  function confirmSettlePayment(s: Settlement) {
+  function confirmSettlePayment(s: Settlement, amount: number) {
+    // Anything short of the full row is a part-payment: the row stays, smaller.
+    const partial = s.amount - amount > 0.005;
     showAlert(
       "Record payment",
-      `${s.from.name} paid ${s.to.name} ${baseMoney(s.amount)}?\n\nTheir balances offset and this row disappears.${
-        settlements.length === 1
-          ? " This is the last outstanding transfer, so the active expenses will move to settled history."
-          : " Original expenses stay untouched."
-      }`,
+      partial
+        ? `${s.from.name} paid ${s.to.name} ${baseMoney(amount)} of ${baseMoney(s.amount)}?\n\n${s.from.name} will still owe ${baseMoney(s.amount - amount)}. Original expenses stay untouched.`
+        : `${s.from.name} paid ${s.to.name} ${baseMoney(s.amount)}?\n\nTheir balances offset and this row disappears.${
+            settlements.length === 1
+              ? " This is the last outstanding transfer, so the active expenses will move to settled history."
+              : " Original expenses stay untouched."
+          }`,
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -593,7 +615,7 @@ export default function GroupDetailScreen() {
                   body: JSON.stringify({
                     fromMemberId: s.from.id,
                     toMemberId: s.to.id,
-                    amount: s.amount,
+                    amount,
                   }),
                 }
               );
@@ -623,6 +645,11 @@ export default function GroupDetailScreen() {
   // Nudge a debtor to pay up. Only offered to the creditor, and only for
   // members with an account — a guest has nothing to be notified on.
   const [remindingKey, setRemindingKey] = useState<string | null>(null);
+
+  // The settle-up row whose "Settle" was tapped, and the amount being
+  // recorded. Pre-filled with the full figure; lower it for a part-payment.
+  const [payEditKey, setPayEditKey] = useState<string | null>(null);
+  const [payAmountText, setPayAmountText] = useState("");
 
   async function sendReminder(s: Settlement) {
     const rowKey = `${s.from.id}→${s.to.id}`;
@@ -831,6 +858,31 @@ export default function GroupDetailScreen() {
 
   if (!user) return <Redirect href="/login" />;
 
+  if (notFound) {
+    return (
+      <SafeAreaView className="flex-1" edges={["top"]}>
+        <AppBackground />
+        <View className="px-5 py-3">
+          <Pressable
+            // A cold-start tap on a push has no screen to go back to.
+            onPress={() =>
+              router.canGoBack() ? router.back() : router.replace("/groups")
+            }
+            hitSlop={12}
+          >
+            <Text className="text-sm text-zinc-400">← Groups</Text>
+          </Pressable>
+        </View>
+        <View className="flex-1 items-center justify-center px-8">
+          <Text className="text-base font-semibold text-zinc-100">Group not found</Text>
+          <Text className="mt-2 text-center text-sm text-zinc-500">
+            It may have been deleted, or you're no longer a member.
+          </Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView className="flex-1" edges={["top"]}>
       <AppBackground />
@@ -985,17 +1037,22 @@ export default function GroupDetailScreen() {
                     <Text className="text-sm font-semibold text-amber-300">Settle Up</Text>
                     <ChevronIcon up={settleExpanded} color="#fcd34d" />
                   </Pressable>
-                  <Pressable
-                    onPress={handleSettle}
-                    disabled={settling}
-                    className={`rounded-lg bg-amber-500 px-3 py-1.5 ${
-                      settling ? "opacity-60" : ""
-                    }`}
-                  >
-                    <Text className="text-xs font-semibold text-black">
-                      {settling ? "Settling…" : "Mark as Settled"}
-                    </Text>
-                  </Pressable>
+                  {/* The server refuses a debtor closing the books on their
+                      own debt; only the creator or someone owed sees this. */}
+                  {(user?.userId === group?.createdBy ||
+                    settlements.some((s) => s.to.id === user?.userId)) && (
+                    <Pressable
+                      onPress={handleSettle}
+                      disabled={settling}
+                      className={`rounded-lg bg-amber-500 px-3 py-1.5 ${
+                        settling ? "opacity-60" : ""
+                      }`}
+                    >
+                      <Text className="text-xs font-semibold text-black">
+                        {settling ? "Settling…" : "Mark as Settled"}
+                      </Text>
+                    </Pressable>
+                  )}
                 </View>
                 {!settleExpanded ? (
                   <Pressable onPress={() => setSettleOpen(true)} className="mt-2">
@@ -1014,12 +1071,16 @@ export default function GroupDetailScreen() {
                       !!s.remindedAt &&
                       Date.now() - new Date(s.remindedAt).getTime() < 24 * 60 * 60 * 1000;
                     const remindDisabled = recentlyReminded || remindingKey !== null;
+                    const payN = Number(payAmountText.replace(",", "."));
+                    const payValid =
+                      Number.isFinite(payN) && payN > 0 && payN <= s.amount + 0.005;
                     return (
                       <View
                         // A minimal-transfer plan never repeats a payer→payee pair.
                         key={rowKey}
-                        className="flex-row items-center gap-2 rounded-lg border border-amber-500/20 bg-zinc-950/40 px-3 py-2"
+                        className="gap-2 rounded-lg border border-amber-500/20 bg-zinc-950/40 px-3 py-2"
                       >
+                      <View className="flex-row items-center gap-2">
                         <Text className="shrink text-sm text-red-400" numberOfLines={1}>
                           {s.from.name}
                         </Text>
@@ -1048,8 +1109,16 @@ export default function GroupDetailScreen() {
                           </Pressable>
                         )}
                         <Pressable
-                          onPress={() => confirmSettlePayment(s)}
+                          onPress={() => {
+                            if (payEditKey === rowKey) {
+                              setPayEditKey(null);
+                              return;
+                            }
+                            setPayEditKey(rowKey);
+                            setPayAmountText(String(Math.round(s.amount * 100) / 100));
+                          }}
                           disabled={payingKey !== null}
+                          accessibilityState={{ expanded: payEditKey === rowKey }}
                           className={`rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 ${
                             payingKey !== null ? "opacity-50" : ""
                           }`}
@@ -1058,6 +1127,45 @@ export default function GroupDetailScreen() {
                             {payingKey === rowKey ? "…" : "Settle"}
                           </Text>
                         </Pressable>
+                      </View>
+                      {payEditKey === rowKey && (
+                        <View className="flex-row flex-wrap items-center gap-2">
+                          <Text className="text-[11px] text-zinc-400">Amount paid</Text>
+                          <TextInput
+                            value={payAmountText}
+                            onChangeText={setPayAmountText}
+                            keyboardType="decimal-pad"
+                            autoFocus
+                            selectTextOnFocus
+                            accessibilityLabel={`Amount ${s.from.name} paid ${s.to.name}`}
+                            className="w-24 rounded-md border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs text-zinc-100"
+                          />
+                          <Pressable
+                            onPress={() => {
+                              if (!payValid) return;
+                              setPayEditKey(null);
+                              confirmSettlePayment(
+                                s,
+                                Math.min(Math.round(payN * 100) / 100, s.amount)
+                              );
+                            }}
+                            disabled={!payValid || payingKey !== null}
+                            className={`rounded-md bg-emerald-500 px-2.5 py-1 ${
+                              payValid ? "" : "opacity-40"
+                            }`}
+                          >
+                            <Text className="text-[11px] font-semibold text-black">Record</Text>
+                          </Pressable>
+                          <Pressable onPress={() => setPayEditKey(null)} hitSlop={8}>
+                            <Text className="text-[11px] text-zinc-400">Cancel</Text>
+                          </Pressable>
+                          {!payValid && payAmountText !== "" && (
+                            <Text className="basis-full text-[11px] text-red-400">
+                              Between 0.01 and {baseMoney(s.amount)}
+                            </Text>
+                          )}
+                        </View>
+                      )}
                       </View>
                     );
                   })}

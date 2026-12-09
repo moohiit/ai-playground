@@ -259,6 +259,20 @@ A feature is **done** only when all of these are true:
 
 ## 7. Changelog (append newest at top)
 
+- 2026-12-09 — **v1.14.0 — part-payments, fairer settling, personal digests.**
+  Settle-up rows take an amount: record "paid 500 of 1,200" and the row stays, smaller (web and
+  mobile; the API already accepted any amount). "Mark as Settled" with debts still open is limited
+  to the creator or someone who is owed (server-enforced in `settleGroup`, button hidden for
+  everyone else) and its confirmation lists the debts it closes without a payment. The Monday
+  digest now goes only to members who were in last week's expenses and gives their count and
+  share — no group total; the 30-day settle-up suggestion tells each member their own figure and
+  skips anyone already square. Fixes: "This month" / 7d / 30d sent local midnight as a UTC instant
+  and pulled in the previous day east of UTC — they now send `YYYY-MM-DD`; resuming a paused
+  recurring rule starts from its next occurrence (`resumeFrom`) instead of back-posting every
+  paused period; editing an exact split is checked against the amount even when the request
+  carries no `amount`; web hides Share / Turn off from non-creators (as mobile does); mobile shows
+  "Group not found" for a deleted group or one you were removed from.
+
 - 2026-12-09 — **Group pushes only reach the people an expense concerns.** Added, edited, moved
   and deleted expenses notify the payer and the members carrying a share (`involvedIn` /
   `notifiableInvolved` in service.ts); an edit counts both versions, so someone dropped from a split

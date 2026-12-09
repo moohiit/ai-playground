@@ -37,6 +37,23 @@ export function advance(date: Date, cadence: Cadence): Date {
 }
 
 /**
+ * Where a paused rule picks up when it is resumed: its first occurrence on or
+ * after `now`. Occurrences that fell inside the pause are skipped rather than
+ * back-posted — a subscription that was paused was not being paid, and posting
+ * three months of Netflix the moment someone taps Resume is a bug, not a
+ * catch-up. Today's occurrence, if there is one, still counts.
+ */
+export function resumeFrom(nextRunAt: Date, cadence: Cadence, now: Date): Date {
+  const today = atUtcMidnight(now);
+  let cur = atUtcMidnight(nextRunAt);
+  // Bounded like dueOccurrences: a weekly rule paused for decades is ~2k steps.
+  for (let i = 0; cur.getTime() < today.getTime() && i < 10_000; i++) {
+    cur = advance(cur, cadence);
+  }
+  return cur;
+}
+
+/**
  * All due occurrence dates from `nextRunAt` up to and including `now`, plus the new
  * `nextRunAt` (first date strictly after `now`). Stops at `endDate` if given. `cap`
  * bounds runaway catch-up (e.g. a weekly rule untouched for years).

@@ -635,14 +635,20 @@ export async function notifyGroupMemberEvent(opts: {
   }));
 }
 
-/** Monday morning: what the group spent last week, and where the reader stands. */
+/**
+ * Monday morning: the reader's own week in the group — how many expenses they
+ * were part of, what their share of them came to, and where they stand. The
+ * group's total is deliberately left out: it is not what anyone owes, and a
+ * big number next to "your share" read as a bill.
+ */
 export async function notifyGroupDigest(opts: {
   recipientId: string;
   groupName: string;
   /** Opens this group when the push is tapped. */
   groupId?: string;
+  /** Last week's expenses this reader was part of — paid for, or carries a share of. */
   count: number;
-  totalBase: number;
+  /** Their share of those expenses. 0 when they only paid for others. */
   shareBase: number;
   /** The reader's current net position in the group: + owed, − owing. */
   netBase: number;
@@ -652,46 +658,58 @@ export async function notifyGroupDigest(opts: {
     [opts.recipientId],
     "",
     opts.currency,
-    opts.totalBase,
-    async ({ money, share, toTheirs }) => {
+    null,
+    async ({ share, toTheirs }) => {
       const standing =
         opts.netBase > 0.01
           ? `You're owed ${await toTheirs(opts.netBase)}.`
           : opts.netBase < -0.01
           ? `You owe ${await toTheirs(-opts.netBase)}.`
           : "You're all square.";
+      const n = `${opts.count} ${opts.count === 1 ? "expense" : "expenses"}`;
       return {
         title: `${opts.groupName} 📊`,
         data: groupLink("digest", opts.groupId, "report"),
-        body: `Last week: ${opts.count} ${opts.count === 1 ? "expense" : "expenses"}, ${money} total${
-          share ? `, your share ${share}` : ""
-        }. ${standing}`,
+        body: share
+          ? `Last week you were in ${n} — your share ${share}. ${standing}`
+          : `Last week you paid for ${n}. ${standing}`,
       };
     },
     { [opts.recipientId]: opts.shareBase }
   );
 }
 
-/** A month of silence with money still outstanding: suggest closing the books. */
+/**
+ * A month of silence with money still outstanding: suggest closing the books.
+ * Each reader hears their OWN position — what they owe, or are owed — not the
+ * group's outstanding total, and someone already square is not told at all.
+ */
 export async function notifySettleUpSuggestion(opts: {
-  memberIds: string[];
+  /** memberId -> that member's net in the group (+ owed to them, − they owe). Square members left out. */
+  nets: Record<string, number>;
   groupName: string;
   /** Opens this group when the push is tapped. */
   groupId?: string;
-  outstandingBase: number;
   currency: string;
   daysQuiet: number;
 }) {
   await notifyGroupMembers(
-    opts.memberIds,
+    Object.keys(opts.nets),
     "",
     opts.currency,
-    opts.outstandingBase,
-    ({ money }) => ({
-      title: `${opts.groupName} 🤝`,
-      data: groupLink("settle-suggestion", opts.groupId),
-      body: `${opts.groupName} has been quiet for ${opts.daysQuiet} days with ${money} still unsettled — time to settle up?`,
-    })
+    null,
+    async ({ recipientId, toTheirs }) => {
+      const net = opts.nets[recipientId] ?? 0;
+      const where =
+        net < 0
+          ? `you still owe ${await toTheirs(-net)}`
+          : `you're still owed ${await toTheirs(net)}`;
+      return {
+        title: `${opts.groupName} 🤝`,
+        data: groupLink("settle-suggestion", opts.groupId),
+        body: `${opts.groupName} has been quiet for ${opts.daysQuiet} days and ${where} — time to settle up?`,
+      };
+    }
   );
 }
 

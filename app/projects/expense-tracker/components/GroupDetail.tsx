@@ -580,15 +580,19 @@ export function GroupDetail({ groupId, onBack }: Props) {
 
   const [payingKey, setPayingKey] = useState<string | null>(null);
 
-  async function handleSettlePayment(s: Settlement) {
+  async function handleSettlePayment(s: Settlement, amount: number) {
     if (payingKey) return;
+    // Anything short of the full row is a part-payment: the row stays, smaller.
+    const partial = s.amount - amount > 0.005;
     if (
       !await confirmDialog(
-        `Record that ${s.from.name} paid ${s.to.name} ${baseMoney(s.amount)}?\n\nTheir balances offset and this row disappears.${
-          settlements.length === 1
-            ? " This is the last outstanding transfer, so the active expenses will move to settled history."
-            : " Original expenses stay untouched."
-        }`
+        partial
+          ? `Record that ${s.from.name} paid ${s.to.name} ${baseMoney(amount)} of ${baseMoney(s.amount)}?\n\n${s.from.name} will still owe ${baseMoney(s.amount - amount)}. Original expenses stay untouched.`
+          : `Record that ${s.from.name} paid ${s.to.name} ${baseMoney(s.amount)}?\n\nTheir balances offset and this row disappears.${
+              settlements.length === 1
+                ? " This is the last outstanding transfer, so the active expenses will move to settled history."
+                : " Original expenses stay untouched."
+            }`
       )
     )
       return;
@@ -602,7 +606,7 @@ export function GroupDetail({ groupId, onBack }: Props) {
           body: JSON.stringify({
             fromMemberId: s.from.id,
             toMemberId: s.to.id,
-            amount: s.amount,
+            amount,
           }),
         }
       );
@@ -701,9 +705,16 @@ export function GroupDetail({ groupId, onBack }: Props) {
   }
 
   async function handleSettle() {
+    // With debts still open, settling writes them off. Say which, so nobody
+    // closes the books thinking it records the payments.
+    const open = settlements
+      .map((s) => `• ${s.from.name} → ${s.to.name}: ${baseMoney(s.amount)}`)
+      .join("\n");
     if (
       !await confirmDialog(
-        "Settle all current expenses? They will move to settled history and balances will reset."
+        settlements.length > 0
+          ? `Settle all current expenses? These debts are still open and will be closed WITHOUT a payment being recorded:\n\n${open}\n\nOnly do this if they were paid outside the app or are being written off.`
+          : "Settle all current expenses? They will move to settled history and balances will reset."
       )
     )
       return;
@@ -853,6 +864,12 @@ export function GroupDetail({ groupId, onBack }: Props) {
                 balances={balances}
                 settling={settling}
                 onSettle={handleSettle}
+                // The server refuses a debtor closing the books on their own
+                // debt; don't offer them the button.
+                canSettleAll={
+                  user?.userId === group.createdBy ||
+                  settlements.some((s) => s.to.id === user?.userId)
+                }
                 onSettlePayment={handleSettlePayment}
                 payingKey={payingKey}
                 onRemind={handleRemind}
@@ -1214,6 +1231,7 @@ function SettleUpSection({
   balances,
   settling,
   onSettle,
+  canSettleAll,
   onSettlePayment,
   payingKey,
   onRemind,
@@ -1225,7 +1243,10 @@ function SettleUpSection({
   balances: Balance[];
   settling: boolean;
   onSettle: () => void;
-  onSettlePayment: (s: Settlement) => void;
+  /** Creator, or someone owed money — the only people who may close the books on open debts. */
+  canSettleAll: boolean;
+  /** `amount` may be less than the row: a part-payment. */
+  onSettlePayment: (s: Settlement, amount: number) => void;
   payingKey: string | null;
   onRemind: (s: Settlement) => void;
   remindingKey: string | null;
@@ -1236,6 +1257,12 @@ function SettleUpSection({
   const DAY_MS = 24 * 60 * 60 * 1000;
   const recentlyReminded = (at?: string | null) =>
     !!at && Date.now() - new Date(at).getTime() < DAY_MS;
+
+  // The row whose "Settle" was pressed, and the amount being recorded for it.
+  // Pre-filled with the full figure; lower it to record a part-payment.
+  const [editingKey, setEditingKey] = useState<string | null>(null);
+  const [amountText, setAmountText] = useState("");
+  const parsedAmount = Number(amountText);
 
   // Open when the plan involves the viewer — they have something to do here;
   // otherwise it is other people's business and starts folded away. Decided
@@ -1290,17 +1317,19 @@ function SettleUpSection({
             )}
           </button>
         </h3>
-        <button
-          onClick={(e) => {
-            // Settling is not a request to fold or unfold the panel.
-            e.stopPropagation();
-            onSettle();
-          }}
-          disabled={settling}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-1.5 text-xs font-semibold text-black shadow-lg shadow-amber-500/30 transition-transform hover:scale-[1.03] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:scale-100"
-        >
-          {settling ? "Settling..." : "Mark as Settled"}
-        </button>
+        {canSettleAll && (
+          <button
+            onClick={(e) => {
+              // Settling is not a request to fold or unfold the panel.
+              e.stopPropagation();
+              onSettle();
+            }}
+            disabled={settling}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-1.5 text-xs font-semibold text-black shadow-lg shadow-amber-500/30 transition-transform hover:scale-[1.03] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:scale-100"
+          >
+            {settling ? "Settling..." : "Mark as Settled"}
+          </button>
+        )}
       </div>
       <div id="settle-up-rows" hidden={!open} className={cn(open && "flex flex-col gap-2")}>
         {settlements.map((s, i) => {
@@ -1329,9 +1358,17 @@ function SettleUpSection({
                 {money(s.amount)}
               </span>
               <button
-                onClick={() => onSettlePayment(s)}
+                onClick={() => {
+                  if (editingKey === rowKey) {
+                    setEditingKey(null);
+                    return;
+                  }
+                  setEditingKey(rowKey);
+                  setAmountText(String(Math.round(s.amount * 100) / 100));
+                }}
                 disabled={payingKey !== null}
-                title={`Record that ${s.from.name} paid ${s.to.name}`}
+                aria-expanded={editingKey === rowKey}
+                title={`Record that ${s.from.name} paid ${s.to.name} — all of it or part`}
                 className="ml-auto shrink-0 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-50 sm:ml-0"
               >
                 {payingKey === rowKey ? "…" : "Settle"}
@@ -1353,6 +1390,58 @@ function SettleUpSection({
                   {remindingKey === rowKey ? "…" : reminded ? "Reminded" : "Remind"}
                 </button>
               )}
+              {editingKey === rowKey && (() => {
+                const valid =
+                  Number.isFinite(parsedAmount) &&
+                  parsedAmount > 0 &&
+                  parsedAmount <= s.amount + 0.005;
+                return (
+                  <form
+                    className="flex basis-full flex-wrap items-center gap-2 pt-1"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!valid) return;
+                      setEditingKey(null);
+                      onSettlePayment(s, Math.min(Math.round(parsedAmount * 100) / 100, s.amount));
+                    }}
+                  >
+                    <label className="text-[11px] text-zinc-400" htmlFor={`pay-${rowKey}`}>
+                      Amount paid
+                    </label>
+                    <input
+                      id={`pay-${rowKey}`}
+                      type="number"
+                      inputMode="decimal"
+                      step="0.01"
+                      min="0.01"
+                      max={s.amount}
+                      autoFocus
+                      value={amountText}
+                      onChange={(e) => setAmountText(e.target.value)}
+                      className="w-28 rounded-md border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-xs text-zinc-100 focus:border-emerald-500/60 focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!valid || payingKey !== null}
+                      className="rounded-md bg-emerald-500 px-2.5 py-1 text-[11px] font-semibold text-black disabled:opacity-40"
+                    >
+                      Record
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingKey(null)}
+                      className="rounded-md px-2 py-1 text-[11px] text-zinc-400 hover:text-zinc-200"
+                    >
+                      Cancel
+                    </button>
+                    {!valid && amountText !== "" && (
+                      <span className="text-[11px] text-red-400">
+                        Between 0.01 and {money(s.amount)}
+                      </span>
+                    )}
+                  </form>
+                );
+              })()}
             </div>
           );
         })}

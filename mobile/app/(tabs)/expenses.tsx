@@ -24,7 +24,7 @@ import { AppBackground, Input } from "../../components/ui";
 import { categoryColor } from "../../lib/colors";
 import { exportExpensesCsv } from "../../lib/csv";
 import { formatMoney, currencySymbol } from "../../lib/currency";
-import { formatDay } from "../../lib/dates";
+import { formatDay, localISODate } from "../../lib/dates";
 import { getBaseCurrency } from "../../lib/prefs";
 
 type ViewMode = "all" | "personal" | "group";
@@ -43,17 +43,19 @@ const RANGES: { key: RangeKey; label: string }[] = [
 const sharePct = (m: number, total: number) =>
   total > 0 ? `${Math.round((m / total) * 100)}%` : "—";
 
+// A calendar day (YYYY-MM-DD), like Reports sends. Local midnight as an ISO
+// instant is the previous day in UTC east of Greenwich, and the server snaps
+// dateFrom to the UTC day, so "This month" used to start on the 30th/31st.
 function rangeToDateFrom(range: RangeKey): string | null {
   if (range === "all") return null;
   const now = new Date();
   if (range === "month") {
-    return new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
+    return localISODate(new Date(now.getFullYear(), now.getMonth(), 1));
   }
   const days = range === "7d" ? 7 : 30;
   const from = new Date(now);
   from.setDate(from.getDate() - (days - 1));
-  from.setHours(0, 0, 0, 0);
-  return from.toISOString();
+  return localISODate(from);
 }
 
 export default function ExpensesScreen() {
