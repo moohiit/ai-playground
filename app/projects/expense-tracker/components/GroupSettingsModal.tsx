@@ -393,7 +393,7 @@ export function GroupSettingsModal(props: Props) {
                 <div className="text-[11px] text-zinc-500">
                   {muted
                     ? "You won't be notified about activity in this group."
-                    : "You're notified about new expenses, edits and settlements."}
+                    : "You're notified about expenses you're part of, and when the group settles up."}
                 </div>
               </div>
               <button

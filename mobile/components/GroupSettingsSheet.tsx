@@ -292,7 +292,7 @@ export function GroupSettingsSheet({
                     <Text className="mt-0.5 text-[11px] text-zinc-500">
                       {muted
                         ? "You won't be notified about this group."
-                        : "Notifications for this group are on."}
+                        : "You're notified about expenses you're part of."}
                     </Text>
                   </View>
                   <Switch

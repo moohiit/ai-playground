@@ -18,7 +18,8 @@ export async function getUserPushConfig(
 /**
  * Push configs for several users at once.
  *
- * Group notifications go to everyone except the person who acted, so fetching
+ * Group notifications go to several people at once (everyone an expense
+ * concerns, or the whole group for settle-ups and member changes), so fetching
  * them one at a time would be a query per member on every group expense.
  * Someone with no phone token but a subscribed browser still gets a config —
  * a web-only user is as reachable as anyone.

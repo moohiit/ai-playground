@@ -101,6 +101,42 @@ function notifiableMembers(group: {
     .map((m) => m.userId);
 }
 
+/** The slice of an expense that says whose money is on it. */
+type MoneyParties = {
+  paidBy?: { id: string } | null;
+  splits?: readonly { memberId: string; amount: number }[];
+};
+
+/**
+ * Who an expense concerns: whoever paid it, and everyone carrying a share of
+ * it. Pass several versions (before and after an edit) to get everyone any of
+ * them touched — someone dropped from a split needs to hear their share went
+ * to zero as much as someone added to it.
+ */
+function involvedIn(...versions: MoneyParties[]): Set<string> {
+  const ids = new Set<string>();
+  for (const v of versions) {
+    if (v.paidBy?.id) ids.add(v.paidBy.id);
+    for (const sp of v.splits ?? []) if (sp.amount > 0) ids.add(sp.memberId);
+  }
+  return ids;
+}
+
+/**
+ * Who to push about one expense: the notifiable members it actually concerns.
+ * A member left out of a split has no money riding on it, so "Rahul added
+ * Dinner" is noise to them — and noise is what gets a group muted, taking the
+ * pushes that do matter with it. Group-wide events (settling up, reopening,
+ * members joining or leaving) still go through plain `notifiableMembers`.
+ */
+function notifiableInvolved(
+  group: Parameters<typeof notifiableMembers>[0],
+  ...versions: MoneyParties[]
+): string[] {
+  const involved = involvedIn(...versions);
+  return notifiableMembers(group).filter((id) => involved.has(id));
+}
+
 /**
  * A group as one member should see it: every row, but only their own `muted`
  * flag. Who has silenced a group is nobody else's business.
@@ -1075,7 +1111,7 @@ export async function createExpense(
         unusual = median > 0 && (created.amountBase ?? created.amount) >= 3 * median;
       }
       await notifyGroupExpense({
-        memberIds: notifiableMembers(group),
+        memberIds: notifiableInvolved(group, created),
         actorId: auth.userId,
         actorName: actor?.name ?? auth.name,
         groupName: group.name,
@@ -1485,13 +1521,14 @@ async function notifyExpenseEdit(
       User.findById(auth.userId).select("name").lean(),
     ]);
     const actorName = actor?.name ?? auth.name;
-    const activeIds = notifiableMembers;
 
     if (beforeGroupId && beforeGroupId === afterGroupId) {
       const group = await Group.findById(afterGroupId).lean();
       if (!group) return;
       await notifyGroupExpenseEdited({
-        memberIds: activeIds(group),
+        // Before AND after: whoever the edit dropped from the split hears that
+        // their share went to zero; whoever it added hears what they now owe.
+        memberIds: notifiableInvolved(group, before, saved),
         actorId: auth.userId,
         actorName,
         groupName: group.name,
@@ -1510,7 +1547,7 @@ async function notifyExpenseEdit(
       const old = await Group.findById(beforeGroupId).lean();
       if (old) {
         await notifyGroupExpenseRemoved({
-          memberIds: activeIds(old),
+          memberIds: notifiableInvolved(old, before),
           actorId: auth.userId,
           actorName,
           groupName: old.name,
@@ -1528,7 +1565,7 @@ async function notifyExpenseEdit(
       const target = await Group.findById(afterGroupId).lean();
       if (target) {
         await notifyGroupExpense({
-          memberIds: activeIds(target),
+          memberIds: notifiableInvolved(target, saved),
           actorId: auth.userId,
           actorName,
           groupName: target.name,
@@ -1580,7 +1617,7 @@ export async function deleteExpense(id: string, auth: JWTPayload) {
         const ownerBase = await getBaseCurrency(removed.createdBy);
         const actor = await User.findById(auth.userId).select("name").lean();
         await notifyGroupExpenseRemoved({
-          memberIds: notifiableMembers(group),
+          memberIds: notifiableInvolved(group, removed),
           actorId: auth.userId,
           actorName: actor?.name ?? auth.name,
           groupName: group.name,
@@ -2286,10 +2323,14 @@ export async function recordSettlementPayment(
     isSettlement: true,
   });
 
-  // Tell the group someone paid someone back — best effort.
+  // Tell the two people it is between — best effort. Nobody else's balance
+  // moved, so nobody else needs the push.
   try {
     await notifyGroupPayment({
-      memberIds: notifiableMembers(group),
+      memberIds: notifiableInvolved(group, {
+        paidBy: { id: from.userId },
+        splits: [{ memberId: to.userId, amount }],
+      }),
       actorId: auth.userId,
       fromName: from.name,
       toName: to.name,
