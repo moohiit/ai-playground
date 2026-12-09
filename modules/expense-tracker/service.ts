@@ -19,6 +19,7 @@ import {
   GroupInvite,
   GroupSettlement,
   DebtReminder,
+  GroupActivity,
   type ExpenseDoc,
   type MemberDoc,
   type GroupDoc,
@@ -135,6 +136,55 @@ function notifiableInvolved(
 ): string[] {
   const involved = involvedIn(...versions);
   return notifiableMembers(group).filter((id) => involved.has(id));
+}
+
+/** "900 INR" — amounts in activity lines, in the group's currency. */
+function money(n: number, currency: string) {
+  return `${(Math.round(n * 100) / 100).toLocaleString("en", { maximumFractionDigits: 2 })} ${currency}`;
+}
+
+/**
+ * Record one line on a group's activity timeline. Best effort: a failure here
+ * must never fail the action it describes.
+ */
+async function logActivity(
+  groupId: mongoose.Types.ObjectId | string,
+  actor: { id: string; name: string },
+  kind: string,
+  text: string
+) {
+  try {
+    await GroupActivity.create({
+      groupId: typeof groupId === "string" ? toObjectId(groupId, "groupId") : groupId,
+      actorId: actor.id,
+      actorName: actor.name,
+      kind,
+      text,
+    });
+  } catch {
+    /* the timeline is a convenience */
+  }
+}
+
+/** The newest entries on a group's timeline, for its members. */
+export async function listGroupActivity(groupId: string, auth: JWTPayload, limit = 100) {
+  await connectDB();
+  const group = await Group.findById(groupId).select("members").lean();
+  if (!group || !isActiveMember(group as never, auth.userId)) {
+    throw new Error("Group not found or access denied");
+  }
+  const rows = await GroupActivity.find({ groupId: group._id })
+    .sort({ createdAt: -1 })
+    .limit(Math.min(Math.max(limit, 1), 200))
+    .lean();
+  return rows.map((r) => ({
+    _id: r._id.toString(),
+    actorId: r.actorId,
+    actorName: r.actorName,
+    kind: r.kind,
+    text: r.text,
+    at: r.createdAt,
+  }));
 }
 
 /**
@@ -608,6 +658,139 @@ export async function listMyInvites(auth: JWTPayload) {
   return invites.map((i) => ({ ...i, _id: i._id.toString() }));
 }
 
+/**
+ * Invite the real person behind a guest. Guests stayed placeholders forever:
+ * once Ravi signed up, his history was still filed under "guest Ravi" and he
+ * could not see any of it. Accepting this invite hands him the guest's place
+ * and every row recorded for them (see takeOverGuest). Someone who is already
+ * in the group as themselves is refused — merging two identities is not
+ * something to do on their behalf.
+ */
+export async function inviteGuestToClaim(
+  groupId: string,
+  guestId: string,
+  email: string,
+  auth: JWTPayload
+) {
+  await connectDB();
+  const group = await Group.findById(groupId);
+  if (!group || !isActiveMember(group, auth.userId)) {
+    throw new Error("Group not found or access denied");
+  }
+  const guest = group.members.find((m) => m.userId === guestId && m.isGuest);
+  if (!guest) throw new Error("Guest not found in this group");
+
+  const user = await User.findOne({ email: email.trim().toLowerCase() })
+    .select("name email")
+    .lean();
+  if (!user) {
+    throw Object.assign(
+      new Error("No Splitzy account uses that email — they need to sign up first"),
+      { status: 400 }
+    );
+  }
+  const userId = user._id.toString();
+  if (group.members.some((m) => m.userId === userId && m.isActive !== false)) {
+    throw Object.assign(
+      new Error(`${user.name} is already in this group as themselves`),
+      { status: 400 }
+    );
+  }
+  const pending = await GroupInvite.findOne({
+    groupId: group._id,
+    invitedUserId: userId,
+    status: "pending",
+  }).lean();
+  if (pending) throw new Error("An invite is already pending for this user");
+
+  const inviter = await User.findById(auth.userId).select("name").lean();
+  const inviterName = inviter?.name ?? auth.name;
+  const invite = await GroupInvite.create({
+    groupId: group._id,
+    groupName: group.name,
+    invitedUserId: userId,
+    invitedEmail: user.email,
+    invitedBy: { id: auth.userId, name: inviterName },
+    guestId,
+    guestName: guest.name,
+  });
+  try {
+    await notifyGroupInvite(userId, group.name, inviterName);
+  } catch {
+    /* push is optional */
+  }
+  return { invited: true, invite: invite.toObject() };
+}
+
+/**
+ * Move a guest's place and history onto a real account, inside one group.
+ * Every reference to the guest id — payer, split members, split values, item
+ * assignees, recorded payments — is rewritten, then the member row itself.
+ */
+async function takeOverGuest(
+  group: InstanceType<typeof Group>,
+  guestId: string,
+  user: { id: string; name: string; email: string }
+) {
+  const gid = group._id;
+  const { id: uid, name } = user;
+  await Promise.all([
+    Expense.updateMany(
+      { groupId: gid, "paidBy.id": guestId },
+      { $set: { "paidBy.id": uid, "paidBy.name": name } }
+    ),
+    Expense.updateMany(
+      { groupId: gid, "splitAmong.memberId": guestId },
+      { $set: { "splitAmong.$[e].memberId": uid, "splitAmong.$[e].name": name } },
+      { arrayFilters: [{ "e.memberId": guestId }] }
+    ),
+    Expense.updateMany(
+      { groupId: gid, "splits.memberId": guestId },
+      { $set: { "splits.$[e].memberId": uid, "splits.$[e].name": name } },
+      { arrayFilters: [{ "e.memberId": guestId }] }
+    ),
+    Expense.updateMany(
+      { groupId: gid, "splitValues.memberId": guestId },
+      { $set: { "splitValues.$[e].memberId": uid } },
+      { arrayFilters: [{ "e.memberId": guestId }] }
+    ),
+    Expense.updateMany(
+      { groupId: gid, "items.assignedTo": guestId },
+      { $set: { "items.$[].assignedTo.$[a]": uid } },
+      { arrayFilters: [{ a: guestId }] }
+    ),
+    GroupSettlement.updateMany(
+      { groupId: gid, "transfers.from.id": guestId },
+      { $set: { "transfers.$[t].from.id": uid, "transfers.$[t].from.name": name } },
+      { arrayFilters: [{ "t.from.id": guestId }] }
+    ),
+    GroupSettlement.updateMany(
+      { groupId: gid, "transfers.to.id": guestId },
+      { $set: { "transfers.$[t].to.id": uid, "transfers.$[t].to.name": name } },
+      { arrayFilters: [{ "t.to.id": guestId }] }
+    ),
+  ]);
+
+  // The account may already have an inactive row here (they left once):
+  // reactivate it and drop the guest row; otherwise the guest row becomes them.
+  const existing = group.members.find((m) => m.userId === uid);
+  if (existing) {
+    existing.isActive = true;
+    existing.name = name;
+    existing.email = user.email;
+    group.members = group.members.filter((m) => m.userId !== guestId) as typeof group.members;
+  } else {
+    const row = group.members.find((m) => m.userId === guestId);
+    if (row) {
+      row.userId = uid;
+      row.name = name;
+      row.email = user.email;
+      row.isGuest = false;
+      row.isActive = true;
+    }
+  }
+}
+
 /** Accept or reject an invite. Accepting joins (or reactivates) the member. */
 export async function respondToInvite(
   inviteId: string,
@@ -643,8 +826,17 @@ export async function respondToInvite(
     if (!group) throw new Error("That group no longer exists");
 
     const user = await User.findById(auth.userId).select("name email").lean();
+    const guestRow = invite.guestId
+      ? group.members.find((m) => m.userId === invite.guestId && m.isGuest)
+      : undefined;
     const existing = group.members.find((m) => m.userId === auth.userId);
-    if (existing) {
+    if (guestRow && !(existing && existing.isActive !== false)) {
+      await takeOverGuest(group, guestRow.userId, {
+        id: auth.userId,
+        name: user?.name ?? auth.name,
+        email: user?.email ?? auth.email,
+      });
+    } else if (existing) {
       existing.isActive = true;
       if (user) {
         existing.name = user.name;
@@ -661,6 +853,14 @@ export async function respondToInvite(
     await group.save();
 
     // The group hears who arrived; whoever invited them hears it landed.
+    await logActivity(
+      group._id,
+      { id: auth.userId, name: user?.name ?? auth.name },
+      "member-joined",
+      guestRow && invite.guestName
+        ? `joined and took over ${invite.guestName}'s expenses`
+        : "joined the group"
+    );
     try {
       const joined = user?.name ?? auth.name;
       const inviterId = invite.invitedBy?.id;
@@ -670,9 +870,11 @@ export async function respondToInvite(
         groupName: group.name,
         groupId: group._id.toString(),
         body: (recipientId) =>
-          recipientId === inviterId
+          (recipientId === inviterId
             ? `${joined} accepted your invite to ${group.name}`
-            : `${joined} joined ${group.name}`,
+            : `${joined} joined ${group.name}`) +
+          // The row was renamed by the takeover; the invite kept the old name.
+          (guestRow && invite.guestName ? ` and took over ${invite.guestName}'s expenses` : ""),
       });
     } catch {
       /* notifications are optional */
@@ -695,6 +897,12 @@ async function announceGuest(
 ) {
   try {
     const actor = await User.findById(auth.userId).select("name").lean();
+    await logActivity(
+      group._id.toString(),
+      { id: auth.userId, name: actor?.name ?? auth.name },
+      "guest-added",
+      `added ${guestName} as a guest`
+    );
     await notifyGroupMemberEvent({
       memberIds: notifiableMembers(group),
       actorId: auth.userId,
@@ -841,6 +1049,12 @@ export async function leaveGroup(groupId: string, auth: JWTPayload) {
   }
   await group.save();
 
+  await logActivity(
+    group._id,
+    { id: auth.userId, name: leaverName },
+    "member-left",
+    newOwner ? `left the group — ${newOwner.name} now manages it` : "left the group"
+  );
   try {
     await notifyGroupMemberEvent({
       memberIds: notifiableMembers(group),
@@ -909,6 +1123,12 @@ export async function removeMember(
   try {
     const actor = await User.findById(auth.userId).select("name").lean();
     const actorName = actor?.name ?? auth.name;
+    await logActivity(
+      group._id,
+      { id: auth.userId, name: actorName },
+      "member-removed",
+      `removed ${removedName}`
+    );
     await Promise.all([
       notifyGroupMemberEvent({
         memberIds: notifiableMembers(group).filter((id) => id !== memberId),
@@ -945,6 +1165,7 @@ export async function deleteGroup(id: string, auth: JWTPayload) {
   await GroupInvite.deleteMany({ groupId: id });
   await GroupSettlement.deleteMany({ groupId: id });
   await DebtReminder.deleteMany({ groupId: id });
+  await GroupActivity.deleteMany({ groupId: id });
   await Group.findByIdAndDelete(id);
 
   // A group vanishing from someone's list, balances and all, deserves a word.
@@ -1214,6 +1435,12 @@ export async function createExpense(
         const median = sorted[Math.floor(sorted.length / 2)];
         unusual = median > 0 && (created.amountBase ?? created.amount) >= 3 * median;
       }
+      await logActivity(
+        group._id,
+        { id: auth.userId, name: actor?.name ?? auth.name },
+        "expense-added",
+        `added "${created.description}" — ${money(created.amountBase ?? created.amount, keepIn)}`
+      );
       await notifyGroupExpense({
         memberIds: notifiableInvolved(group, created),
         actorId: auth.userId,
@@ -1229,6 +1456,41 @@ export async function createExpense(
     } catch {
       /* notifications are optional */
     }
+  }
+
+  // "Repeat": the entry also becomes a recurring rule that posts the same
+  // expense — for a group, the same payer and split — each period from the
+  // next one on. The rule is the creator's; the occurrences are the group's.
+  if (input.repeat && created.direction === "expense") {
+    const isGroup = created.type === "group";
+    const itemsMode = created.splitMode === "items";
+    const rule = await RecurringRule.create({
+      userId: auth.userId,
+      template: {
+        amount: created.amount,
+        currency: created.currency,
+        category: created.category,
+        description: created.description,
+        direction: "expense",
+        accountId: isGroup ? null : created.accountId ?? null,
+        groupId: isGroup ? created.groupId : null,
+        paidBy: isGroup ? created.paidBy : null,
+        splitAmong: isGroup ? created.splitAmong : [],
+        // An item split is frozen as the amounts it produced.
+        splitMode: isGroup ? (itemsMode ? "exact" : created.splitMode ?? "equal") : "equal",
+        splitValues: isGroup
+          ? itemsMode
+            ? (created.splits ?? []).map((sp) => ({ memberId: sp.memberId, value: sp.amount }))
+            : created.splitValues ?? []
+          : [],
+      },
+      cadence: input.repeat,
+      nextRunAt: advance(new Date(created.date), input.repeat),
+      autoPost: true,
+      endDate: null,
+    });
+    await Expense.updateOne({ _id: created._id }, { $set: { recurringId: rule._id } });
+    return { ...created, recurringId: rule._id };
   }
 
   return created;
@@ -1681,6 +1943,24 @@ async function notifyExpenseEdit(
     if (beforeGroupId && beforeGroupId === afterGroupId) {
       const group = await Group.findById(afterGroupId).lean();
       if (!group) return;
+      {
+        const cur = await groupCurrency(group);
+        const parts = describeExpenseChanges(before, saved)
+          .slice(0, 4)
+          .map((c) =>
+            c.kind === "money"
+              ? `${c.label} ${money(c.from, cur)} → ${money(c.to, cur)}`
+              : `${c.label} ${c.from} → ${c.to}`
+          );
+        if (parts.length > 0) {
+          await logActivity(
+            group._id,
+            { id: auth.userId, name: actorName },
+            "expense-edited",
+            `edited "${saved.description}": ${parts.join(", ")}`
+          );
+        }
+      }
       await notifyGroupExpenseEdited({
         // Before AND after: whoever the edit dropped from the split hears that
         // their share went to zero; whoever it added hears what they now owe.
@@ -1702,6 +1982,12 @@ async function notifyExpenseEdit(
     if (beforeGroupId) {
       const old = await Group.findById(beforeGroupId).lean();
       if (old) {
+        await logActivity(
+          old._id,
+          { id: auth.userId, name: actorName },
+          "expense-removed",
+          `moved "${before.description}" out of the group`
+        );
         await notifyGroupExpenseRemoved({
           memberIds: notifiableInvolved(old, before),
           actorId: auth.userId,
@@ -1720,6 +2006,12 @@ async function notifyExpenseEdit(
     if (afterGroupId) {
       const target = await Group.findById(afterGroupId).lean();
       if (target) {
+        await logActivity(
+          target._id,
+          { id: auth.userId, name: actorName },
+          "expense-added",
+          `added "${saved.description}" — ${money(saved.amountBase ?? saved.amount, await groupCurrency(target))}`
+        );
         await notifyGroupExpense({
           memberIds: notifiableInvolved(target, saved),
           actorId: auth.userId,
@@ -1772,6 +2064,12 @@ export async function deleteExpense(id: string, auth: JWTPayload) {
       if (group) {
         const keptIn = await groupCurrency(group);
         const actor = await User.findById(auth.userId).select("name").lean();
+        await logActivity(
+          group._id,
+          { id: auth.userId, name: actor?.name ?? auth.name },
+          "expense-removed",
+          `deleted "${removed.description}" (${money(removed.amountBase ?? removed.amount, keptIn)})`
+        );
         await notifyGroupExpenseRemoved({
           memberIds: notifiableInvolved(group, removed),
           actorId: auth.userId,
@@ -2182,7 +2480,7 @@ export async function getGroupBalances(
   auth: JWTPayload
 ): Promise<{
   balances: MemberBalance[];
-  settlements: (Settlement & { remindedAt?: string | null })[];
+  settlements: (Settlement & { remindedAt?: string | null; toUpi?: string })[];
   currency: string;
 }> {
   await connectDB();
@@ -2208,14 +2506,33 @@ export async function getGroupBalances(
     creditorId: auth.userId,
   }).lean();
   const manualByDebtor = new Map(reminders.map((r) => [r.debtorId, r.manualAt]));
-  const settlements = plan.map((s) =>
-    s.to.id === auth.userId
-      ? { ...s, remindedAt: manualByDebtor.get(s.from.id)?.toISOString() ?? null }
-      : s
-  );
+  const currency = await groupCurrency(group);
+
+  // "Pay via UPI": the creditor's UPI ID, but only on the rows where the
+  // VIEWER is the one paying, and only for rupee groups (UPI moves rupees).
+  // Nobody else in the group learns it.
+  const creditorIds = plan
+    .filter((s) => s.from.id === auth.userId && !s.to.id.startsWith("guest:"))
+    .map((s) => s.to.id);
+  const upiById = new Map<string, string>();
+  if (currency === "INR" && creditorIds.length > 0) {
+    const rows = await UserPrefs.find({ userId: { $in: creditorIds }, upiId: { $ne: null } })
+      .select("userId upiId")
+      .lean();
+    for (const r of rows) if (r.upiId) upiById.set(r.userId, r.upiId);
+  }
+
+  const settlements = plan.map((s) => {
+    const row: Settlement & { remindedAt?: string | null; toUpi?: string } =
+      s.to.id === auth.userId
+        ? { ...s, remindedAt: manualByDebtor.get(s.from.id)?.toISOString() ?? null }
+        : { ...s };
+    if (s.from.id === auth.userId && upiById.has(s.to.id)) row.toUpi = upiById.get(s.to.id);
+    return row;
+  });
 
   // Every figure above is in the group's currency; clients label with this.
-  return { balances, settlements, currency: await groupCurrency(group) };
+  return { balances, settlements, currency };
 }
 
 /**
@@ -2528,6 +2845,16 @@ export async function recordSettlementPayment(
     isSettlement: true,
   });
 
+  {
+    const me = await User.findById(auth.userId).select("name").lean();
+    await logActivity(
+      group._id,
+      { id: auth.userId, name: me?.name ?? auth.name },
+      "payment",
+      `recorded that ${from.name} paid ${to.name} ${money(amount, baseCurrency)}`
+    );
+  }
+
   // Tell the two people it is between — best effort. Nobody else's balance
   // moved, so nobody else needs the push.
   try {
@@ -2649,6 +2976,12 @@ async function closeActiveWindow(
     const full = await Group.findById(oid).lean();
     if (full) {
       const actor = await User.findById(auth.userId).select("name").lean();
+      await logActivity(
+        full._id,
+        { id: auth.userId, name: actor?.name ?? auth.name },
+        "settled",
+        `settled the group — ${spend.length} ${spend.length === 1 ? "expense" : "expenses"} moved to settled history`
+      );
       await notifyGroupSettled({
         memberIds: notifiableMembers(full),
         actorId: auth.userId,
@@ -2816,6 +3149,12 @@ export async function reopenSettlement(groupId: string, auth: JWTPayload) {
 
   try {
     const actor = await User.findById(auth.userId).select("name").lean();
+    await logActivity(
+      group._id,
+      { id: auth.userId, name: actor?.name ?? auth.name },
+      "reopened",
+      `reopened the last settlement — ${rows.length} ${rows.length === 1 ? "expense" : "expenses"} active again`
+    );
     await notifyGroupReopened({
       memberIds: notifiableMembers(group),
       actorId: auth.userId,
@@ -3034,6 +3373,7 @@ export async function deleteAccount(auth: JWTPayload) {
   });
 
   await GroupSettlement.deleteMany({ groupId: { $in: orphanedIds } });
+  await GroupActivity.deleteMany({ groupId: { $in: orphanedIds } });
   await Group.deleteMany({ _id: { $in: orphanedIds } });
 
   // Remove the user's accounts/wallets, transfers, budgets, recurring, goals,
@@ -3159,6 +3499,7 @@ export async function getPrefs(auth: JWTPayload) {
     baseCurrency: prefs?.baseCurrency ?? DEFAULT_PREFS.baseCurrency,
     locale: prefs?.locale ?? DEFAULT_PREFS.locale,
     weekStart: prefs?.weekStart ?? DEFAULT_PREFS.weekStart,
+    upiId: prefs?.upiId ?? null,
   };
 }
 
@@ -3235,6 +3576,7 @@ export async function updatePrefs(input: UpdatePrefsInput, auth: JWTPayload) {
     baseCurrency: prefs!.baseCurrency,
     locale: prefs!.locale,
     weekStart: prefs!.weekStart,
+    upiId: prefs!.upiId ?? null,
   };
 }
 
@@ -3704,6 +4046,7 @@ export async function removeBudget(id: string, auth: JWTPayload) {
 // Create one expense from a recurring rule for a given date (used by manual post +
 // the autoPost cron). Reuses the FX conversion; links back via recurringId.
 async function createExpenseFromRule(rule: RecurringRuleDoc, date: Date) {
+  if (rule.template.groupId) return createGroupExpenseFromRule(rule, date);
   const base = await getBaseCurrency(rule.userId);
   const currency = rule.template.currency || base;
   const amountBase = await convert(rule.template.amount, currency, base);
@@ -3728,6 +4071,101 @@ async function createExpenseFromRule(rule: RecurringRuleDoc, date: Date) {
   });
 
   await notifyForExpense(rule.userId, expense.toObject());
+}
+
+/**
+ * One occurrence of a group rule (D-9): the same payer and split, posted into
+ * the group and announced to the people it involves. If the group is gone, the
+ * rule's owner has left it, or nobody in the split is still there, the rule is
+ * paused instead of failing on every run.
+ */
+async function createGroupExpenseFromRule(rule: RecurringRuleDoc, date: Date) {
+  const t = rule.template;
+  const pause = () =>
+    RecurringRule.updateOne({ _id: rule._id }, { $set: { active: false } });
+  const group = await Group.findById(t.groupId).lean();
+  if (!group || !isActiveMember(group, rule.userId)) {
+    await pause();
+    return;
+  }
+  const active = new Set(
+    group.members.filter((m) => m.isActive !== false).map((m) => m.userId)
+  );
+  const splitAmong = (t.splitAmong ?? [])
+    .filter((m) => active.has(m.memberId))
+    .map((m) => ({ memberId: m.memberId, name: m.name }));
+  if (splitAmong.length === 0) {
+    await pause();
+    return;
+  }
+  const owner = group.members.find((m) => m.userId === rule.userId);
+  const payer =
+    t.paidBy && active.has(t.paidBy.id)
+      ? { id: t.paidBy.id, name: t.paidBy.name }
+      : { id: rule.userId, name: owner?.name ?? "Someone" };
+
+  // Exact amounts only hold while everyone they name is still in the split
+  // and they still add up (the amount may have been edited since).
+  let mode: "equal" | "shares" | "exact" | "percent" = t.splitMode ?? "equal";
+  let values = (t.splitValues ?? []).map((v) => ({ memberId: v.memberId, value: v.value }));
+  if (mode === "exact") {
+    const inSplit = new Set(splitAmong.map((m) => m.memberId));
+    const sum = values
+      .filter((v) => inSplit.has(v.memberId))
+      .reduce((acc, v) => acc + v.value, 0);
+    if (Math.abs(sum - t.amount) > 0.01) {
+      mode = "equal";
+      values = [];
+    }
+  }
+
+  const keepIn = await groupCurrency(group);
+  const currency = t.currency || keepIn;
+  const amountBase = await convert(t.amount, currency, keepIn);
+  const created = (
+    await Expense.create({
+      type: "group",
+      direction: "expense",
+      groupId: group._id,
+      createdBy: rule.userId,
+      paidBy: payer,
+      amount: t.amount,
+      currency,
+      amountBase,
+      recurringId: rule._id,
+      description: t.description,
+      category: t.category,
+      date,
+      splitAmong,
+      splits: calculateSplits(t.amount, splitAmong, mode, values),
+      splitMode: mode,
+      splitValues: values,
+      items: [],
+    })
+  ).toObject();
+
+  const ownerName = owner?.name ?? "Someone";
+  await logActivity(
+    group._id,
+    { id: rule.userId, name: ownerName },
+    "expense-added",
+    `added "${t.description}" — ${money(amountBase, keepIn)} (repeats ${rule.cadence})`
+  );
+  try {
+    await notifyGroupExpense({
+      memberIds: notifiableInvolved(group, created),
+      actorId: rule.userId,
+      actorName: ownerName,
+      groupName: group.name,
+      groupId: group._id.toString(),
+      description: t.description,
+      amountBase,
+      currency: keepIn,
+      sharesBase: sharesInBase(created),
+    });
+  } catch {
+    /* notifications are optional */
+  }
 }
 
 export async function createRecurring(
@@ -3828,9 +4266,21 @@ export async function getRecurring(auth: JWTPayload) {
     .sort({ nextRunAt: 1 })
     .lean();
 
+  // Group rules say which group they post into.
+  const gids = rules.map((r) => r.template.groupId).filter((id): id is mongoose.Types.ObjectId => !!id);
+  const names = gids.length
+    ? new Map(
+        (await Group.find({ _id: { $in: gids } }).select("name").lean()).map((g) => [
+          g._id.toString(),
+          g.name,
+        ])
+      )
+    : new Map<string, string>();
+
   return {
     recurring: rules.map((r) => ({
       ...r,
+      groupName: r.template.groupId ? names.get(r.template.groupId.toString()) ?? null : null,
       due: isDue(r.nextRunAt, now, r.active, r.endDate),
     })),
   };

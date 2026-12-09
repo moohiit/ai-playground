@@ -19,7 +19,12 @@ import { AppBackground, Input, KeyboardAwareScreen } from "../../components/ui";
 import { SUPPORTED_CURRENCIES, currencySymbol } from "../../lib/currency";
 const WEB_APP_URL = `${WEB_BASE_URL}/projects/expense-tracker`;
 
-type Prefs = { baseCurrency: string; locale: string; weekStart: number };
+type Prefs = {
+  baseCurrency: string;
+  locale: string;
+  weekStart: number;
+  upiId?: string | null;
+};
 type Profile = {
   name: string;
   email: string;
@@ -53,7 +58,10 @@ export default function SettingsScreen() {
     Promise.all([
       authFetch("/api/projects/expense-tracker/prefs")
         .then((r) => r.json())
-        .then((d) => setPrefs(d.prefs ?? null))
+        .then((d) => {
+          setPrefs(d.prefs ?? null);
+          setUpiText(d.prefs?.upiId ?? "");
+        })
         .catch(() => {}),
       authFetch("/api/profile")
         .then((r) => r.json())
@@ -99,6 +107,25 @@ export default function SettingsScreen() {
       showAlert("Couldn't change base currency", "Please try again.");
     } finally {
       setSavingBase(false);
+    }
+  }
+
+  const [upiText, setUpiText] = useState("");
+  const [savingUpi, setSavingUpi] = useState(false);
+  async function saveUpi() {
+    if (!prefs) return;
+    const next = upiText.trim();
+    if (next === (prefs.upiId ?? "")) return;
+    setSavingUpi(true);
+    try {
+      const updated = await patch({ upiId: next || null });
+      setPrefs(updated);
+      setUpiText(updated.upiId ?? "");
+      showAlert(next ? "UPI ID saved" : "UPI ID removed");
+    } catch (e) {
+      showAlert("Couldn't save", e instanceof Error ? e.message : "Please try again.");
+    } finally {
+      setSavingUpi(false);
     }
   }
 
@@ -406,6 +433,35 @@ export default function SettingsScreen() {
                   </Text>
                 </Pressable>
               ))}
+            </View>
+          </Card>
+
+          <Card
+            title="UPI ID (optional)"
+            description="Only people who owe you in a rupee group see it, on their Settle Up row, so they can pay you in one tap."
+          >
+            <View className="flex-row items-center gap-2">
+              <Input
+                value={upiText}
+                onChangeText={setUpiText}
+                onSubmitEditing={saveUpi}
+                placeholder="name@okhdfcbank"
+                autoCapitalize="none"
+                autoCorrect={false}
+                returnKeyType="done"
+                className="flex-1 rounded-xl border border-white/10 bg-zinc-950/60 px-3 py-2.5 text-zinc-100"
+              />
+              <Pressable
+                onPress={saveUpi}
+                disabled={savingUpi || upiText.trim() === (prefs.upiId ?? "")}
+                className={`rounded-xl bg-brand-600 px-4 py-2.5 ${
+                  savingUpi || upiText.trim() === (prefs.upiId ?? "") ? "opacity-50" : ""
+                }`}
+              >
+                <Text className="text-sm font-semibold text-white">
+                  {savingUpi ? "…" : "Save"}
+                </Text>
+              </Pressable>
             </View>
           </Card>
 

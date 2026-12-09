@@ -252,6 +252,7 @@ A feature is **done** only when all of these are true:
 | D-6 | 2026-06-05 | **Budgets, accounts/wallets, and income are personal-only for v1** (not applied to groups). | Keeps Phase 1–2 scope tight; group flows already have their own split/settle model. Group budgets/accounts can be a later phase if demanded. | Active |
 | D-7 | 2026-12-09 | **Expense pushes go only to the people an expense concerns** — its payer and every member with a share (before and after, for edits); a payment only to its two parties. Settle-up, reopen, member changes, the digest and nudges stay group-wide. | A member outside a split has no money on it; pushing them anyway trains people to mute the group, which then silences the pushes that do matter. Mute stays the volume control for everything else. | Active |
 | D-8 | 2026-12-09 | **Each group has one currency** (`Group.currency`, fixed at creation from the creator's base; older groups get it on first use). Group rows freeze amountBase in it; a user's base-currency switch rewrites personal rows only; anything wider than one group converts group figures to the viewer's base. | Group rows were frozen in each creator's own base and then added together, so mixed-base groups had nonsense balances and one member's settings change rewrote shared history. One unit per group makes balances, plans and payments mean something. | Active |
+| D-9 | 2026-12-09 | **Recurring rules extend to groups** (amends D-6 for recurring only): a group rule stores the group, payer, split members, mode and values, posts into the group and notifies the people involved. Created from "Repeat" on the add form; the rule belongs to its creator. It pauses itself when the group is gone, its owner has left, or nobody in the split remains; exact values that no longer add up fall back to equal. | Rent, wifi and subscriptions shared by flatmates are the most common recurring cost, and re-entering them monthly is what the app is supposed to save people from. | Active |
 
 > All Phase-1 / Phase-2 / AI-scope decisions resolved. **Cron caveat:** Hobby cron is once-daily, ±59min —
 > fine for batch bill posting, not time-critical work. Default new RecurringRules to `autoPost:false` until trusted.
@@ -259,6 +260,18 @@ A feature is **done** only when all of these are true:
 ---
 
 ## 7. Changelog (append newest at top)
+
+- 2026-12-09 — **v1.16.0 — UPI, guests become members, activity, recurring groups.**
+  UPI: an optional UPI ID in Settings (`UserPrefs.upiId`); a debtor's own Settle Up row in a rupee
+  group offers "Pay via UPI" (upi://pay with payee, amount and note), and on returning to the app
+  offers to record the payment. The ID is only sent to people who owe that user. Guests: "Invite to
+  Splitzy" on a guest row (`POST /groups/:id/guests/:guestId/claim`); accepting moves the guest's
+  place and every reference in that group — payer, splits, item assignees, recorded payments — to
+  the account. Activity: a per-group timeline (`GroupActivity`, `GET /groups/:id/activity`) of adds,
+  edits with what changed, deletes and moves, payments, settle/reopen and member changes, as an
+  Activity tab on web and mobile. Recurring groups (D-9): "Repeat weekly/monthly/yearly" on new
+  expenses (personal or group); group occurrences keep the payer and split and notify the people in
+  them; the Recurring screen names the group.
 
 - 2026-12-09 — **v1.15.0 — review fixes, group currency, leaving groups.** (Includes 1.14.0, which was never built on its own.)
   Small: item splits spread tax/tip/discount in proportion to each person's lines (no negative

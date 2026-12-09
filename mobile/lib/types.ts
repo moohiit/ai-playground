@@ -47,6 +47,8 @@ export type RecurringRule = {
   active: boolean;
   endDate: string | null;
   due: boolean;
+  /** Set on a group rule: the group it posts into. */
+  groupName?: string | null;
 };
 
 /** How a group expense is divided; see modules/expense-tracker/balance.ts. */
@@ -135,6 +137,8 @@ export type Settlement = {
   // When the creditor last nudged this debtor; null/absent if never. The API
   // refuses a second reminder inside 24 hours, so the client greys it out.
   remindedAt?: string | null;
+  /** The creditor's UPI ID — sent only on the viewer's own debts, in INR groups. */
+  toUpi?: string;
 };
 
 export type SettlementTransfer = {

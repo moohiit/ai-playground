@@ -161,6 +161,11 @@ export default function RecurringScreen() {
                 <View className="flex-1 pr-2">
                   <View className="flex-row flex-wrap items-center gap-1.5">
                     <Text className="font-semibold text-zinc-100">{r.template.description}</Text>
+                    {!!r.groupName && (
+                      <Text className="rounded-full bg-brand-500/15 px-1.5 text-[10px] text-brand-300">
+                        {r.groupName}
+                      </Text>
+                    )}
                     {r.autoPost && <Text className="rounded-full bg-brand-500/15 px-1.5 text-[10px] text-brand-400">auto</Text>}
                     {!r.active && <Text className="rounded-full bg-zinc-800 px-1.5 text-[10px] text-zinc-400">paused</Text>}
                   </View>

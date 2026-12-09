@@ -117,6 +117,8 @@ export default function AddExpenseScreen() {
   const [category, setCategory] = useState<string>(
     editExpense?.category ?? pre?.category ?? CATEGORIES[0]
   );
+  // New expenses only: also post it again each period (a recurring rule).
+  const [repeat, setRepeat] = useState<"" | "weekly" | "monthly" | "yearly">("");
   const [date, setDate] = useState(
     editExpense
       ? new Date(editExpense.date).toISOString().slice(0, 10)
@@ -438,6 +440,7 @@ export default function AddExpenseScreen() {
             splitMode !== "items"
               ? splitValues
               : undefined,
+          repeat: !isEdit && direction === "expense" && repeat ? repeat : undefined,
         }),
       });
       const data = await res.json();
@@ -797,6 +800,35 @@ export default function AddExpenseScreen() {
                 if (d) setDate(localISODate(d));
               }}
             />
+          )}
+
+          {!isEdit && direction === "expense" && (
+            <Field label="Repeat">
+              <View className="flex-row flex-wrap gap-2">
+                {(
+                  [
+                    ["", "Never"],
+                    ["weekly", "Weekly"],
+                    ["monthly", "Monthly"],
+                    ["yearly", "Yearly"],
+                  ] as const
+                ).map(([val, label]) => (
+                  <Chip
+                    key={label}
+                    active={repeat === val}
+                    label={label}
+                    onPress={() => setRepeat(val)}
+                  />
+                ))}
+              </View>
+              {repeat !== "" && (
+                <Text className="mt-1.5 text-[11px] text-zinc-500">
+                  {type === "group"
+                    ? "Posted again into this group with the same payer and split, and the people in it are told. Manage it under Recurring."
+                    : "Posted again automatically. Manage it under Recurring."}
+                </Text>
+              )}
+            </Field>
           )}
 
           <Field label="Currency">

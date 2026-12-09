@@ -23,6 +23,8 @@ type Rule = {
   active: boolean;
   endDate: string | null;
   due: boolean;
+  /** Set on a group rule: the group it posts into. */
+  groupName?: string | null;
 };
 
 type AccountLite = { _id: string; name: string };
@@ -167,6 +169,11 @@ export function RecurringTab() {
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="font-semibold text-zinc-100">{r.template.description}</span>
+                    {r.groupName && (
+                      <span className="rounded-full bg-brand-500/10 px-2 py-0.5 text-[10px] font-medium text-brand-300 ring-1 ring-brand-500/30">
+                        {r.groupName}
+                      </span>
+                    )}
                     {r.template.direction === "income" && (
                       <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-400 ring-1 ring-emerald-500/30">income</span>
                     )}

@@ -15,6 +15,7 @@ type Prefs = {
   baseCurrency: string;
   locale: string;
   weekStart: number;
+  upiId?: string | null;
 };
 
 export function SettingsTab() {
@@ -23,13 +24,19 @@ export function SettingsTab() {
   const [loading, setLoading] = useState(true);
   const [savingBase, setSavingBase] = useState(false);
   const [savingWeek, setSavingWeek] = useState(false);
+  const [upiText, setUpiText] = useState("");
+  const [savingUpi, setSavingUpi] = useState(false);
+  const [upiNote, setUpiNote] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [note, setNote] = useState<string | null>(null);
 
   useEffect(() => {
     authFetch("/api/projects/expense-tracker/prefs")
       .then((r) => r.json())
-      .then((d) => setPrefs(d.prefs ?? null))
+      .then((d) => {
+        setPrefs(d.prefs ?? null);
+        setUpiText(d.prefs?.upiId ?? "");
+      })
       .catch(() => {})
       .finally(() => setLoading(false));
   }, [authFetch]);
@@ -62,6 +69,24 @@ export function SettingsTab() {
       setNote(e instanceof Error ? e.message : "Couldn't change base currency.");
     } finally {
       setSavingBase(false);
+    }
+  }
+
+  async function saveUpi() {
+    if (!prefs) return;
+    const next = upiText.trim();
+    if (next === (prefs.upiId ?? "")) return;
+    setSavingUpi(true);
+    setUpiNote(null);
+    try {
+      const updated = await patch({ upiId: next || null });
+      setPrefs(updated);
+      setUpiText(updated.upiId ?? "");
+      setUpiNote(next ? "Saved." : "Removed.");
+    } catch (e) {
+      setUpiNote(e instanceof Error ? e.message : "Couldn't save your UPI ID.");
+    } finally {
+      setSavingUpi(false);
     }
   }
 
@@ -191,6 +216,33 @@ export function SettingsTab() {
             </button>
           ))}
         </div>
+      </SettingCard>
+
+      <SettingCard
+        title="UPI ID (optional)"
+        description="Only people who owe you in a rupee group see it, on their Settle Up row, so they can pay you in one tap."
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            value={upiText}
+            onChange={(e) => setUpiText(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && saveUpi()}
+            placeholder="name@okhdfcbank"
+            autoComplete="off"
+            spellCheck={false}
+            aria-label="UPI ID"
+            className="w-64 max-w-full rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-200 placeholder:text-zinc-600 focus:border-brand-500 focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={saveUpi}
+            disabled={savingUpi || upiText.trim() === (prefs.upiId ?? "")}
+            className="rounded-lg border border-brand-500/40 bg-brand-500/10 px-4 py-2 text-sm font-semibold text-brand-300 hover:bg-brand-500/20 disabled:opacity-50"
+          >
+            {savingUpi ? "Saving…" : "Save"}
+          </button>
+        </div>
+        {upiNote && <p className="mt-2 text-xs text-zinc-400">{upiNote}</p>}
       </SettingCard>
 
       {/* Account / danger zone */}

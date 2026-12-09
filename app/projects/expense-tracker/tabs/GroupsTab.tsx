@@ -23,6 +23,8 @@ type Invite = {
   _id: string;
   groupName: string;
   invitedBy: { id: string; name: string };
+  /** Set when accepting takes over a guest's place and expenses. */
+  guestName?: string | null;
   createdAt: string;
 };
 
@@ -138,6 +140,11 @@ export function GroupsTab({
                 <span className="font-semibold text-brand-300">
                   {inv.groupName}
                 </span>
+                {inv.guestName && (
+                  <span className="block text-xs text-zinc-400">
+                    as {inv.guestName} — you&rsquo;ll take over the expenses recorded for them
+                  </span>
+                )}
               </div>
               <div className="flex gap-2">
                 <button

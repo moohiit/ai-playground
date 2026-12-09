@@ -22,6 +22,8 @@ type Invite = {
   _id: string;
   groupName: string;
   invitedBy: { id: string; name: string };
+  /** Set when accepting takes over a guest's place and expenses. */
+  guestName?: string | null;
 };
 
 export default function GroupsTab() {
@@ -204,6 +206,11 @@ export default function GroupsTab() {
                       {inv.groupName}
                     </Text>
                   </Text>
+                  {!!inv.guestName && (
+                    <Text className="mt-1 text-xs text-zinc-400">
+                      as {inv.guestName} — you'll take over the expenses recorded for them
+                    </Text>
+                  )}
                   <View className="mt-3 flex-row gap-2">
                     <Pressable
                       onPress={() => respondInvite(inv._id, true)}

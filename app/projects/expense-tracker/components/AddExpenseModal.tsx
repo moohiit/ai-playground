@@ -107,6 +107,8 @@ export function AddExpenseModal({ onClose, onSaved, preselectedGroupId, editExpe
   const [accountId, setAccountId] = useState(editExpense?.accountId ?? "");
   const [description, setDescription] = useState(editExpense?.description ?? prefill?.description ?? "");
   const [category, setCategory] = useState(editExpense?.category ?? prefill?.category ?? CATEGORIES[0]);
+  // New expenses only: also post it again each period (a recurring rule).
+  const [repeat, setRepeat] = useState<"" | "weekly" | "monthly" | "yearly">("");
   const [date, setDate] = useState(
     editExpense
       ? new Date(editExpense.date).toISOString().slice(0, 10)
@@ -412,6 +414,7 @@ export function AddExpenseModal({ onClose, onSaved, preselectedGroupId, editExpe
             type === "group" && splitMode !== "equal" && splitMode !== "items"
               ? splitValues
               : undefined,
+          repeat: !isEdit && direction === "expense" && repeat ? repeat : undefined,
         }),
       });
       const data = await res.json();
@@ -814,6 +817,45 @@ export function AddExpenseModal({ onClose, onSaved, preselectedGroupId, editExpe
                 />
               </div>
             </div>
+
+            {!isEdit && direction === "expense" && (
+              <div>
+                <label className="mb-1 block text-[11px] uppercase tracking-wider text-zinc-500">
+                  Repeat
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      ["", "Never"],
+                      ["weekly", "Weekly"],
+                      ["monthly", "Monthly"],
+                      ["yearly", "Yearly"],
+                    ] as const
+                  ).map(([val, label]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      onClick={() => setRepeat(val)}
+                      className={cn(
+                        "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                        repeat === val
+                          ? "border-brand-500/60 bg-brand-500/15 text-brand-300"
+                          : "border-zinc-800 text-zinc-400 hover:border-zinc-600"
+                      )}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {repeat && (
+                  <p className="mt-1 text-[11px] text-zinc-500">
+                    {type === "group"
+                      ? "Posted again into this group with the same payer and split, and the people in it are told. Manage it under Recurring."
+                      : "Posted again automatically. Manage it under Recurring."}
+                  </p>
+                )}
+              </div>
+            )}
 
             <div>
               <label className="mb-1 block text-[11px] uppercase tracking-wider text-zinc-500">

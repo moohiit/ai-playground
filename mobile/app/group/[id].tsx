@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  AppState,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -41,6 +43,7 @@ import {
   KeyboardAwareScreen,
 } from "../../components/ui";
 import { GroupReportView } from "../../components/GroupReportView";
+import { GroupActivityView } from "../../components/GroupActivityView";
 import { GroupSettingsSheet } from "../../components/GroupSettingsSheet";
 import { WEB_BASE_URL } from "../../lib/api";
 import { formatMoney } from "../../lib/currency";
@@ -48,7 +51,7 @@ import { SPLIT_LABEL } from "../../lib/splits";
 import { formatDay } from "../../lib/dates";
 import { getBaseCurrency } from "../../lib/prefs";
 
-type Tab = "active" | "settled" | "report";
+type Tab = "active" | "settled" | "report" | "activity";
 
 // Groups are single-currency in practice (v1); format amounts with the
 // currency most of the group's expenses were entered in, instead of a
@@ -175,7 +178,9 @@ export default function GroupDetailScreen() {
   const [baseCurrency, setBaseCurrency] = useState("INR");
   const [history, setHistory] = useState<SettlementRecord[]>([]);
   const [tab, setTab] = useState<Tab>(
-    initialTab === "settled" || initialTab === "report" ? initialTab : "active"
+    initialTab === "settled" || initialTab === "report" || initialTab === "activity"
+      ? initialTab
+      : "active"
   );
   const [loading, setLoading] = useState(true);
   // The group was deleted, or the viewer was removed from it — typically
@@ -678,6 +683,35 @@ export default function GroupDetailScreen() {
   // members with an account — a guest has nothing to be notified on.
   const [remindingKey, setRemindingKey] = useState<string | null>(null);
 
+  // "Pay via UPI" hands off to a UPI app with no callback. When the app comes
+  // back to the foreground, offer to record the payment that was just made.
+  const pendingUpi = useRef<Settlement | null>(null);
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state !== "active" || !pendingUpi.current) return;
+      const s = pendingUpi.current;
+      pendingUpi.current = null;
+      confirmSettlePayment(s, s.amount);
+    });
+    return () => sub.remove();
+  });
+
+  async function payViaUpi(s: Settlement) {
+    if (!s.toUpi) return;
+    const url = `upi://pay?pa=${encodeURIComponent(s.toUpi)}&pn=${encodeURIComponent(
+      s.to.name
+    )}&am=${s.amount.toFixed(2)}&cu=INR&tn=${encodeURIComponent(
+      `Splitzy · ${group?.name ?? "group"}`
+    )}`;
+    try {
+      pendingUpi.current = s;
+      await Linking.openURL(url);
+    } catch {
+      pendingUpi.current = null;
+      showAlert("No UPI app found", `Pay ${s.to.name} at ${s.toUpi} from any UPI app.`);
+    }
+  }
+
   // The settle-up row whose "Settle" was tapped, and the amount being
   // recorded. Pre-filled with the full figure; lower it for a part-payment.
   const [payEditKey, setPayEditKey] = useState<string | null>(null);
@@ -993,7 +1027,7 @@ export default function GroupDetailScreen() {
       </View>
 
       <View className="flex-row gap-1 px-4 pb-2">
-        {(["active", "settled", "report"] as const).map((t) => (
+        {(["active", "settled", "report", "activity"] as const).map((t) => (
           <Pressable
             key={t}
             onPress={() => setTab(t)}
@@ -1158,6 +1192,16 @@ export default function GroupDetailScreen() {
                         <Text className="ml-auto text-sm text-zinc-100">
                           {baseMoney(s.amount)}
                         </Text>
+                        {!!s.toUpi && s.from.id === user?.userId && (
+                          <Pressable
+                            onPress={() => payViaUpi(s)}
+                            disabled={payingKey !== null}
+                            className="rounded-md border border-sky-500/40 bg-sky-500/10 px-2 py-1"
+                            accessibilityLabel={`Pay ${s.to.name} via UPI`}
+                          >
+                            <Text className="text-[11px] font-semibold text-sky-300">UPI</Text>
+                          </Pressable>
+                        )}
                         {canRemind && (
                           <Pressable
                             onPress={() => sendReminder(s)}
@@ -1554,8 +1598,10 @@ export default function GroupDetailScreen() {
               />
             ))
           )
-        ) : (
+        ) : tab === "report" ? (
           <GroupReportView groupId={groupId} groupName={group?.name ?? "Group"} />
+        ) : (
+          <GroupActivityView groupId={groupId} />
         )}
       </KeyboardAwareScreen>
 
@@ -1637,6 +1683,31 @@ export default function GroupDetailScreen() {
         deleteRequestBusy={deleteRequestBusy}
         onRequestDelete={confirmRequestDelete}
         onLeave={confirmLeave}
+        onInviteGuest={async (guest, email) => {
+          try {
+            const res = await authFetch(
+              `/api/projects/expense-tracker/groups/${groupId}/guests/${encodeURIComponent(guest.userId)}/claim`,
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ email }),
+              }
+            );
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+              showAlert("Couldn't invite", data.error ?? "Try again.");
+              return false;
+            }
+            showAlert(
+              "Invite sent",
+              `When they accept, they take over everything recorded for ${guest.name}.`
+            );
+            return true;
+          } catch {
+            showAlert("Error", "Network error — invite not sent.");
+            return false;
+          }
+        }}
         onWithdrawDeleteRequest={() => void sendDeleteRequest("DELETE")}
         onDismissDeleteRequests={() => void sendDeleteRequest("DELETE")}
       />

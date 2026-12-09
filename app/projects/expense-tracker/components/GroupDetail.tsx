@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
-import { cn, formatDay } from "../../../../lib/utils";
+import { cn, formatDay, relativeTime } from "../../../../lib/utils";
 import { useAuth } from "../../../../lib/authContext";
 import { formatMoney } from "../../../../modules/expense-tracker/currencies";
 import { AddExpenseModal } from "./AddExpenseModal";
@@ -60,6 +60,8 @@ type Settlement = {
   // When the creditor last nudged the debtor about this transfer; null/absent
   // if never. Reminders are rate-limited to one per 24h server-side.
   remindedAt?: string | null;
+  /** The creditor's UPI ID — sent only on the viewer's own debts, in INR groups. */
+  toUpi?: string;
 };
 type Expense = {
   _id: string;
@@ -94,7 +96,7 @@ type SettlementRecord = {
   transfers?: SettlementTransfer[];
 };
 
-type Tab = "active" | "history" | "report";
+type Tab = "active" | "history" | "report" | "activity";
 type Props = { groupId: string; onBack: () => void };
 
 const PAGE_SIZE = 10;
@@ -474,6 +476,34 @@ export function GroupDetail({ groupId, onBack }: Props) {
     else fetchAll();
   }
 
+  async function handleInviteGuest(
+    guest: { userId: string; name: string },
+    email: string
+  ): Promise<boolean> {
+    try {
+      const res = await authFetch(
+        `/api/projects/expense-tracker/groups/${groupId}/guests/${encodeURIComponent(guest.userId)}/claim`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email }),
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showAlert(data.error ?? "Couldn't send the invite");
+        return false;
+      }
+      showAlert(
+        `Invite sent. When they accept, they take over everything recorded for ${guest.name}.`
+      );
+      return true;
+    } catch {
+      showAlert("Network error — invite not sent.");
+      return false;
+    }
+  }
+
   async function handleLeave() {
     const isCreator = user?.userId === group?.createdBy;
     if (
@@ -611,6 +641,20 @@ export function GroupDetail({ groupId, onBack }: Props) {
   }
 
   const [payingKey, setPayingKey] = useState<string | null>(null);
+
+  // "Pay via UPI" hands off to a UPI app; there is no callback. When the tab
+  // becomes visible again, offer to record the payment that was just made.
+  const pendingUpi = useRef<Settlement | null>(null);
+  useEffect(() => {
+    function onBack() {
+      if (document.visibilityState !== "visible" || !pendingUpi.current) return;
+      const s = pendingUpi.current;
+      pendingUpi.current = null;
+      void handleSettlePayment(s, s.amount);
+    }
+    document.addEventListener("visibilitychange", onBack);
+    return () => document.removeEventListener("visibilitychange", onBack);
+  });
 
   async function handleSettlePayment(s: Settlement, amount: number) {
     if (payingKey) return;
@@ -862,6 +906,7 @@ export function GroupDetail({ groupId, onBack }: Props) {
             { key: "active", label: "Active", icon: ActiveIcon },
             { key: "history", label: "Settled", icon: HistoryIcon },
             { key: "report", label: "Report", icon: ReportIcon },
+            { key: "activity", label: "Activity", icon: ActivityIcon },
           ] as const
         ).map((t) => (
           <button
@@ -903,6 +948,10 @@ export function GroupDetail({ groupId, onBack }: Props) {
                   settlements.some((s) => s.to.id === user?.userId)
                 }
                 onSettlePayment={handleSettlePayment}
+                onUpiStart={(s) => {
+                  pendingUpi.current = s;
+                }}
+                groupName={group.name}
                 payingKey={payingKey}
                 onRemind={handleRemind}
                 remindingKey={remindingKey}
@@ -1093,6 +1142,8 @@ export function GroupDetail({ groupId, onBack }: Props) {
         {tab === "report" && (
           <GroupReport groupId={groupId} groupName={group.name} />
         )}
+
+        {tab === "activity" && <GroupActivityView groupId={groupId} userId={user?.userId} />}
       </div>
 
       {/* Phones only. Portalled to <body>: an ancestor keeps a transform from
@@ -1148,6 +1199,7 @@ export function GroupDetail({ groupId, onBack }: Props) {
           onDeleteGroup={handleDeleteGroup}
           onRequestDelete={handleRequestDelete}
           onLeave={handleLeave}
+          onInviteGuest={handleInviteGuest}
           onClearDeleteRequests={handleClearDeleteRequests}
         />
       )}
@@ -1266,6 +1318,8 @@ function SettleUpSection({
   onSettle,
   canSettleAll,
   onSettlePayment,
+  onUpiStart,
+  groupName,
   payingKey,
   onRemind,
   remindingKey,
@@ -1280,6 +1334,9 @@ function SettleUpSection({
   canSettleAll: boolean;
   /** `amount` may be less than the row: a part-payment. */
   onSettlePayment: (s: Settlement, amount: number) => void;
+  /** A "Pay via UPI" link was followed for this row. */
+  onUpiStart: (s: Settlement) => void;
+  groupName: string;
   payingKey: string | null;
   onRemind: (s: Settlement) => void;
   remindingKey: string | null;
@@ -1406,6 +1463,25 @@ function SettleUpSection({
               >
                 {payingKey === rowKey ? "…" : "Settle"}
               </button>
+              {s.toUpi && s.from.id === userId && (
+                <span className="flex items-center gap-1.5">
+                  <a
+                    // Opens the phone's UPI app with payee, amount and a note
+                    // filled in. Desktop browsers have no UPI handler, hence
+                    // the ID beside it.
+                    href={`upi://pay?pa=${encodeURIComponent(s.toUpi)}&pn=${encodeURIComponent(
+                      s.to.name
+                    )}&am=${s.amount.toFixed(2)}&cu=INR&tn=${encodeURIComponent(`Splitzy · ${groupName}`)}`}
+                    onClick={() => onUpiStart(s)}
+                    className="shrink-0 rounded-md border border-sky-500/40 bg-sky-500/10 px-2 py-1 text-[11px] font-semibold text-sky-300 hover:bg-sky-500/20"
+                  >
+                    Pay via UPI
+                  </a>
+                  <span className="hidden font-mono text-[10px] text-zinc-500 sm:inline" title="UPI ID">
+                    {s.toUpi}
+                  </span>
+                </span>
+              )}
               {canRemind && (
                 <button
                   onClick={() => onRemind(s)}
@@ -1945,6 +2021,87 @@ function HistoryIcon() {
       <path d="M3 4v5h5" />
       <path d="M12 7v5l4 2" />
     </svg>
+  );
+}
+
+function ActivityIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+    </svg>
+  );
+}
+
+type ActivityRow = {
+  _id: string;
+  actorId: string;
+  actorName: string;
+  kind: string;
+  text: string;
+  at: string;
+};
+
+/**
+ * Who did what in this group, newest first — the answer to "who changed
+ * this?" after the notification is gone.
+ */
+function GroupActivityView({ groupId, userId }: { groupId: string; userId?: string }) {
+  const { authFetch } = useAuth();
+  const [rows, setRows] = useState<ActivityRow[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    authFetch(`/api/projects/expense-tracker/groups/${groupId}/activity`)
+      .then(async (r) => {
+        const d = await r.json().catch(() => ({}));
+        if (!live) return;
+        if (!r.ok) setError(d.error ?? "Couldn't load activity");
+        else setRows(d.activity ?? []);
+      })
+      .catch(() => live && setError("Network error"));
+    return () => {
+      live = false;
+    };
+  }, [groupId, authFetch]);
+
+  if (error) return <p className="text-sm text-red-400">{error}</p>;
+  if (!rows) {
+    return (
+      <div className="flex items-center gap-2 text-sm text-zinc-500">
+        <Spinner /> Loading activity...
+      </div>
+    );
+  }
+  if (rows.length === 0) {
+    return (
+      <p className="rounded-xl border border-zinc-800/80 bg-zinc-900/30 py-8 text-center text-sm text-zinc-500">
+        Nothing yet — adds, edits, payments and member changes show up here.
+      </p>
+    );
+  }
+  return (
+    <ol className="flex flex-col gap-1.5">
+      {rows.map((r) => (
+        <li
+          key={r._id}
+          className="flex items-start justify-between gap-3 rounded-lg border border-zinc-800/70 bg-zinc-900/30 px-3 py-2 text-sm"
+        >
+          <span className="min-w-0 text-zinc-300">
+            <span className="font-semibold text-zinc-100">
+              {r.actorId === userId ? "You" : r.actorName}
+            </span>{" "}
+            {r.text}
+          </span>
+          <time
+            dateTime={r.at}
+            title={new Date(r.at).toLocaleString()}
+            className="shrink-0 text-[11px] text-zinc-500"
+          >
+            {relativeTime(r.at)}
+          </time>
+        </li>
+      ))}
+    </ol>
   );
 }
 

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   KeyboardAvoidingView,
   Modal,
@@ -59,6 +60,7 @@ export function GroupSettingsSheet({
   onStopSharing,
   onDeleteGroup,
   onLeave,
+  onInviteGuest,
   deleteRequestBusy,
   onRequestDelete,
   onWithdrawDeleteRequest,
@@ -93,11 +95,17 @@ export function GroupSettingsSheet({
   onDeleteGroup: () => void;
   /** Leave the group yourself (refused while you owe or are owed). */
   onLeave: () => void;
+  /** Invite the real person behind a guest; resolves true when sent. */
+  onInviteGuest: (guest: Member, email: string) => Promise<boolean>;
   deleteRequestBusy: boolean;
   onRequestDelete: () => void;
   onWithdrawDeleteRequest: () => void;
   onDismissDeleteRequests: () => void;
 }) {
+  // The guest row whose "Invite to Splitzy" is open, and the email typed.
+  const [claimFor, setClaimFor] = useState<string | null>(null);
+  const [claimEmail, setClaimEmail] = useState("");
+  const [claimBusy, setClaimBusy] = useState(false);
   const isCreator = !!userId && userId === group?.createdBy;
   const deleteRequests = group?.deleteRequests ?? [];
   const iRequested = deleteRequests.some((r) => r.userId === userId);
@@ -159,6 +167,7 @@ export function GroupSettingsSheet({
                 <SectionTitle>Members</SectionTitle>
                 <View className="overflow-hidden rounded-2xl border border-white/10 bg-zinc-950/60">
                   {group?.members.map((m, i) => {
+                    const claiming = claimFor === m.userId;
                     const canRemove =
                       userId === group.createdBy &&
                       m.isActive &&
@@ -166,10 +175,11 @@ export function GroupSettingsSheet({
                     return (
                       <View
                         key={m.userId}
-                        className={`flex-row items-center gap-2 px-4 py-2.5 ${
+                        className={`px-4 py-2.5 ${
                           i > 0 ? "border-t border-white/5" : ""
                         } ${m.isActive ? "" : "opacity-60"}`}
                       >
+                      <View className="flex-row items-center gap-2">
                         <Text className="shrink text-sm text-zinc-200" numberOfLines={1}>
                           {m.name}
                           {m.userId === userId ? " (you)" : ""}
@@ -203,6 +213,61 @@ export function GroupSettingsSheet({
                             </Text>
                           </Pressable>
                         )}
+                        {m.isGuest && m.isActive && !claiming && (
+                          <Pressable
+                            onPress={() => {
+                              setClaimFor(m.userId);
+                              setClaimEmail("");
+                            }}
+                            className={`rounded-md border border-brand-500/40 bg-brand-500/10 px-2 py-0.5 ${
+                              canRemove ? "" : "ml-auto"
+                            }`}
+                            accessibilityLabel={`Invite ${m.name} to Splitzy`}
+                          >
+                            <Text className="text-[10px] font-semibold text-brand-300">
+                              Invite to Splitzy
+                            </Text>
+                          </Pressable>
+                        )}
+                      </View>
+                      {claiming && (
+                        <View className="mt-2 gap-2">
+                          <Input
+                            value={claimEmail}
+                            onChangeText={setClaimEmail}
+                            placeholder={`${m.name}'s Splitzy email`}
+                            keyboardType="email-address"
+                            autoCapitalize="none"
+                            autoCorrect={false}
+                            autoFocus
+                            className="rounded-xl border border-white/10 bg-zinc-950/60 px-3 py-2 text-zinc-100"
+                          />
+                          <Text className="text-[10px] text-zinc-500">
+                            When they accept, everything recorded for {m.name} becomes theirs.
+                          </Text>
+                          <View className="flex-row justify-end gap-3">
+                            <Pressable onPress={() => setClaimFor(null)} hitSlop={8}>
+                              <Text className="text-xs text-zinc-400">Cancel</Text>
+                            </Pressable>
+                            <Pressable
+                              disabled={claimBusy || !claimEmail.trim()}
+                              onPress={async () => {
+                                setClaimBusy(true);
+                                const ok = await onInviteGuest(m, claimEmail.trim());
+                                setClaimBusy(false);
+                                if (ok) setClaimFor(null);
+                              }}
+                              className={`rounded-lg bg-brand-600 px-3 py-1.5 ${
+                                claimBusy || !claimEmail.trim() ? "opacity-50" : ""
+                              }`}
+                            >
+                              <Text className="text-xs font-semibold text-white">
+                                {claimBusy ? "…" : "Send invite"}
+                              </Text>
+                            </Pressable>
+                          </View>
+                        </View>
+                      )}
                       </View>
                     );
                   })}

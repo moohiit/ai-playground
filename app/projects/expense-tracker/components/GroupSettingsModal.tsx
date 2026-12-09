@@ -60,6 +60,8 @@ type Props = {
   onDeleteGroup: () => void;
   onRequestDelete: () => void;
   onLeave: () => void;
+  /** Invite the real person behind a guest; resolves true when sent. */
+  onInviteGuest: (guest: { userId: string; name: string }, email: string) => Promise<boolean>;
   /** Member: withdraws their own request. Creator: dismisses all of them. */
   onClearDeleteRequests: () => void;
 };
@@ -105,10 +107,15 @@ export function GroupSettingsModal(props: Props) {
     onDeleteGroup,
     onRequestDelete,
     onLeave,
+    onInviteGuest,
     onClearDeleteRequests,
   } = props;
 
   const canManage = !!viewerId && viewerId === creatorId;
+  // The guest row whose "Invite to Splitzy" is open, and the email typed.
+  const [claimFor, setClaimFor] = useState<string | null>(null);
+  const [claimEmail, setClaimEmail] = useState("");
+  const [claimBusy, setClaimBusy] = useState(false);
   const creatorName =
     members.find((m) => m.userId === creatorId)?.name ?? "the creator";
   const myRequest = deleteRequests.find((r) => r.userId === viewerId);
@@ -254,7 +261,7 @@ export function GroupSettingsModal(props: Props) {
                 <div
                   key={m.userId}
                   className={cn(
-                    "flex items-center gap-2 px-3 py-2",
+                    "flex flex-wrap items-center gap-2 px-3 py-2",
                     i > 0 && "border-t border-zinc-800/60",
                     !m.isActive && "opacity-60"
                   )}
@@ -299,6 +306,58 @@ export function GroupSettingsModal(props: Props) {
                     >
                       {removingId === m.userId ? "…" : "✕"}
                     </button>
+                  )}
+                  {m.isGuest && m.isActive && claimFor !== m.userId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setClaimFor(m.userId);
+                        setClaimEmail("");
+                      }}
+                      title={`Invite ${m.name} to Splitzy — they take over this guest's expenses`}
+                      className="shrink-0 rounded-md border border-brand-500/40 bg-brand-500/10 px-2 py-0.5 text-[10px] font-semibold text-brand-300 hover:bg-brand-500/20"
+                    >
+                      Invite to Splitzy
+                    </button>
+                  )}
+                  {claimFor === m.userId && (
+                    <form
+                      className="flex basis-full flex-wrap items-center gap-2 pt-1"
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        if (!claimEmail.trim() || claimBusy) return;
+                        setClaimBusy(true);
+                        const ok = await onInviteGuest(m, claimEmail.trim());
+                        setClaimBusy(false);
+                        if (ok) setClaimFor(null);
+                      }}
+                    >
+                      <input
+                        type="email"
+                        autoFocus
+                        value={claimEmail}
+                        onChange={(e) => setClaimEmail(e.target.value)}
+                        placeholder={`${m.name}'s Splitzy email`}
+                        className="min-w-0 flex-1 rounded-md border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs text-zinc-100 focus:border-brand-500 focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        disabled={claimBusy || !claimEmail.trim()}
+                        className="rounded-md bg-brand-600 px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-50"
+                      >
+                        {claimBusy ? "…" : "Send invite"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setClaimFor(null)}
+                        className="text-[11px] text-zinc-400 hover:text-zinc-200"
+                      >
+                        Cancel
+                      </button>
+                      <span className="basis-full text-[10px] text-zinc-500">
+                        When they accept, everything recorded for {m.name} becomes theirs.
+                      </span>
+                    </form>
                   )}
                 </div>
               ))}

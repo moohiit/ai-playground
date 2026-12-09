@@ -107,6 +107,9 @@ const expenseObjectSchema = z
         })
       )
       .optional(),
+    // Create only: also post this expense again every period from the next
+    // one on (a recurring rule; for a group, with the same payer and split).
+    repeat: z.enum(["weekly", "monthly", "yearly"]).optional(),
   })
   .strict();
 
@@ -296,6 +299,18 @@ export const updatePrefsSchema = z
       .optional(),
     locale: z.string().min(2).max(35).optional(),
     weekStart: z.union([z.literal(0), z.literal(1)]).optional(),
+    // A UPI ID looks like name@bank. Empty string or null clears it.
+    upiId: z
+      .union([
+        z
+          .string()
+          .trim()
+          .regex(/^[a-zA-Z0-9._-]{2,256}@[a-zA-Z][a-zA-Z0-9]{1,63}$/, "That doesn't look like a UPI ID (e.g. name@okhdfcbank)"),
+        z.literal(""),
+        z.null(),
+      ])
+      .transform((v) => (v ? v : null))
+      .optional(),
   })
   .strict();
 

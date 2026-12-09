@@ -254,6 +254,9 @@ export type UserPrefsDoc = {
   locale: string;
   weekStart: number; // 0 = Sunday, 1 = Monday
   expoPushToken: string | null;
+  /** Optional UPI ID (VPA). Shown only to people who owe this user in a
+   *  group, on their settle-up row, so they can pay in one tap. */
+  upiId?: string | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -262,6 +265,7 @@ const userPrefsSchema = new Schema<UserPrefsDoc>(
   {
     userId: { type: String, required: true, unique: true, index: true },
     baseCurrency: { type: String, default: "INR" },
+    upiId: { type: String, default: null },
     // Set while a base-currency switch is in flight, cleared when it lands.
     // Its presence means the money may be half-converted, and getPrefs uses
     // it to finish the job on the next read.
@@ -405,6 +409,12 @@ export type RecurringTemplate = {
   description: string;
   direction: "expense" | "income";
   accountId: Types.ObjectId | null;
+  // Group rules (D-9): post into this group with the same payer and split.
+  groupId?: Types.ObjectId | null;
+  paidBy?: { id: string; name: string } | null;
+  splitAmong?: { memberId: string; name: string }[];
+  splitMode?: "equal" | "shares" | "exact" | "percent";
+  splitValues?: { memberId: string; value: number }[];
 };
 
 export type RecurringRuleDoc = {
@@ -429,6 +439,24 @@ const recurringTemplateSchema = new Schema<RecurringTemplate>(
     description: { type: String, required: true },
     direction: { type: String, enum: ["expense", "income"], default: "expense" },
     accountId: { type: Schema.Types.ObjectId, ref: "Account", default: null },
+    groupId: { type: Schema.Types.ObjectId, ref: "Group", default: null },
+    paidBy: {
+      type: new Schema({ id: String, name: String }, { _id: false }),
+      default: null,
+    },
+    splitAmong: {
+      type: [new Schema({ memberId: String, name: String }, { _id: false })],
+      default: [],
+    },
+    splitMode: {
+      type: String,
+      enum: ["equal", "shares", "exact", "percent"],
+      default: "equal",
+    },
+    splitValues: {
+      type: [new Schema({ memberId: String, value: Number }, { _id: false })],
+      default: [],
+    },
   },
   { _id: false }
 );
@@ -619,6 +647,10 @@ export type GroupInviteDoc = {
   invitedUserId: string;
   invitedEmail: string;
   invitedBy: { id: string; name: string };
+  /** Set when the invite is for a guest: accepting takes over their place
+   *  and every expense recorded for them. */
+  guestId?: string | null;
+  guestName?: string | null;
   status: "pending" | "accepted" | "rejected";
   respondedAt: Date | null;
   createdAt: Date;
@@ -640,6 +672,8 @@ const groupInviteSchema = new Schema<GroupInviteDoc>(
       id: { type: String, required: true },
       name: { type: String, required: true },
     },
+    guestId: { type: String, default: null },
+    guestName: { type: String, default: null },
     status: {
       type: String,
       enum: ["pending", "accepted", "rejected"],
@@ -791,3 +825,36 @@ const webPushSubscriptionSchema = new Schema<WebPushSubscriptionDoc>(
 export const WebPushSubscription: Model<WebPushSubscriptionDoc> =
   (mongoose.models.WebPushSubscription as Model<WebPushSubscriptionDoc>) ||
   mongoose.model<WebPushSubscriptionDoc>("WebPushSubscription", webPushSubscriptionSchema);
+
+// ── Group activity: who did what, kept after the notification is gone ──
+
+export type GroupActivityDoc = {
+  _id: Types.ObjectId;
+  groupId: Types.ObjectId;
+  actorId: string;
+  actorName: string;
+  /** expense-added | expense-edited | expense-removed | payment | settled |
+   *  reopened | member-joined | member-left | member-removed | guest-added */
+  kind: string;
+  /** What happened, without the actor: `added "Dinner" — 900 INR`. Amounts
+   *  are rendered in the group's currency when the event is recorded. */
+  text: string;
+  createdAt: Date;
+};
+
+const groupActivitySchema = new Schema<GroupActivityDoc>(
+  {
+    groupId: { type: Schema.Types.ObjectId, ref: "Group", required: true },
+    actorId: { type: String, required: true },
+    actorName: { type: String, required: true },
+    kind: { type: String, required: true },
+    text: { type: String, required: true },
+  },
+  { timestamps: { createdAt: true, updatedAt: false } }
+);
+// The timeline reads one group's newest entries.
+groupActivitySchema.index({ groupId: 1, createdAt: -1 });
+
+export const GroupActivity: Model<GroupActivityDoc> =
+  (mongoose.models.GroupActivity as Model<GroupActivityDoc>) ||
+  mongoose.model<GroupActivityDoc>("GroupActivity", groupActivitySchema);
