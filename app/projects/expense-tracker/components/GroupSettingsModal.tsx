@@ -59,6 +59,7 @@ type Props = {
   deleteRequestBusy: boolean;
   onDeleteGroup: () => void;
   onRequestDelete: () => void;
+  onLeave: () => void;
   /** Member: withdraws their own request. Creator: dismisses all of them. */
   onClearDeleteRequests: () => void;
 };
@@ -103,6 +104,7 @@ export function GroupSettingsModal(props: Props) {
     deleteRequestBusy,
     onDeleteGroup,
     onRequestDelete,
+    onLeave,
     onClearDeleteRequests,
   } = props;
 
@@ -548,6 +550,15 @@ export function GroupSettingsModal(props: Props) {
                   </button>
                 </div>
               )}
+              {/* Anyone can leave. The server refuses while they still owe or
+                  are owed money, and a creator's group passes to a member. */}
+              <button
+                type="button"
+                onClick={onLeave}
+                className="mt-3 w-fit max-w-full rounded-lg border border-zinc-700 px-4 py-2 text-left text-sm text-zinc-300 transition-colors hover:border-zinc-500"
+              >
+                Leave group
+              </button>
             </div>
           </section>
         </div>

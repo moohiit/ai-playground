@@ -251,6 +251,7 @@ A feature is **done** only when all of these are true:
 | D-5 | 2026-06-05 | **AI v1 = NL entry + month-end forecast first; Spending Coach chat deferred** to a later iteration. | Cheaper + lower-risk: NL entry mirrors the existing receipt-scan structured-output pattern, forecast is pure math. Chat needs careful context-building & cost control — ship the wins first. | Active |
 | D-6 | 2026-06-05 | **Budgets, accounts/wallets, and income are personal-only for v1** (not applied to groups). | Keeps Phase 1–2 scope tight; group flows already have their own split/settle model. Group budgets/accounts can be a later phase if demanded. | Active |
 | D-7 | 2026-12-09 | **Expense pushes go only to the people an expense concerns** — its payer and every member with a share (before and after, for edits); a payment only to its two parties. Settle-up, reopen, member changes, the digest and nudges stay group-wide. | A member outside a split has no money on it; pushing them anyway trains people to mute the group, which then silences the pushes that do matter. Mute stays the volume control for everything else. | Active |
+| D-8 | 2026-12-09 | **Each group has one currency** (`Group.currency`, fixed at creation from the creator's base; older groups get it on first use). Group rows freeze amountBase in it; a user's base-currency switch rewrites personal rows only; anything wider than one group converts group figures to the viewer's base. | Group rows were frozen in each creator's own base and then added together, so mixed-base groups had nonsense balances and one member's settings change rewrote shared history. One unit per group makes balances, plans and payments mean something. | Active |
 
 > All Phase-1 / Phase-2 / AI-scope decisions resolved. **Cron caveat:** Hobby cron is once-daily, ±59min —
 > fine for batch bill posting, not time-critical work. Default new RecurringRules to `autoPost:false` until trusted.
@@ -258,6 +259,22 @@ A feature is **done** only when all of these are true:
 ---
 
 ## 7. Changelog (append newest at top)
+
+- 2026-12-09 — **v1.15.0 — review fixes, group currency, leaving groups.** (Includes 1.14.0, which was never built on its own.)
+  Small: item splits spread tax/tip/discount in proportion to each person's lines (no negative
+  shares; leftover cent on the biggest share), mobile's preview copy matches the server and passes
+  `items` through; item lines bounded in the schema; the public share page labels figures in the
+  currency they are in; a group can be created with no invitees (guests added later); the mobile
+  group screen loads older expenses 100 at a time. Medium: linking a money note to someone is a
+  request (`linkPending`, `POST /notes/:id/accept`) — it counts in their balances and can be
+  reminded about only once accepted; deleting an account hands each created group to its
+  longest-standing active member instead of deleting it for everyone. Big: one currency per group
+  (D-8) with `scripts/repair-group-currency.ts` (dry run by default) for older rows; group screens
+  and reports label with it; add-expense defaults to the group's currency. Also: members can leave
+  a group (`POST /groups/:id/leave`, refused while they owe or are owed; a creator's group passes
+  on); web share links always use aiplayground.mohitpatel.org; budget alerts judge the expense's
+  own month and re-check edits by the change; new to-dos take a due date. Still open: the white
+  band under the status bar on the mobile group screen (needs a device to diagnose).
 
 - 2026-12-09 — **v1.14.0 — part-payments, fairer settling, personal digests.**
   Settle-up rows take an amount: record "paid 500 of 1,200" and the row stays, smaller (web and

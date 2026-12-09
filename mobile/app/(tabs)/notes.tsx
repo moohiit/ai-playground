@@ -74,6 +74,9 @@ export default function NotesScreen() {
 
   // todo input
   const [todoText, setTodoText] = useState("");
+  // Optional due date on a new to-do; only the editor had one before.
+  const [todoDue, setTodoDue] = useState("");
+  const [newTodoPicker, setNewTodoPicker] = useState(false);
   const [addingTodo, setAddingTodo] = useState(false);
   // inline to-do editor — one row at a time
   const [editingTodoId, setEditingTodoId] = useState<string | null>(null);
@@ -280,15 +283,41 @@ export default function NotesScreen() {
     }
   }
 
+  // A note someone linked to you counts in your balances only once you say
+  // it is right.
+  async function acceptNote(n: MoneyNote) {
+    if (busyId) return;
+    setBusyId(n._id);
+    try {
+      const res = await authFetch(
+        `/api/projects/expense-tracker/notes/${n._id}/accept`,
+        { method: "POST" }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showAlert("Error", data.error ?? `Couldn't accept the note (HTTP ${res.status})`);
+        return;
+      }
+      await load();
+    } catch {
+      showAlert("Error", "Network error — note not accepted.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   function confirmHideNote(n: MoneyNote) {
     const owner = n.ownerName || n.personName;
+    const pending = n.linkPending === true;
     showAlert(
-      "Hide this note?",
-      `It disappears from your list. ${owner} keeps their copy.`,
+      pending ? "Decline this note?" : "Hide this note?",
+      pending
+        ? `It won't count in your balances and leaves your list. ${owner} will see that you declined.`
+        : `It disappears from your list. ${owner} keeps their copy.`,
       [
         { text: "Cancel", style: "cancel" },
         {
-          text: "Hide",
+          text: pending ? "Decline" : "Hide",
           style: "destructive",
           onPress: async () => {
             setBusyId(n._id);
@@ -370,13 +399,14 @@ export default function NotesScreen() {
       const res = await authFetch("/api/projects/expense-tracker/todos", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, dueDate: todoDue || null }),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         showAlert("Error", data.error ?? "Failed to add");
         return;
       }
+      setTodoDue("");
       setTodoText("");
       load();
     } catch {
@@ -565,6 +595,7 @@ export default function NotesScreen() {
                     onDelete={() => confirmDeleteNote(n)}
                     onRemind={() => remindNote(n)}
                     onHide={() => confirmHideNote(n)}
+                    onAccept={() => acceptNote(n)}
                   />
                 ))}
                 {settledNotes.length > 0 && (
@@ -583,6 +614,7 @@ export default function NotesScreen() {
                     onDelete={() => confirmDeleteNote(n)}
                     onRemind={() => remindNote(n)}
                     onHide={() => confirmHideNote(n)}
+                    onAccept={() => acceptNote(n)}
                   />
                 ))}
                 <Text className="px-1 text-center text-[11px] text-zinc-600">
@@ -615,6 +647,35 @@ export default function NotesScreen() {
                 </Text>
               </Pressable>
             </View>
+            <View className="flex-row items-center gap-2">
+              <Pressable
+                onPress={() => setNewTodoPicker(true)}
+                className="flex-1 rounded-xl border border-white/10 bg-zinc-950/60 px-3 py-2"
+                accessibilityRole="button"
+              >
+                <Text className={`text-[12px] ${todoDue ? "text-zinc-100" : "text-zinc-500"}`}>
+                  {todoDue ? `Due ${todoDue}` : "Due date (optional)"}
+                </Text>
+              </Pressable>
+              {todoDue !== "" && (
+                <Pressable
+                  onPress={() => setTodoDue("")}
+                  className="rounded-lg border border-zinc-700 bg-zinc-900/40 px-2.5 py-1.5"
+                >
+                  <Text className="text-[11px] font-semibold text-zinc-400">Clear</Text>
+                </Pressable>
+              )}
+            </View>
+            {newTodoPicker && (
+              <DateTimePicker
+                value={todoDue ? new Date(todoDue) : new Date()}
+                mode="date"
+                onChange={(_, d) => {
+                  setNewTodoPicker(false);
+                  if (d) setTodoDue(localISODate(d));
+                }}
+              />
+            )}
 
             {todos.length === 0 ? (
               <View className="items-center rounded-2xl border border-white/10 bg-white/[0.03] py-8">
@@ -946,6 +1007,7 @@ function NoteCard({
   onDelete,
   onRemind,
   onHide,
+  onAccept,
 }: {
   n: MoneyNote;
   busy: boolean;
@@ -955,11 +1017,15 @@ function NoteCard({
   onDelete: () => void;
   onRemind: () => void;
   onHide: () => void;
+  onAccept: () => void;
 }) {
   const lent = n.direction === "lent";
-  // Written by someone else about the viewer: read-only, can only be hidden.
+  // Written by someone else about the viewer: read-only. A new one waits to
+  // be accepted (then it counts in balances) or declined.
   const mirrored = n.mirrored === true;
-  const canRemind = !mirrored && lent && !n.settledAt && !!n.linkedUserId;
+  const pending = n.linkPending === true;
+  const canRemind =
+    !mirrored && lent && !n.settledAt && !!n.linkedUserId && !pending;
   const reminded = remindedRecently(n);
   return (
     <Pressable
@@ -986,6 +1052,13 @@ function NoteCard({
                 on Splitzy
               </Text>
             )}
+            {!mirrored && !!n.linkedUserId && pending && (
+              <Text className="rounded-full border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-semibold text-amber-300">
+                {n.hiddenByLinked
+                  ? `${n.linkedName ?? "They"} declined`
+                  : `Waiting for ${n.linkedName ?? "them"} to accept`}
+              </Text>
+            )}
             {mirrored && (
               <Text className="rounded-full border border-white/15 bg-white/[0.06] px-1.5 py-0.5 text-[9px] font-semibold text-zinc-300">
                 Added by {n.ownerName || n.personName}
@@ -1008,17 +1081,32 @@ function NoteCard({
           </Text>
         </View>
         {mirrored ? (
-          <Pressable
-            onPress={onHide}
-            disabled={busy}
-            className={`rounded-lg border border-zinc-700 bg-zinc-900/40 px-2.5 py-1.5 ${
-              busy ? "opacity-50" : ""
-            }`}
-          >
-            <Text className="text-[11px] font-semibold text-zinc-400">
-              {busy ? "…" : "Hide"}
-            </Text>
-          </Pressable>
+          <View className="flex-row items-center gap-2">
+            {pending && !n.settledAt && (
+              <Pressable
+                onPress={onAccept}
+                disabled={busy}
+                className={`rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5 ${
+                  busy ? "opacity-50" : ""
+                }`}
+              >
+                <Text className="text-[11px] font-semibold text-emerald-300">
+                  {busy ? "…" : "Accept"}
+                </Text>
+              </Pressable>
+            )}
+            <Pressable
+              onPress={onHide}
+              disabled={busy}
+              className={`rounded-lg border border-zinc-700 bg-zinc-900/40 px-2.5 py-1.5 ${
+                busy ? "opacity-50" : ""
+              }`}
+            >
+              <Text className="text-[11px] font-semibold text-zinc-400">
+                {busy ? "…" : pending ? "Decline" : "Hide"}
+              </Text>
+            </Pressable>
+          </View>
         ) : (
           <Pressable
             onPress={onSettle}

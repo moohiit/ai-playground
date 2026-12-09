@@ -342,7 +342,10 @@ export async function createGroup(input: CreateGroupInput, auth: JWTPayload) {
   await connectDB();
 
   const allEmails = [...new Set(input.memberEmails.map((e) => e.toLowerCase()))];
-  const users = await User.find({ email: { $in: allEmails } }).lean();
+  const users =
+    allEmails.length > 0
+      ? await User.find({ email: { $in: allEmails } }).lean()
+      : [];
 
   const found = new Set(users.map((u) => u.email));
   const notFound = allEmails.filter((e) => !found.has(e));
@@ -363,6 +366,8 @@ export async function createGroup(input: CreateGroupInput, auth: JWTPayload) {
     name: input.name,
     description: input.description,
     createdBy: auth.userId,
+    // Fixed for the life of the group — see groupCurrency.
+    currency: await getBaseCurrency(auth.userId),
     members: [
       {
         userId: auth.userId,
@@ -759,6 +764,101 @@ export async function addGuestMember(
   return forViewer(group.toObject(), auth.userId);
 }
 
+/**
+ * A member leaves a group on their own.
+ *
+ * Only the creator could remove people, so the only way out of a group was to
+ * ask them. Leaving is refused while the leaver still owes or is owed money in
+ * the active window — walking away from a debt would leave the plan pointing
+ * at someone who can no longer settle it. Their past rows stay (as with
+ * removeMember they are deactivated, not erased, when they appear in any). A
+ * creator who leaves hands the group to the longest-standing active member
+ * with an account; if there is none, deleting the group is the way out.
+ */
+export async function leaveGroup(groupId: string, auth: JWTPayload) {
+  await connectDB();
+  const group = await Group.findById(groupId);
+  if (!group || !isActiveMember(group, auth.userId)) {
+    throw new Error("Group not found or access denied");
+  }
+
+  const open = await Expense.find({
+    groupId: group._id,
+    type: "group",
+    $or: [{ settledAt: null }, { settledAt: { $exists: false } }],
+  }).lean();
+  const mine = calculateBalances(open as ExpenseDoc[]).find(
+    (b) => b.memberId === auth.userId
+  );
+  if (mine && Math.abs(mine.netBalance) > 0.01) {
+    const cur = await groupCurrency(group);
+    const amt = `${Math.abs(mine.netBalance).toLocaleString("en", { maximumFractionDigits: 2 })} ${cur}`;
+    throw Object.assign(
+      new Error(
+        mine.netBalance < 0
+          ? `Settle up before leaving — you still owe ${amt} in this group`
+          : `Settle up before leaving — you're still owed ${amt} in this group`
+      ),
+      { status: 400 }
+    );
+  }
+
+  let newOwner: { userId: string; name: string } | null = null;
+  if (group.createdBy === auth.userId) {
+    const heir = group.members.find(
+      (m) =>
+        m.userId !== auth.userId && m.isActive !== false && !m.userId.startsWith("guest:")
+    );
+    if (!heir) {
+      throw Object.assign(
+        new Error("You're the only member with an account — delete the group instead"),
+        { status: 400 }
+      );
+    }
+    group.createdBy = heir.userId;
+    newOwner = { userId: heir.userId, name: heir.name };
+  }
+
+  const leaver = group.members.find((m) => m.userId === auth.userId);
+  const leaverName = leaver?.name ?? auth.name;
+  const hasExpenses = await Expense.exists({
+    groupId: group._id,
+    $or: [
+      { "paidBy.id": auth.userId },
+      { "splitAmong.memberId": auth.userId },
+      { "splits.memberId": auth.userId },
+    ],
+  });
+  group.deleteRequests = (group.deleteRequests ?? []).filter(
+    (r) => r.userId !== auth.userId
+  );
+  if (hasExpenses && leaver) {
+    leaver.isActive = false;
+  } else {
+    group.members = group.members.filter(
+      (m) => m.userId !== auth.userId
+    ) as typeof group.members;
+  }
+  await group.save();
+
+  try {
+    await notifyGroupMemberEvent({
+      memberIds: notifiableMembers(group),
+      actorId: auth.userId,
+      groupName: group.name,
+      groupId: group._id.toString(),
+      body: (recipientId) =>
+        newOwner && recipientId === newOwner.userId
+          ? `${leaverName} left ${group.name} — you now manage it`
+          : `${leaverName} left ${group.name}`,
+    });
+  } catch {
+    /* notifications are optional */
+  }
+
+  return { left: true, newOwnerName: newOwner?.name ?? null };
+}
+
 export async function removeMember(
   groupId: string,
   memberId: string,
@@ -972,6 +1072,7 @@ export async function notifyForExpense(
     amount: number;
     amountBase?: number;
     description: string;
+    date?: Date | string;
   }
 ) {
   if (expense.type !== "personal" || expense.direction !== "expense") return;
@@ -983,7 +1084,8 @@ export async function notifyForExpense(
         userId,
         config,
         expense.category,
-        expense.amountBase ?? expense.amount
+        expense.amountBase ?? expense.amount,
+        expense.date ? new Date(expense.date) : new Date()
       ),
       checkAndNotifyAnomaly(
         userId,
@@ -1050,10 +1152,13 @@ export async function createExpense(
     splitAmong = [];
   }
 
-  // Currency: default to the creator's base; freeze amountBase at write time.
+  // Currency: a group row is kept in the GROUP's currency (so every member's
+  // rows add up in one unit); a personal row in the creator's base. The entry
+  // currency defaults to whichever of those applies. amountBase is frozen now.
   const { baseCurrency } = await getPrefs(auth);
-  const currency = input.currency ?? baseCurrency;
-  const amountBase = await convert(input.amount, currency, baseCurrency);
+  const keepIn = group ? await groupCurrency(group) : baseCurrency;
+  const currency = input.currency ?? keepIn;
+  const amountBase = await convert(input.amount, currency, keepIn);
 
   // Account (personal-only, D-6): verify it belongs to the user before linking.
   const accountId =
@@ -1088,7 +1193,6 @@ export async function createExpense(
   // the save, and the group was already loaded above.
   if (created.type === "group" && group) {
     try {
-      const { baseCurrency: actorBase } = await getPrefs(auth);
       // Whoever ADDED it, not whoever paid: Mohit logging a bill Rahul paid
       // should read "Mohit added". The JWT copy of a name can be stale.
       const actor = await User.findById(auth.userId).select("name").lean();
@@ -1118,7 +1222,7 @@ export async function createExpense(
         groupId: group._id.toString(),
         description: created.description,
         amountBase: created.amountBase ?? created.amount,
-        currency: actorBase,
+        currency: keepIn,
         sharesBase: sharesInBase(created),
         unusual,
       });
@@ -1301,6 +1405,8 @@ export async function updateExpense(
       ? expense.groupId.toString()
       : null;
   const before = {
+    type: expense.type,
+    direction: expense.direction,
     amount: expense.amount,
     amountBase: expense.amountBase,
     description: expense.description,
@@ -1455,19 +1561,29 @@ export async function updateExpense(
   expense.type = newType;
   expense.direction = newDirection;
 
-  // Re-freeze the base-currency amount whenever amount/currency changes (or backfill
-  // a pre-1B row that has no amountBase yet). amountBase is always frozen in the
-  // CREATOR's base currency — group expenses are editable by any member, and using
-  // the editor's base here would corrupt the creator's summaries/reports.
-  const baseCurrency = await getBaseCurrency(expense.createdBy);
-  const newCurrency = input.currency ?? expense.currency ?? baseCurrency;
+  // Re-freeze amountBase whenever the amount, currency or home of the row
+  // changes (or backfill a pre-1B row). A group row is kept in its group's
+  // currency, a personal row in the CREATOR's base — never the editor's, as
+  // any member can edit a group row. Moving a row between groups, or between
+  // personal and a group, changes the currency it is kept in.
+  const keepIn =
+    newType === "group" && newGroupId
+      ? await groupCurrency(
+          (await Group.findById(newGroupId).select("createdBy currency").lean()) ?? {
+            _id: toObjectId(newGroupId, "groupId"),
+            createdBy: expense.createdBy,
+          }
+        )
+      : await getBaseCurrency(expense.createdBy);
+  const newCurrency = input.currency ?? expense.currency ?? keepIn;
   expense.currency = newCurrency;
   if (
     input.amount !== undefined ||
     input.currency !== undefined ||
+    movingOrConverting ||
     expense.amountBase == null
   ) {
-    expense.amountBase = await convert(expense.amount, newCurrency, baseCurrency);
+    expense.amountBase = await convert(expense.amount, newCurrency, keepIn);
   }
 
   // Account link (personal-only). Group expenses never carry an account.
@@ -1502,6 +1618,32 @@ export async function updateExpense(
   // new expense: the number someone already reconciled against just changed.
   await notifyExpenseEdit(auth, before, beforeGroupId, saved);
 
+  // A personal expense edited past a budget line is as much news as a new
+  // one; only the change is judged, so a typo fix never re-alerts.
+  if (saved.type === "personal" && saved.direction === "expense") {
+    try {
+      const config = await getUserPushConfig(saved.createdBy);
+      if (config) {
+        await checkAndNotifyBudget(
+          saved.createdBy,
+          config,
+          saved.category,
+          saved.amountBase ?? saved.amount,
+          new Date(saved.date),
+          {
+            category: before.category,
+            date: before.date,
+            amountBase: before.amountBase ?? before.amount,
+            counted:
+              before.type === "personal" && (before.direction ?? "expense") === "expense",
+          }
+        );
+      }
+    } catch {
+      /* notifications are optional */
+    }
+  }
+
   return saved;
 }
 
@@ -1531,13 +1673,9 @@ async function notifyExpenseEdit(
   if (!beforeGroupId && !afterGroupId) return;
 
   try {
-    // amountBase and the split shares are frozen in the CREATOR's base
-    // currency, not the editor's — converting from the editor's base would
-    // misprice the notification whenever the two differ.
-    const [ownerBase, actor] = await Promise.all([
-      getBaseCurrency(saved.createdBy),
-      User.findById(auth.userId).select("name").lean(),
-    ]);
+    // amountBase and the split shares are kept in each GROUP's currency, so
+    // that is what the notifications convert from for each reader.
+    const actor = await User.findById(auth.userId).select("name").lean();
     const actorName = actor?.name ?? auth.name;
 
     if (beforeGroupId && beforeGroupId === afterGroupId) {
@@ -1554,7 +1692,7 @@ async function notifyExpenseEdit(
         description: saved.description,
         changes: describeExpenseChanges(before, saved),
         amountBase: saved.amountBase ?? saved.amount,
-        currency: ownerBase,
+        currency: await groupCurrency(group),
         sharesBefore: sharesInBase(before),
         sharesAfter: sharesInBase(saved),
       });
@@ -1572,7 +1710,7 @@ async function notifyExpenseEdit(
           groupId: old._id.toString(),
           description: before.description,
           amountBase: before.amountBase ?? before.amount,
-          currency: ownerBase,
+          currency: await groupCurrency(old),
           sharesBase: sharesInBase(before),
           reason: "moved",
         });
@@ -1590,7 +1728,7 @@ async function notifyExpenseEdit(
           groupId: target._id.toString(),
           description: saved.description,
           amountBase: saved.amountBase ?? saved.amount,
-          currency: ownerBase,
+          currency: await groupCurrency(target),
           sharesBase: sharesInBase(saved),
         });
       }
@@ -1632,7 +1770,7 @@ export async function deleteExpense(id: string, auth: JWTPayload) {
     try {
       const group = await Group.findById(removed.groupId).lean();
       if (group) {
-        const ownerBase = await getBaseCurrency(removed.createdBy);
+        const keptIn = await groupCurrency(group);
         const actor = await User.findById(auth.userId).select("name").lean();
         await notifyGroupExpenseRemoved({
           memberIds: notifiableInvolved(group, removed),
@@ -1642,7 +1780,7 @@ export async function deleteExpense(id: string, auth: JWTPayload) {
           groupId: group._id.toString(),
           description: removed.description,
           amountBase: removed.amountBase ?? removed.amount,
-          currency: ownerBase,
+          currency: keptIn,
           sharesBase: sharesInBase(removed),
           reason: "deleted",
         });
@@ -1706,6 +1844,10 @@ export async function getSummary(
   const match: Record<string, unknown> = {};
   const groupNameById = new Map<string, string>();
 
+  // One group's report stays in that group's currency; anything wider is in
+  // the viewer's base. Set below.
+  let singleGroupCurrency: string | null = null;
+
   if (filter.groupId) {
     const group = await Group.findById(filter.groupId).lean();
     if (!group || !isActiveMember(group, auth.userId)) {
@@ -1713,6 +1855,7 @@ export async function getSummary(
     }
     match.groupId = group._id;
     groupNameById.set(group._id.toString(), group.name);
+    singleGroupCurrency = await groupCurrency(group);
   } else {
     const userGroups = await Group.find(
       activeMemberFilter(auth.userId),
@@ -1769,8 +1912,34 @@ export async function getSummary(
 
   const expenses = await Expense.find(match).lean();
   const userId = auth.userId;
-  const { weekStart } = await getPrefs(auth);
+  const { weekStart, baseCurrency: viewerBase } = await getPrefs(auth);
   const round = (n: number) => Math.round(n * 100) / 100;
+
+  // Group rows are kept in their group's currency. Outside a single group's
+  // report, convert each into the viewer's base so they add up with personal
+  // rows (which are already in it) and with other groups.
+  const rateByGroup = new Map<string, number>();
+  if (!singleGroupCurrency) {
+    const gids = Array.from(
+      new Set(
+        expenses
+          .filter((e) => e.type === "group" && e.groupId)
+          .map((e) => e.groupId!.toString())
+      )
+    );
+    if (gids.length > 0) {
+      const gs = await Group.find({ _id: { $in: gids } })
+        .select("createdBy currency")
+        .lean();
+      for (const g of gs) {
+        const cur = await groupCurrency(g);
+        rateByGroup.set(
+          g._id.toString(),
+          cur === viewerBase ? 1 : await convert(1, cur, viewerBase).catch(() => 1)
+        );
+      }
+    }
+  }
 
   let totalAmount = 0; // spending only (excludes income)
   let incomeAmount = 0;
@@ -1820,10 +1989,15 @@ export async function getSummary(
   let maxDate = -Infinity;
 
   for (const e of expenses) {
-    // All aggregation is in the viewer's base currency. `amountBase` is frozen at
-    // write; pre-1B rows fall back to `amount`. Split amounts are stored in the
-    // entry currency, so scale them by the same base/entry ratio.
-    const baseAmt = e.amountBase ?? e.amount;
+    // All aggregation is in one currency: the group's for a single-group
+    // report, otherwise the viewer's base. `amountBase` is frozen at write;
+    // pre-1B rows fall back to `amount`. Split amounts are stored in the entry
+    // currency, so scale them by the same ratio.
+    const k =
+      e.type === "group" && e.groupId
+        ? rateByGroup.get(e.groupId.toString()) ?? 1
+        : 1;
+    const baseAmt = (e.amountBase ?? e.amount) * k;
     const ratio = e.amount > 0 ? baseAmt / e.amount : 1;
 
     // Income is tracked separately and never counts toward spending aggregates,
@@ -1955,6 +2129,8 @@ export async function getSummary(
   const myAveragePerDay = days > 0 ? myShare / days : 0;
 
   return {
+    // What every figure below is in — label with this, not a guess.
+    currency: singleGroupCurrency ?? viewerBase,
     totalAmount: round(totalAmount),
     totalCount,
     incomeAmount: round(incomeAmount),
@@ -2007,6 +2183,7 @@ export async function getGroupBalances(
 ): Promise<{
   balances: MemberBalance[];
   settlements: (Settlement & { remindedAt?: string | null })[];
+  currency: string;
 }> {
   await connectDB();
 
@@ -2037,7 +2214,8 @@ export async function getGroupBalances(
       : s
   );
 
-  return { balances, settlements };
+  // Every figure above is in the group's currency; clients label with this.
+  return { balances, settlements, currency: await groupCurrency(group) };
 }
 
 /**
@@ -2065,6 +2243,9 @@ export async function getMyBalances(auth: JWTPayload) {
     MoneyNote.find({
       linkedUserId: auth.userId,
       hiddenByLinked: { $ne: true },
+      // Someone else's note counts against the viewer only once they have
+      // accepted it — nobody can put a debt on another person's books.
+      linkPending: { $ne: true },
       settledAt: null,
     }).lean(),
   ]);
@@ -2152,11 +2333,18 @@ async function getGroupBalancesForMe(auth: JWTPayload) {
     iOwe: number;
   }[] = [];
 
+  // Each group's plan is in that group's currency; netting across groups is
+  // only meaningful in one, so everything is converted to the viewer's base.
+  const viewerBase = await getBaseCurrency(auth.userId);
+
   for (const group of groups) {
     const gid = group._id.toString();
     const plan = calculateSettlements(
       calculateBalances(byGroupExpenses.get(gid) ?? [])
     );
+    const cur = await groupCurrency(group);
+    const k =
+      cur === viewerBase ? 1 : await convert(1, cur, viewerBase).catch(() => 1);
 
     let owedToMe = 0;
     let iOwe = 0;
@@ -2164,9 +2352,9 @@ async function getGroupBalancesForMe(auth: JWTPayload) {
       // Positive = they owe me, negative = I owe them.
       const delta =
         t.to.id === auth.userId
-          ? t.amount
+          ? t.amount * k
           : t.from.id === auth.userId
-            ? -t.amount
+            ? -t.amount * k
             : 0;
       if (delta === 0) continue;
 
@@ -2263,15 +2451,13 @@ export async function getSharedGroup(shareId: string) {
   const settlements = calculateSettlements(balances);
   const spend = expenses.filter((e) => !e.isSettlement);
 
-  // Dominant currency among the group's expenses (groups are single-currency in v1).
-  const counts = new Map<string, number>();
-  for (const e of spend) {
-    const c = e.currency ?? "INR";
-    counts.set(c, (counts.get(c) ?? 0) + 1);
-  }
-  const currency =
-    [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "INR";
-  const total = spend.reduce((s, e) => s + e.amount, 0);
+  // Balances, the plan and the total are all in base-currency terms
+  // (amountBase), so they carry that currency's label. Labelling them with
+  // the most common ENTRY currency showed a euro trip logged by an INR user
+  // as "Rahul → Mohit €4,500" for a rupee figure, and summing raw `amount`
+  // added euros to rupees.
+  const currency = await groupCurrency(group);
+  const total = spend.reduce((s, e) => s + (e.amountBase ?? e.amount), 0);
 
   return {
     groupName: group.name,
@@ -2321,7 +2507,8 @@ export async function recordSettlementPayment(
   }
   if (!(input.amount > 0)) throw new Error("Amount must be positive");
 
-  const { baseCurrency } = await getPrefs(auth);
+  // The plan is in the group's currency, so the payment is too.
+  const baseCurrency = await groupCurrency(group);
   const amount = Math.round(input.amount * 100) / 100;
 
   const expense = await Expense.create({
@@ -2804,22 +2991,50 @@ export async function deleteAccount(auth: JWTPayload) {
   await connectDB();
   const userId = auth.userId;
 
-  // Groups the user created — these and their expenses are removed entirely.
-  const ownGroups = await Group.find({ createdBy: userId }, { _id: 1 }).lean();
-  const ownGroupIds = ownGroups.map((g) => g._id);
+  // Groups the user created. Deleting them outright took every other
+  // member's shared history and balances with them, without so much as the
+  // push deleteGroup sends. A group with anyone else still in it (an active
+  // member with an account) is handed to the longest-standing of them; only
+  // a group nobody else is left in is deleted.
+  const ownGroups = await Group.find({ createdBy: userId }).lean();
+  const me = await User.findById(userId).select("name").lean();
+  const orphanedIds: mongoose.Types.ObjectId[] = [];
+  for (const g of ownGroups) {
+    const heir = g.members.find(
+      (m) =>
+        m.userId !== userId && m.isActive !== false && !m.userId.startsWith("guest:")
+    );
+    if (!heir) {
+      orphanedIds.push(g._id);
+      continue;
+    }
+    await Group.updateOne({ _id: g._id }, { $set: { createdBy: heir.userId } });
+    try {
+      await notifyGroupMemberEvent({
+        memberIds: [heir.userId],
+        actorId: userId,
+        groupName: g.name,
+        groupId: g._id.toString(),
+        body: () =>
+          `${me?.name ?? auth.name} deleted their account — you now manage "${g.name}".`,
+      });
+    } catch {
+      /* notifications are optional */
+    }
+  }
 
-  // Delete the user's personal expenses + all expenses in groups they own.
+  // Delete the user's personal expenses + everything in groups nobody else
+  // is left in. Their rows in handed-over groups stay, as in groups owned by
+  // others, so those balances remain right.
   await Expense.deleteMany({
     $or: [
       { createdBy: userId, type: "personal" },
-      { groupId: { $in: ownGroupIds } },
+      { groupId: { $in: orphanedIds } },
     ],
   });
 
-  await GroupSettlement.deleteMany({ groupId: { $in: ownGroupIds } });
-
-  // Delete the groups they own.
-  await Group.deleteMany({ createdBy: userId });
+  await GroupSettlement.deleteMany({ groupId: { $in: orphanedIds } });
+  await Group.deleteMany({ _id: { $in: orphanedIds } });
 
   // Remove the user's accounts/wallets, transfers, budgets, recurring, goals,
   // warranties, prefs. (Warranties were previously missed — orphaned personal
@@ -2951,6 +3166,31 @@ export async function getPrefs(auth: JWTPayload) {
 async function getBaseCurrency(userId: string): Promise<string> {
   const prefs = await UserPrefs.findOne({ userId }).select("baseCurrency").lean();
   return prefs?.baseCurrency ?? DEFAULT_PREFS.baseCurrency;
+}
+
+/**
+ * The currency a group's money is kept in.
+ *
+ * Group rows used to freeze amountBase in each CREATOR's base currency, and
+ * balances then added those figures together: in an INR group, a member whose
+ * base is USD had every expense counted ~83x too small, and changing one's own
+ * base currency rewrote the group's history. A group now has one currency,
+ * fixed when it is created. Groups from before get it on first use — their
+ * creator's base at that moment — and keep it from then on.
+ */
+async function groupCurrency(group: {
+  _id: mongoose.Types.ObjectId;
+  createdBy: string;
+  currency?: string | null;
+}): Promise<string> {
+  if (group.currency) return group.currency;
+  const currency = await getBaseCurrency(group.createdBy);
+  // Only fills a gap; never overwrites a currency someone else just set.
+  await Group.updateOne(
+    { _id: group._id, $or: [{ currency: null }, { currency: { $exists: false } }] },
+    { $set: { currency } }
+  );
+  return currency;
 }
 
 export async function updatePrefs(input: UpdatePrefsInput, auth: JWTPayload) {
@@ -3090,7 +3330,9 @@ async function migrateBaseCurrency(
   };
 
   // ── Expenses: amountBase = amount converted from the ENTRY currency ──
-  for (const b of await buckets(Expense, { createdBy: userId })) {
+  // Personal rows only: a group row is kept in its group's currency, and one
+  // member changing their own base must not rewrite the group's history.
+  for (const b of await buckets(Expense, { createdBy: userId, type: "personal" })) {
     const rate = await convert(1, b.currency, toBase);
     await Expense.updateMany(b.match, [
       { $set: { amountBase: { $round: [{ $multiply: ["$amount", rate] }, 2] } } },
@@ -4121,6 +4363,8 @@ export async function createMoneyNote(
     givenOn: new Date(input.givenOn),
     dueBy: input.dueBy ? new Date(input.dueBy) : null,
     linkedUserId: linked?.id ?? null,
+    // A link is a request: the other person accepts it before it counts.
+    linkPending: !!linked,
   });
   if (linked) await tellLinkedUser(note.toObject(), "created", auth);
   return note.toObject();
@@ -4197,6 +4441,7 @@ export async function updateMoneyNote(
       note.linkedUserId = linked?.id ?? null;
       note.hiddenByLinked = false;
       note.remindedAt = null;
+      note.linkPending = !!linked;
     }
   }
 
@@ -4224,6 +4469,12 @@ export async function remindMoneyNote(id: string, auth: JWTPayload) {
       { status: 400 }
     );
   }
+  if (note.linkPending) {
+    throw Object.assign(
+      new Error("They haven't accepted this note yet, so it can't be reminded about"),
+      { status: 400 }
+    );
+  }
   if (note.settledAt) throw new Error("This note is already settled");
   if (note.direction !== "lent") {
     throw Object.assign(
@@ -4239,6 +4490,21 @@ export async function remindMoneyNote(id: string, auth: JWTPayload) {
   await note.save();
   await tellLinkedUser(note.toObject(), "reminder", auth);
   return { ok: true, remindedAt: note.remindedAt.toISOString() };
+}
+
+/**
+ * The linked person agrees the note is right. From then on it counts in their
+ * balances and the owner can send reminders. Declining is hiding: the note
+ * stays pending, out of their list and out of their balances.
+ */
+export async function acceptMoneyNote(id: string, auth: JWTPayload) {
+  await connectDB();
+  const res = await MoneyNote.updateOne(
+    { _id: toObjectId(id, "noteId"), linkedUserId: auth.userId },
+    { $set: { linkPending: false, hiddenByLinked: false } }
+  );
+  if (res.matchedCount === 0) throw new Error("Money note not found");
+  return { accepted: true };
 }
 
 /** The linked person removes someone else's note from their own list. */
@@ -4433,10 +4699,10 @@ export async function remindDebt(
   }).lean();
   if (recent) throw new Error("Already reminded in the last 24 hours");
 
-  // Transfers are in the creator's base currency (calculateBalances works on
+  // Transfers are in the group's currency (calculateBalances works on
   // amountBase), so that is what the amount is converted from.
   const [currency, me] = await Promise.all([
-    getBaseCurrency(group.createdBy),
+    groupCurrency(group),
     User.findById(auth.userId).select("name").lean(),
   ]);
   await notifyDebtReminder({
@@ -4532,7 +4798,7 @@ export async function runDailyGroupJobs(
       const recipients = notifiableMembers(group);
       if (recipients.length === 0) continue;
 
-      const currency = await getBaseCurrency(group.createdBy);
+      const currency = await groupCurrency(group);
       const openRows = await Expense.find({
         groupId: group._id,
         type: "group",

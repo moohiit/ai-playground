@@ -31,9 +31,11 @@ export const createGroupSchema = z
   .object({
     name: z.string().min(1).max(100),
     description: z.string().max(500).default(""),
-    memberEmails: z
-      .array(z.string().email())
-      .min(1, "Add at least 1 other member by email"),
+    // Optional: a group can start with just its creator — a trip with
+    // friends who have no account is set up first and filled with guests.
+    // Invitees were never added at creation anyway (they are invited), so
+    // requiring one bought nothing.
+    memberEmails: z.array(z.string().email()).max(50).default([]),
   })
   .strict();
 
@@ -96,10 +98,12 @@ const expenseObjectSchema = z
     items: z
       .array(
         z.object({
-          name: z.string(),
-          quantity: z.number().default(1),
-          price: z.number(),
-          assignedTo: z.array(z.string()).optional(),
+          name: z.string().max(200),
+          // Bounded so one mistyped line can't produce absurd shares; a
+          // discount line may be negative.
+          quantity: z.number().positive().max(10_000).default(1),
+          price: z.number().min(-10_000_000).max(10_000_000),
+          assignedTo: z.array(z.string()).max(100).optional(),
         })
       )
       .optional(),

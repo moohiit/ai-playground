@@ -339,9 +339,39 @@ export default function GroupDetailScreen() {
       : people;
     return pool.slice(0, 6);
   }, [people, newMember]);
-  // The list is fetched with limit=100. In a busier group the count would
+  // The list is fetched 100 at a time. In a busier group the count would
   // otherwise read "100" forever while the total beside it covered everything.
   const listTruncated = expenseTotal > expenses.length;
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  /** Append the next 100 older rows. Rows that arrived meanwhile shift the
+   *  pages, so anything already shown is skipped rather than duplicated. */
+  async function loadOlder() {
+    if (loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const page = Math.floor(expenses.length / 100) + 1;
+      const res = await authFetch(
+        `/api/projects/expense-tracker/expenses?groupId=${groupId}&limit=100&page=${page}&settled=false&includeSettlements=true${
+          onlyMine ? "&mine=true" : ""
+        }`
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showAlert("Error", data.error ?? "Couldn't load older expenses");
+        return;
+      }
+      setExpenses((prev) => {
+        const seen = new Set(prev.map((x) => x._id));
+        return [...prev, ...((data.expenses ?? []) as Expense[]).filter((x) => !seen.has(x._id))];
+      });
+      if (typeof data.total === "number") setExpenseTotal(data.total);
+    } catch {
+      showAlert("Error", "Network error — try again.");
+    } finally {
+      setLoadingMore(false);
+    }
+  }
   // With a pair selected the list narrows to what those two share; otherwise
   // it is the group's active window as before.
   const pairExpenses = pair?.expenses ?? [];
@@ -393,7 +423,9 @@ export default function GroupDetailScreen() {
       setExpenseTotal(e.total ?? 0);
       setActiveTotal(s.totalAmount ?? 0);
       setActiveMine(s.myShare ?? 0);
-      setBaseCurrency(await getBaseCurrency(authFetch));
+      // Balances, the plan, payments and the active totals are all in the
+      // GROUP's currency; label with it. Older servers did not send one.
+      setBaseCurrency(b.currency ?? (await getBaseCurrency(authFetch)));
 
       const pRes = await authFetch(
         `/api/projects/expense-tracker/people?excludeGroupId=${groupId}`
@@ -788,6 +820,41 @@ export default function GroupDetailScreen() {
     } finally {
       setDeleteRequestBusy(false);
     }
+  }
+
+  function confirmLeave() {
+    const isCreator = user?.userId === group?.createdBy;
+    showAlert(
+      "Leave group",
+      isCreator
+        ? "It passes to another member, who can then manage it. Your past expenses stay in it."
+        : "Your past expenses stay in it; you won't see or be notified about it any more.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Leave",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              const res = await authFetch(
+                `/api/projects/expense-tracker/groups/${groupId}/leave`,
+                { method: "POST" }
+              );
+              const data = await res.json().catch(() => ({}));
+              // Refused while you still owe or are owed — the message says how much.
+              if (!res.ok) {
+                showAlert("Can't leave yet", data.error ?? "Couldn't leave this group");
+                return;
+              }
+              setSettingsVisible(false);
+              router.canGoBack() ? router.back() : router.replace("/groups");
+            } catch {
+              showAlert("Error", "Network error — try again.");
+            }
+          },
+        },
+      ]
+    );
   }
 
   function confirmRequestDelete() {
@@ -1452,10 +1519,18 @@ export default function GroupDetailScreen() {
             )}
 
             {listTruncated && !pair && (
-              <Text className="px-1 text-center text-[12px] text-zinc-500">
-                Showing the {expenses.length} most recent of {expenseTotal}.
-                Open Reports for the full picture.
-              </Text>
+              <Pressable
+                onPress={loadOlder}
+                disabled={loadingMore}
+                className="items-center rounded-xl border border-white/10 py-3"
+                accessibilityRole="button"
+              >
+                <Text className="text-[13px] text-zinc-300">
+                  {loadingMore
+                    ? "Loading…"
+                    : `Load older expenses (${expenseTotal - expenses.length} more)`}
+                </Text>
+              </Pressable>
             )}
 
             {/* Share link and Delete group moved to the settings sheet (gear). */}
@@ -1561,6 +1636,7 @@ export default function GroupDetailScreen() {
         onDeleteGroup={handleDeleteGroup}
         deleteRequestBusy={deleteRequestBusy}
         onRequestDelete={confirmRequestDelete}
+        onLeave={confirmLeave}
         onWithdrawDeleteRequest={() => void sendDeleteRequest("DELETE")}
         onDismissDeleteRequests={() => void sendDeleteRequest("DELETE")}
       />

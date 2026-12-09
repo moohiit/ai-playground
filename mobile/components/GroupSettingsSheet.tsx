@@ -58,6 +58,7 @@ export function GroupSettingsSheet({
   onShare,
   onStopSharing,
   onDeleteGroup,
+  onLeave,
   deleteRequestBusy,
   onRequestDelete,
   onWithdrawDeleteRequest,
@@ -90,6 +91,8 @@ export function GroupSettingsSheet({
   onShare: () => void;
   onStopSharing: () => void;
   onDeleteGroup: () => void;
+  /** Leave the group yourself (refused while you owe or are owed). */
+  onLeave: () => void;
   deleteRequestBusy: boolean;
   onRequestDelete: () => void;
   onWithdrawDeleteRequest: () => void;
@@ -406,6 +409,17 @@ export function GroupSettingsSheet({
                     </Text>
                   </>
                 )}
+                {/* Anyone can leave. The server refuses while they still owe
+                    or are owed, and a creator's group passes to a member. */}
+                <Pressable
+                  onPress={onLeave}
+                  className="mt-3 rounded-xl border border-white/10 py-3"
+                  accessibilityRole="button"
+                >
+                  <Text className="text-center text-sm font-medium text-zinc-300">
+                    Leave group
+                  </Text>
+                </Pressable>
               </View>
             </ScrollView>
           </View>

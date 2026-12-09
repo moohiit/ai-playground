@@ -324,12 +324,8 @@ function CreateGroupForm({
     e.preventDefault();
     const emails = memberEmails.map((n) => n.trim()).filter(Boolean);
 
-    // One other member is a real group — two flatmates splitting rent. Mobile
-    // and the API have always accepted it; only web demanded two.
-    if (emails.length < 1) {
-      setError("Add at least one member");
-      return;
-    }
+    // Invitees are optional: a group can start with just you, and people
+    // without an account are added as guests afterwards.
 
     setSaving(true);
     setError(null);
@@ -373,9 +369,9 @@ function CreateGroupForm({
 
         <div>
           <label className="mb-1 block text-xs uppercase tracking-wider text-zinc-500">
-            Members by email{" "}
+            Invite by email{" "}
             <span className="normal-case text-zinc-600">
-              (must be registered)
+              (optional · registered users; add guests after creating)
             </span>
           </label>
           <div className="flex flex-col gap-2">

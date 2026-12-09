@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { useFocusEffect } from "expo-router";
@@ -56,10 +56,14 @@ export function GroupReportView({
   // Summary amounts come back in the viewer's base currency; without this the
   // group report rendered everything as INR for non-INR users.
   const [baseCurrency, setBaseCurrency] = useState("INR");
+  const currencyFromServer = useRef(false);
 
   useFocusEffect(
     useCallback(() => {
-      getBaseCurrency(authFetch).then(setBaseCurrency);
+      // Only a fallback until the summary names the group's currency.
+      getBaseCurrency(authFetch).then((c) => {
+        if (!currencyFromServer.current) setBaseCurrency(c);
+      });
     }, [authFetch])
   );
 
@@ -74,8 +78,13 @@ export function GroupReportView({
         `/api/projects/expense-tracker/reports/summary?${params}`
       );
       if (!res.ok) return; // keep last good state (401/500 body is not a Summary)
-      const data = (await res.json()) as Summary;
+      const data = (await res.json()) as Summary & { currency?: string };
       if (typeof data?.totalAmount === "number") setSummary(data);
+      // A group's report is in the group's currency, which the server names.
+      if (typeof data?.currency === "string") {
+        currencyFromServer.current = true;
+        setBaseCurrency(data.currency);
+      }
     } catch {
       // keep last good state
     }

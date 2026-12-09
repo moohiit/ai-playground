@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useCallback } from "react";
+import { useEffect, useMemo, useState, useCallback, useRef } from "react";
 import { CATEGORIES } from "../../../../modules/expense-tracker/schemas";
 import { cn, localISODate } from "../../../../lib/utils";
 import { useAuth } from "../../../../lib/authContext";
@@ -102,10 +102,15 @@ export function GroupReport({ groupId, groupName }: Props) {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [loading, setLoading] = useState(true);
   const [base, setBase] = useState("INR");
+  const currencyFromServer = useRef(false);
   reportBase = base;
 
   useEffect(() => {
-    getBaseCurrency(authFetch).then(setBase);
+    // Only a fallback until the summary names the group's currency — a late
+    // answer here must not relabel group figures in the viewer's currency.
+    getBaseCurrency(authFetch).then((c) => {
+      if (!currencyFromServer.current) setBase(c);
+    });
   }, [authFetch]);
 
 
@@ -150,6 +155,11 @@ export function GroupReport({ groupId, groupName }: Props) {
     );
     const data = await res.json();
     setSummary(data);
+    // A group's report is in the group's currency, which the server names.
+    if (typeof data?.currency === "string") {
+      currencyFromServer.current = true;
+      setBase(data.currency);
+    }
     setLoading(false);
   }, [groupId, scope, dateFrom, dateTo, mine, category]);
 

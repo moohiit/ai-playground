@@ -22,7 +22,10 @@ export function calculateSplits(
   const round2 = (n: number) => Math.round(n * 100) / 100;
   const byId = new Map((values ?? []).map((v) => [v.memberId, v.value]));
 
-  if (mode === "exact") {
+  // `items` values are already per-member amounts (splitValuesFromItems), as
+  // on the server. Treating them as weights here showed a preview that
+  // differed from what was saved.
+  if (mode === "exact" || mode === "items") {
     return splitAmong.map((m) => ({
       memberId: m.memberId,
       name: m.name,
@@ -60,28 +63,42 @@ export function splitValuesFromItems(
 ): SplitValue[] {
   const ids = splitAmong.map((m) => m.memberId);
   if (ids.length === 0) return [];
+
   const totals = new Map<string, number>(ids.map((id) => [id, 0]));
-  let itemsTotal = 0;
   for (const item of items) {
-    const line = item.price * (item.quantity ?? 1);
-    itemsTotal += line;
+    // A discount line may carry a negative price; quantity never should.
+    const line = item.price * Math.max(0, item.quantity ?? 1);
+    // Only assignees who are actually in the split — a member removed from
+    // splitAmong after assigning must not keep a share of the line.
     const owners = (item.assignedTo ?? []).filter((id) => totals.has(id));
     const share = owners.length > 0 ? owners : ids;
     const each = line / share.length;
     for (const id of share) totals.set(id, (totals.get(id) ?? 0) + each);
   }
-  const residual = (amount - itemsTotal) / ids.length;
-  // Same residue rule as calculateSplits — see the server copy.
-  let allocated = 0;
-  return ids.map((id, i) => {
-    const isLast = i === ids.length - 1;
-    const raw = (totals.get(id) ?? 0) + residual;
-    const value = isLast
-      ? Math.round((amount - allocated) * 100) / 100
-      : Math.round(raw * 100) / 100;
-    allocated = Math.round((allocated + value) * 100) / 100;
-    return { memberId: id, value };
-  });
+
+  // Tax, tip, service and any discount follow what each person ordered: the
+  // whole bill is scaled in proportion to their lines. Sharing the leftover
+  // equally made the ₹100 coffee pay the same tax as the ₹900 meal, and let a
+  // discount push a light eater below zero. Someone whose lines net to
+  // nothing pays nothing. With no usable lines at all, split equally.
+  const weights = ids.map((id) => Math.max(0, totals.get(id) ?? 0));
+  const weightTotal = weights.reduce((s, w) => s + w, 0);
+  const raw = ids.map((_, i) =>
+    weightTotal > 0 ? (weights[i] / weightTotal) * amount : amount / ids.length
+  );
+
+  // Round each part to cents, then put the leftover cent or two on the
+  // biggest share — never on someone who owes nothing, which could leave them
+  // at -0.01.
+  const values = raw.map((r) => Math.round(r * 100) / 100);
+  const drift =
+    Math.round((amount - values.reduce((s, v) => s + v, 0)) * 100) / 100;
+  if (drift !== 0) {
+    let k = 0;
+    for (let i = 1; i < raw.length; i++) if (raw[i] > raw[k]) k = i;
+    values[k] = Math.round((values[k] + drift) * 100) / 100;
+  }
+  return ids.map((id, i) => ({ memberId: id, value: values[i] }));
 }
 
 export const SPLIT_MODES: { id: SplitMode; label: string }[] = [

@@ -111,6 +111,8 @@ export type Group = {
   createdBy: string;
   members: Member[];
   shareId?: string | null;
+  /** The currency the group's money is kept in; null on older groups. */
+  currency?: string | null;
   // Newest expense recorded in the group; null when it has none yet. The list
   // API sorts on this, so the most recently used group comes back first.
   lastExpenseAt?: string | null;
@@ -276,6 +278,10 @@ export type MoneyNote = {
   mirrored?: boolean;
   ownerName?: string | null;
   remindedAt?: string | null;
+  /** Linked, but the linked person has not accepted it yet. */
+  linkPending?: boolean;
+  /** Owner's view: the linked person hid (declined) it. */
+  hiddenByLinked?: boolean;
 };
 
 /** Someone the viewer already shares a group with, for member suggestions. */

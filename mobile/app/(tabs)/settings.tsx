@@ -225,7 +225,7 @@ export default function SettingsScreen() {
   function confirmDeleteAccount() {
     showAlert(
       "Delete account",
-      "This permanently deletes your account and all your data (personal expenses and groups you created). This cannot be undone.",
+      "This permanently deletes your account and all your data. Your personal expenses are deleted; groups you created pass to another member, or are deleted if no one else is in them. This cannot be undone.",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -483,8 +483,9 @@ export default function SettingsScreen() {
               </Pressable>
             </View>
             <Text className="mt-3 text-[11px] text-zinc-600">
-              Deleting your account permanently removes your personal expenses and
-              the groups you created. This cannot be undone.
+              Deleting your account permanently removes your personal expenses.
+              Groups you created pass to another member, or are deleted if no one
+              else is in them. This cannot be undone.
             </Text>
           </Card>
         </KeyboardAwareScreen>

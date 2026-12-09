@@ -20,6 +20,10 @@ export type GroupDoc = {
   members: MemberDoc[];
   // Phase 4B: random token for a public read-only "who owes whom" link (null = off).
   shareId: string | null;
+  // The currency the group's money is kept in: every group row's amountBase,
+  // its balances, plan and payments. Fixed at creation (the creator's base
+  // then); older groups get it on first use. Null only on those older groups.
+  currency?: string | null;
   // When the daily job last suggested settling up; it waits 30 days before
   // saying so again.
   settleNudgedAt?: Date | null;
@@ -49,6 +53,7 @@ const groupSchema = new Schema<GroupDoc>(
     createdBy: { type: String, required: true, index: true },
     members: { type: [memberSchema], default: [] },
     shareId: { type: String, default: null, index: true },
+    currency: { type: String, default: null },
     settleNudgedAt: { type: Date, default: null },
     deleteRequests: {
       type: [
@@ -543,6 +548,10 @@ export type MoneyNoteDoc = {
   // The linked person removed it from their list. The owner's copy is
   // untouched; it just stops showing up, and counting, on the other side.
   hiddenByLinked?: boolean;
+  /** Linked but not yet accepted by the linked person. Until they accept it
+   *  does not count in their balances and cannot be reminded about. Notes
+   *  linked before consent existed have no flag and count as accepted. */
+  linkPending?: boolean;
   remindedAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -561,6 +570,7 @@ const moneyNoteSchema = new Schema<MoneyNoteDoc>(
     settledAt: { type: Date, default: null, index: true },
     linkedUserId: { type: String, default: null, index: true },
     hiddenByLinked: { type: Boolean, default: false },
+    linkPending: { type: Boolean, default: false },
     remindedAt: { type: Date, default: null },
   },
   { timestamps: true }

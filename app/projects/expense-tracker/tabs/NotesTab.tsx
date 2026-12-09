@@ -27,6 +27,10 @@ type MoneyNote = {
   mirrored?: boolean;
   ownerName?: string | null;
   remindedAt?: string | null;
+  /** Linked, but the linked person has not accepted it yet. */
+  linkPending?: boolean;
+  /** Owner's view: the linked person hid (declined) it. */
+  hiddenByLinked?: boolean;
 };
 
 const REMIND_COOLDOWN_MS = 24 * 60 * 60 * 1000;
@@ -74,6 +78,8 @@ export function NotesTab() {
 
   // todo form
   const [todoText, setTodoText] = useState("");
+  // Optional due date on a new to-do; only the editor had one before.
+  const [todoDue, setTodoDue] = useState("");
   const [addingTodo, setAddingTodo] = useState(false);
   // inline to-do editor — one row at a time
   const [editingTodoId, setEditingTodoId] = useState<string | null>(null);
@@ -271,10 +277,15 @@ export function NotesTab() {
   async function hideNote(n: MoneyNote) {
     if (busyId) return;
     const owner = n.ownerName || n.personName;
+    const pending = n.linkPending === true;
     if (
       !(await confirmDialog(
-        `It disappears from your list. ${owner} keeps their copy.`,
-        { title: "Hide this note?", confirmText: "Hide" }
+        pending
+          ? `It won't count in your balances and leaves your list. ${owner} will see that you declined.`
+          : `It disappears from your list. ${owner} keeps their copy.`,
+        pending
+          ? { title: "Decline this note?", confirmText: "Decline" }
+          : { title: "Hide this note?", confirmText: "Hide" }
       ))
     )
       return;
@@ -287,6 +298,29 @@ export function NotesTab() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         showAlert(data.error ?? `Couldn't hide the note (HTTP ${res.status})`);
+        return;
+      }
+      await load();
+    } catch {
+      showAlert("Network error.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  // A note someone linked to you counts in your balances only once you say
+  // it is right.
+  async function acceptNote(n: MoneyNote) {
+    if (busyId) return;
+    setBusyId(n._id);
+    try {
+      const res = await authFetch(
+        `/api/projects/expense-tracker/notes/${n._id}/accept`,
+        { method: "POST" }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showAlert(data.error ?? `Couldn't accept the note (HTTP ${res.status})`);
         return;
       }
       await load();
@@ -346,7 +380,7 @@ export function NotesTab() {
       const res = await authFetch("/api/projects/expense-tracker/todos", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, dueDate: todoDue || null }),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
@@ -354,6 +388,7 @@ export function NotesTab() {
         return;
       }
       setTodoText("");
+      setTodoDue("");
       load();
     } catch {
       showAlert("Network error — to-do not added.");
@@ -629,6 +664,7 @@ export function NotesTab() {
               onDelete={() => deleteNote(n._id)}
               onRemind={() => remindNote(n)}
               onHide={() => hideNote(n)}
+              onAccept={() => acceptNote(n)}
             />
           ))}
           {settledNotes.length > 0 && (
@@ -647,6 +683,7 @@ export function NotesTab() {
                   onDelete={() => deleteNote(n._id)}
                   onRemind={() => remindNote(n)}
                   onHide={() => hideNote(n)}
+                  onAccept={() => acceptNote(n)}
                 />
               ))}
             </>
@@ -674,6 +711,14 @@ export function NotesTab() {
           onKeyDown={(e) => e.key === "Enter" && addTodo()}
           placeholder="e.g. Remind Rahul about the ₹2,000"
           className="flex-1 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-200 placeholder:text-zinc-500 focus:border-brand-500 focus:outline-none"
+        />
+        <input
+          type="date"
+          value={todoDue}
+          onChange={(e) => setTodoDue(e.target.value)}
+          aria-label="Due date (optional)"
+          title="Due date (optional)"
+          className="w-36 rounded-lg border border-zinc-800 bg-zinc-950/70 px-2 py-2 text-sm text-zinc-300 focus:border-brand-500 focus:outline-none"
         />
         <button
           onClick={addTodo}
@@ -823,6 +868,7 @@ function NoteRow({
   onDelete,
   onRemind,
   onHide,
+  onAccept,
 }: {
   n: MoneyNote;
   busy: boolean;
@@ -832,11 +878,14 @@ function NoteRow({
   onDelete: () => void;
   onRemind: () => void;
   onHide: () => void;
+  onAccept: () => void;
 }) {
   const lent = n.direction === "lent";
   const mirrored = n.mirrored === true;
-  // Only your own open loans to a real account can be nudged.
-  const canRemind = !mirrored && lent && !n.settledAt && !!n.linkedUserId;
+  const pending = n.linkPending === true;
+  // Only your own open loans to a real account that has accepted the note.
+  const canRemind =
+    !mirrored && lent && !n.settledAt && !!n.linkedUserId && !pending;
   const remindedRecently =
     !!n.remindedAt &&
     Date.now() - new Date(n.remindedAt).getTime() < REMIND_COOLDOWN_MS;
@@ -878,6 +927,13 @@ function NoteRow({
                 on Splitzy
               </span>
             )}
+            {!mirrored && n.linkedUserId && pending && (
+              <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+                {n.hiddenByLinked
+                  ? `${n.linkedName ?? "They"} declined`
+                  : `Waiting for ${n.linkedName ?? "them"} to accept`}
+              </span>
+            )}
             {mirrored && (
               <span className="rounded-full border border-zinc-700 bg-zinc-800/60 px-2 py-0.5 text-[10px] font-semibold text-zinc-300">
                 Added by {n.ownerName || n.personName}
@@ -904,15 +960,25 @@ function NoteRow({
           </div>
         </div>
         {mirrored ? (
-          // Someone else's note about you: nothing here can change it, only
-          // take it off your own list.
+          // Someone else's note about you: nothing here can change it. A new
+          // one waits for you to accept it (then it counts in your balances)
+          // or decline it (it leaves your list); an accepted one can be hidden.
           <div className="flex shrink-0 items-center gap-2">
+            {pending && !n.settledAt && (
+              <button
+                onClick={onAccept}
+                disabled={busy}
+                className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-50"
+              >
+                {busy ? "…" : "Accept"}
+              </button>
+            )}
             <button
               onClick={onHide}
               disabled={busy}
               className="rounded-md border border-zinc-800 px-2.5 py-1 text-xs font-medium text-zinc-400 transition-colors hover:border-zinc-600 hover:text-zinc-200 disabled:opacity-50"
             >
-              {busy ? "…" : "Hide"}
+              {busy ? "…" : pending ? "Decline" : "Hide"}
             </button>
           </div>
         ) : (

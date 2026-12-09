@@ -73,7 +73,11 @@ export default function DeleteAccountPage() {
           <ul className="ml-5 list-disc space-y-1.5">
             <li>Your account details — name, email address, and password.</li>
             <li>All of your personal expenses.</li>
-            <li>Groups you created and the expenses within them.</li>
+            <li>
+              Groups you created that no one else is still in, and the expenses
+              within them. A group with other members passes to one of them
+              instead, so their shared records and balances are kept.
+            </li>
             <li>Any extracted receipt data associated with your expenses.</li>
           </ul>
           <p className="mt-3">

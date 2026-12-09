@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent, type ChangeEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ChangeEvent } from "react";
 import { createPortal } from "react-dom";
 import { cn, localISODate } from "../../../../lib/utils";
 import { useAuth } from "../../../../lib/authContext";
@@ -21,6 +21,8 @@ type Group = {
   _id: string;
   name: string;
   members: { userId: string; name: string; email: string; isActive: boolean }[];
+  /** The currency the group's money is kept in; null on older groups. */
+  currency?: string | null;
 };
 
 type AccountLite = { _id: string; name: string; kind: string };
@@ -143,11 +145,22 @@ export function AddExpenseModal({ onClose, onSaved, preselectedGroupId, editExpe
       .catch(() => setError("Couldn't load your groups — close and retry."));
   }, []);
 
-  // Default a new entry's currency to the user's base currency (unless prefilled).
+  // A new entry's currency: the selected group's (a group's money is kept in
+  // one currency, and a USD-based member typing 500 for an INR bill would
+  // otherwise record $500), else the user's base. Never overrides a prefill,
+  // an edit, or a currency the user picked themselves.
+  const currencyTouched = useRef(false);
+  const groupCurrency = type === "group" ? groups.find((g) => g._id === groupId)?.currency : null;
   useEffect(() => {
-    if (isEdit || prefill?.currency) return;
-    getBaseCurrency(authFetch).then(setCurrency);
-  }, []);
+    if (isEdit || prefill?.currency || currencyTouched.current) return;
+    if (groupCurrency) {
+      setCurrency(groupCurrency);
+      return;
+    }
+    getBaseCurrency(authFetch).then((c) => {
+      if (!currencyTouched.current) setCurrency(c);
+    });
+  }, [groupCurrency]);
 
   // Load accounts so personal entries can be assigned to a wallet.
   useEffect(() => {
@@ -773,7 +786,10 @@ export function AddExpenseModal({ onClose, onSaved, preselectedGroupId, editExpe
                   />
                   <select
                     value={currency}
-                    onChange={(e) => setCurrency(e.target.value)}
+                    onChange={(e) => {
+                      currencyTouched.current = true;
+                      setCurrency(e.target.value);
+                    }}
                     aria-label="Currency"
                     className="rounded-r-lg border border-zinc-800 bg-zinc-900/80 px-2 text-xs font-medium text-zinc-300 outline-none transition-colors hover:border-zinc-600 focus:border-brand-500"
                   >

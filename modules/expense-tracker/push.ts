@@ -125,16 +125,38 @@ export async function notifyGroupInvite(
   );
 }
 
+/** Same calendar month, on the UTC dates expense days are stored at. */
+function sameUtcMonth(a: Date, b: Date) {
+  return a.getUTCFullYear() === b.getUTCFullYear() && a.getUTCMonth() === b.getUTCMonth();
+}
+
 export async function checkAndNotifyBudget(
   userId: string,
   config: PushConfig,
   category: string,
   /** The expense that was just saved, in base currency. */
-  amountBase: number
+  amountBase: number,
+  /** Its date — the month whose budget it counts against. */
+  date: Date = new Date(),
+  /** For an edit: the version before it, so only the change is judged. */
+  before?: { category: string; date: Date; amountBase: number; counted: boolean } | null
 ) {
-  const now = new Date();
-  const start = new Date(now.getFullYear(), now.getMonth(), 1);
-  const end = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+  // The expense's own month, not the server's: expense days are stored at
+  // UTC midnight, and on Vercel "now" in local time is UTC — an expense added
+  // at 3am IST on the 1st was checked against the previous month.
+  const d = new Date(date);
+  const start = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
+  const end = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1));
+  // Only the month someone is living in, wherever they are (UTC-12..+14):
+  // crossing a budget in a month long gone is not news.
+  const now = Date.now();
+  if (
+    ![now - 12 * 3600_000, now, now + 14 * 3600_000].some((t) =>
+      sameUtcMonth(new Date(t), d)
+    )
+  ) {
+    return;
+  }
 
   const budgets = await Budget.find({
     userId,
@@ -184,7 +206,15 @@ export async function checkAndNotifyBudget(
     if (status === "ok") continue;
     // Only when THIS expense is the one that crossed the line. `spent` already
     // includes it; without this every purchase after 80% re-sent the warning.
-    if (budgetStatus(spent - amountBase, budget.amount) === status) continue;
+    // For an edit, what it counted towards this budget before is put back, so
+    // raising 700 to 800 is judged as +100, not as a new 800.
+    const counted =
+      before?.counted &&
+      sameUtcMonth(new Date(before.date), d) &&
+      (budget.scope === "overall" || before.category === category)
+        ? before.amountBase
+        : 0;
+    if (budgetStatus(spent - amountBase + counted, budget.amount) === status) continue;
 
     const label = budget.scope === "overall" ? "Overall" : category;
     const pct = Math.round((spent / budget.amount) * 100);
@@ -778,10 +808,12 @@ export async function notifyMoneyNote(opts: {
     body = `${opts.actorName} marked ${money}${what} as settled.`;
   } else {
     title = "New money note 📝";
+    // A new link is a request: say so, and where to answer it.
     body =
-      opts.direction === "lent"
+      (opts.direction === "lent"
         ? `${opts.actorName} noted giving you ${money}${what}${due}.`
-        : `${opts.actorName} noted taking ${money}${what} from you${due}.`;
+        : `${opts.actorName} noted taking ${money}${what} from you${due}.`) +
+      " Open Notes to accept or decline.";
   }
   await deliver(config, title, body, { type: `note-${opts.kind}`, screen: "notes" });
 }

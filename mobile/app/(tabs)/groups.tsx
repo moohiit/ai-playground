@@ -138,9 +138,9 @@ export default function GroupsTab() {
       .split(/[,\s]+/)
       .map((e) => e.trim())
       .filter(Boolean);
+    // Invitees are optional: a group can start with just you, and people
+    // without an account are added as guests afterwards.
     if (!name.trim()) return setError("Enter a group name");
-    if (memberEmails.length === 0)
-      return setError("Add at least 1 member email");
 
     setCreating(true);
     try {
@@ -244,7 +244,7 @@ export default function GroupsTab() {
               <Input
                 value={emails}
                 onChangeText={setEmails}
-                placeholder="Member emails (comma separated)"
+                placeholder="Invite by email (optional, comma separated)"
                 placeholderTextColor="#71717a"
                 autoCapitalize="none"
                 keyboardType="email-address"

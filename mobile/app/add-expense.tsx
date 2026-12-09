@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -154,11 +154,23 @@ export default function AddExpenseScreen() {
       .catch(() => {});
   }, [authFetch]);
 
-  // Default a new entry's currency to the user's base currency (unless prefilled).
+  // A new entry's currency: the selected group's (a group's money is kept in
+  // one currency, and a USD-based member typing 500 for an INR bill would
+  // otherwise record $500), else the user's base. Never overrides a prefill,
+  // an edit, or a currency the user picked themselves.
+  const currencyTouched = useRef(false);
+  const groupCurrency =
+    type === "group" ? groups.find((g) => g._id === groupId)?.currency : null;
   useEffect(() => {
-    if (isEdit || pre?.currency) return;
-    getBaseCurrency(authFetch).then(setCurrency);
-  }, [authFetch, isEdit, pre?.currency]);
+    if (isEdit || pre?.currency || currencyTouched.current) return;
+    if (groupCurrency) {
+      setCurrency(groupCurrency);
+      return;
+    }
+    getBaseCurrency(authFetch).then((c) => {
+      if (!currencyTouched.current) setCurrency(c);
+    });
+  }, [authFetch, isEdit, pre?.currency, groupCurrency]);
 
   // Load accounts so personal entries can be assigned to a wallet.
   useEffect(() => {
@@ -798,7 +810,10 @@ export default function AddExpenseScreen() {
                   key={c}
                   active={currency === c}
                   label={c}
-                  onPress={() => setCurrency(c)}
+                  onPress={() => {
+                    currencyTouched.current = true;
+                    setCurrency(c);
+                  }}
                 />
               ))}
             </ScrollView>

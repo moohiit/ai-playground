@@ -140,7 +140,15 @@ export function GroupDetail({ groupId, onBack }: Props) {
 
   const shareUrl =
     typeof window !== "undefined" && shareId
-      ? `${window.location.origin}/share/${shareId}`
+      ? // Always the public domain: Android only opens Splitzy for links on
+        // aiplayground.mohitpatel.org (assetlinks.json), so a link copied
+        // while browsing the vercel.app address never opened the app.
+        // Local development keeps its own origin so links stay testable.
+        `${
+          /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname)
+            ? window.location.origin
+            : "https://aiplayground.mohitpatel.org"
+        }/share/${shareId}`
       : "";
 
   const [shareBusy, setShareBusy] = useState(false);
@@ -251,7 +259,9 @@ export function GroupDetail({ groupId, onBack }: Props) {
       setExpenseTotal(eData.total ?? 0);
       setActiveAmount(sData.totalAmount ?? 0);
       setActiveMine(sData.myShare ?? 0);
-      setBaseCurrency(await getBaseCurrency(authFetch));
+      // Balances, the plan, payments and the active totals are all in the
+      // GROUP's currency; label with it. Older servers did not send one.
+      setBaseCurrency(bData.currency ?? (await getBaseCurrency(authFetch)));
 
       const pRes = await authFetch(
         `/api/projects/expense-tracker/people?excludeGroupId=${groupId}`
@@ -462,6 +472,28 @@ export function GroupDetail({ groupId, onBack }: Props) {
     // page change refetches, so don't also call fetchAll.
     if (expenses.length === 1 && page > 1) setPage((p) => p - 1);
     else fetchAll();
+  }
+
+  async function handleLeave() {
+    const isCreator = user?.userId === group?.createdBy;
+    if (
+      !await confirmDialog(
+        isCreator
+          ? "Leave this group? It passes to another member, who can then manage it. Your past expenses stay in it."
+          : "Leave this group? Your past expenses stay in it; you won't see or be notified about it any more."
+      )
+    )
+      return;
+    const res = await authFetch(`/api/projects/expense-tracker/groups/${groupId}/leave`, {
+      method: "POST",
+    });
+    const data = await res.json().catch(() => ({}));
+    // Refused while you still owe or are owed — the message says how much.
+    if (!res.ok) {
+      showAlert(data.error ?? "Couldn't leave this group");
+      return;
+    }
+    onBack();
   }
 
   async function handleDeleteGroup() {
@@ -1115,6 +1147,7 @@ export function GroupDetail({ groupId, onBack }: Props) {
           deleteRequestBusy={deleteRequestBusy}
           onDeleteGroup={handleDeleteGroup}
           onRequestDelete={handleRequestDelete}
+          onLeave={handleLeave}
           onClearDeleteRequests={handleClearDeleteRequests}
         />
       )}
