@@ -1,11 +1,14 @@
 import "../global.css";
 import { useEffect, useRef } from "react";
 import Constants, { ExecutionEnvironment } from "expo-constants";
-import { Stack, useRouter } from "expo-router";
+import { Stack, usePathname, useRouter, type ErrorBoundaryProps } from "expo-router";
+import { Pressable, Text, View } from "react-native";
+import { installGlobalErrorHandler, reportError, setCurrentScreen } from "../lib/errorReporting";
 import { StatusBar } from "expo-status-bar";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { AuthProvider, useAuth } from "../lib/auth";
 import { AppDialog } from "../components/AppDialog";
+import { AppLock } from "../components/AppLock";
 import { useInAppUpdates } from "../lib/inAppUpdates";
 import { setupNotificationHandler, registerPushToken } from "../lib/push";
 import { routeForNotification } from "../lib/notificationRoute";
@@ -58,6 +61,44 @@ function PushSetup() {
   return null;
 }
 
+// Crashes are reported to Splitzy's own error log (lib/errorReporting.ts).
+installGlobalErrorHandler();
+
+/** Keeps the error reporter told which screen is showing. */
+function ScreenTracker() {
+  const path = usePathname();
+  useEffect(() => {
+    setCurrentScreen(path);
+  }, [path]);
+  return null;
+}
+
+/**
+ * A screen that throws while rendering lands here instead of a white
+ * screen: the error is reported, and the person can try again.
+ */
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  useEffect(() => {
+    reportError(error, { fatal: false });
+  }, [error]);
+  return (
+    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "#04050b", padding: 28 }}>
+      <Text style={{ color: "#f5f6fb", fontSize: 18, fontWeight: "700", textAlign: "center" }}>
+        Something went wrong
+      </Text>
+      <Text style={{ color: "#b4b8cc", fontSize: 13, marginTop: 8, textAlign: "center" }}>
+        It has been reported. Try again, and if it keeps happening, restart the app.
+      </Text>
+      <Pressable
+        onPress={retry}
+        style={{ marginTop: 20, borderRadius: 999, paddingVertical: 12, paddingHorizontal: 28, backgroundColor: "#6366f1" }}
+      >
+        <Text style={{ color: "#fff", fontWeight: "700" }}>Try again</Text>
+      </Pressable>
+    </View>
+  );
+}
+
 // Asks Play whether a newer build is live; see lib/inAppUpdates.ts.
 function UpdateCheck() {
   useInAppUpdates();
@@ -71,6 +112,8 @@ export default function RootLayout() {
         <PushSetup />
         <AppDialog />
         <UpdateCheck />
+        <ScreenTracker />
+        <AppLock />
         <StatusBar style="light" />
         <Stack
           screenOptions={{

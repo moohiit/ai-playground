@@ -25,6 +25,7 @@
     "expo-in-app-updates": "^0.12.0",
     "expo-linear-gradient": "~58.0.4",
     "expo-linking": "~58.0.17",
+    "expo-local-authentication": "~58.0.3",
     "expo-notifications": "~58.1.11",
     "expo-print": "~58.0.9",
     "expo-router": "~58.0.35",

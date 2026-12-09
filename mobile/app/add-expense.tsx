@@ -31,6 +31,7 @@ import {
   splitValuesFromItems,
 } from "../lib/splits";
 import { getBaseCurrency } from "../lib/prefs";
+import { suggestCategory, type CategoryMemory } from "../lib/categoryMemory";
 import {
   AppBackground,
   GradientButton,
@@ -117,6 +118,28 @@ export default function AddExpenseScreen() {
   const [category, setCategory] = useState<string>(
     editExpense?.category ?? pre?.category ?? CATEGORIES[0]
   );
+
+  // Smarter categories: as the description is typed, pick the category it
+  // has always had in this person's history — until they choose one
+  // themselves (or a receipt scan / AI draft does). Mirrors the web form.
+  const [catMemory, setCatMemory] = useState<CategoryMemory | null>(null);
+  const categoryTouched = useRef(isEdit || !!pre?.category);
+  const [autoCategory, setAutoCategory] = useState(false);
+  useEffect(() => {
+    if (categoryTouched.current) return;
+    authFetch("/api/projects/expense-tracker/category-memory")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((m) => m && setCatMemory(m))
+      .catch(() => undefined);
+  }, [authFetch]);
+  useEffect(() => {
+    if (categoryTouched.current || direction !== "expense") return;
+    const s = suggestCategory(description, catMemory);
+    if (s) {
+      setCategory(s);
+      setAutoCategory(true);
+    }
+  }, [description, catMemory, direction]);
   // New expenses only: also post it again each period (a recurring rule).
   const [repeat, setRepeat] = useState<"" | "weekly" | "monthly" | "yearly">("");
   const [date, setDate] = useState(
@@ -278,7 +301,11 @@ export default function AddExpenseScreen() {
       }
       if (r.total != null) setAmount(String(r.total));
       if (r.vendor) setDescription(r.vendor);
-      if (r.category) setCategory(r.category);
+      if (r.category) {
+        categoryTouched.current = true;
+        setAutoCategory(false);
+        setCategory(r.category);
+      }
       if (r.date) setDate(r.date);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Scan failed");
@@ -892,10 +919,20 @@ export default function AddExpenseScreen() {
                   key={c}
                   active={category === c}
                   label={c}
-                  onPress={() => setCategory(c)}
+                  onPress={() => {
+                    categoryTouched.current = true;
+                    setAutoCategory(false);
+                    setCategory(c);
+                  }}
                 />
               ))}
             </ScrollView>
+            {autoCategory && (
+              // The chip may be scrolled out of view, so name it here too.
+              <Text className="mt-1.5 text-[11px] text-brand-300">
+                ✨ {category} — picked from your history
+              </Text>
+            )}
           </Field>
 
           {error && (

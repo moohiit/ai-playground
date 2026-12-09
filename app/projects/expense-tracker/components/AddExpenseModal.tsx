@@ -11,6 +11,10 @@ import {
   splitValuesFromItems,
   type SplitMode,
 } from "../../../../modules/expense-tracker/balance";
+import {
+  suggestCategory,
+  type CategoryMemory,
+} from "../../../../modules/expense-tracker/categoryMemory";
 import type { ExpenseItem } from "../../../../modules/expense-tracker/models";
 import { SPLIT_HINT, SPLIT_MODES } from "../splits";
 import { getBaseCurrency } from "../prefs";
@@ -107,6 +111,28 @@ export function AddExpenseModal({ onClose, onSaved, preselectedGroupId, editExpe
   const [accountId, setAccountId] = useState(editExpense?.accountId ?? "");
   const [description, setDescription] = useState(editExpense?.description ?? prefill?.description ?? "");
   const [category, setCategory] = useState(editExpense?.category ?? prefill?.category ?? CATEGORIES[0]);
+
+  // Smarter categories: as the description is typed, pick the category it
+  // has always had in this person's history — until they choose one
+  // themselves. Never on an edit or a prefilled (AI) draft.
+  const [catMemory, setCatMemory] = useState<CategoryMemory | null>(null);
+  const categoryTouched = useRef(isEdit || !!prefill?.category);
+  const [autoCategory, setAutoCategory] = useState(false);
+  useEffect(() => {
+    if (categoryTouched.current) return;
+    authFetch("/api/projects/expense-tracker/category-memory")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((m) => m && setCatMemory(m))
+      .catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    if (categoryTouched.current || direction !== "expense") return;
+    const s = suggestCategory(description, catMemory);
+    if (s) {
+      setCategory(s);
+      setAutoCategory(true);
+    }
+  }, [description, catMemory, direction]);
   // New expenses only: also post it again each period (a recurring rule).
   const [repeat, setRepeat] = useState<"" | "weekly" | "monthly" | "yearly">("");
   const [date, setDate] = useState(
@@ -881,7 +907,11 @@ export function AddExpenseModal({ onClose, onSaved, preselectedGroupId, editExpe
               </label>
               <select
                 value={category}
-                onChange={(e) => setCategory(e.target.value)}
+                onChange={(e) => {
+                  categoryTouched.current = true;
+                  setAutoCategory(false);
+                  setCategory(e.target.value);
+                }}
                 className="w-full rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-200 transition-colors focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
               >
                 {categoryList.map((c) => (
@@ -890,6 +920,9 @@ export function AddExpenseModal({ onClose, onSaved, preselectedGroupId, editExpe
                   </option>
                 ))}
               </select>
+              {autoCategory && (
+                <p className="mt-1 text-[11px] text-brand-300">✨ Picked from your history</p>
+              )}
             </div>
 
             {(direction === "income" || type === "personal") && accounts.length > 0 && (

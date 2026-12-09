@@ -3,7 +3,7 @@
     "name": "Splitzy AI",
     "slug": "expense-tracker",
     "scheme": "expensetracker",
-    "version": "1.16.0",
+    "version": "1.17.0",
     "orientation": "default",
     "userInterfaceStyle": "dark",
     "icon": "./assets/icon.png",
@@ -86,7 +86,13 @@
           "imageWidth": 200
         }
       ],
-      "./plugins/withR8Optimize"
+      "./plugins/withR8Optimize",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Splitzy uses Face ID to unlock the app when you turn on App lock."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

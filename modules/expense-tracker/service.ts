@@ -387,6 +387,7 @@ import {
   type InsightExpense,
 } from "./insights";
 
+import { buildCategoryMemory } from "./categoryMemory";
 // ── Groups ──────────────────────────────────────────
 
 export async function createGroup(input: CreateGroupInput, auth: JWTPayload) {
@@ -5409,4 +5410,32 @@ export async function runDailyGroupJobs(
     }
   }
   return { ...done, planned };
+}
+
+// ── Category memory ─────────────────────────────────
+
+/**
+ * The person's own description → category habits, from their last year of
+ * spending (newest 2,000 entries). The add-expense forms use it to pick the
+ * category as the description is typed.
+ */
+export async function getCategoryMemory(auth: JWTPayload) {
+  await connectDB();
+  const rows = await Expense.find({
+    createdBy: auth.userId,
+    $or: [{ direction: "expense" }, { direction: { $exists: false } }, { direction: null }],
+    isSettlement: { $ne: true },
+    date: { $gte: new Date(Date.now() - 365 * DAY_MS) },
+  })
+    .sort({ createdAt: -1 })
+    .limit(2000)
+    .select("description category")
+    .lean();
+  return buildCategoryMemory(
+    rows.map((r) => ({
+      description: r.description ?? "",
+      category: normalizeExpenseCategory(r.category),
+    })),
+    CATEGORIES
+  );
 }

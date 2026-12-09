@@ -7,6 +7,7 @@ import {
   ScrollView,
   Text,
   View,
+  Switch,
 } from "react-native";
 import { showAlert } from "../../lib/dialog";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -18,6 +19,7 @@ import { WEB_BASE_URL } from "../../lib/api";
 import { AppBackground, Input, KeyboardAwareScreen } from "../../components/ui";
 import { SUPPORTED_CURRENCIES, currencySymbol } from "../../lib/currency";
 import { Glass } from "../../components/glass";
+import { biometricLabel, isAppLockEnabled, setAppLockEnabled, unlock } from "../../lib/appLock";
 const WEB_APP_URL = `${WEB_BASE_URL}/projects/expense-tracker`;
 
 type Prefs = {
@@ -109,6 +111,31 @@ export default function SettingsScreen() {
     } finally {
       setSavingBase(false);
     }
+  }
+
+  // App lock (Face ID / fingerprint). `lockLabel` null = no enrolled biometrics.
+  const [lockOn, setLockOn] = useState(false);
+  const [lockLabel, setLockLabel] = useState<string | null>(null);
+  useFocusEffect(
+    useCallback(() => {
+      isAppLockEnabled().then(setLockOn);
+      biometricLabel().then(setLockLabel);
+    }, [])
+  );
+  async function toggleLock(next: boolean) {
+    if (next) {
+      if (!lockLabel) {
+        showAlert(
+          "Set up Face ID or fingerprint first",
+          "Add one in your phone's settings, then turn App lock on here."
+        );
+        return;
+      }
+      // Prove it works before relying on it.
+      if (!(await unlock("Turn on App lock"))) return;
+    }
+    await setAppLockEnabled(next);
+    setLockOn(next);
   }
 
   const [upiText, setUpiText] = useState("");
@@ -434,6 +461,22 @@ export default function SettingsScreen() {
                   </Text>
                 </Pressable>
               ))}
+            </View>
+          </Card>
+
+          <Card
+            title="App lock"
+            description={
+              lockLabel
+                ? `Ask for ${lockLabel} when Splitzy opens, and after 30 seconds away.`
+                : "Needs Face ID or a fingerprint set up on this phone."
+            }
+          >
+            <View className="flex-row items-center justify-between">
+              <Text className="text-sm text-zinc-200">
+                {lockOn ? "On" : "Off"}
+              </Text>
+              <Switch value={lockOn} onValueChange={toggleLock} />
             </View>
           </Card>
 

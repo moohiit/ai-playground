@@ -16,6 +16,7 @@ import { WarrantyTab } from "./tabs/WarrantyTab";
 import { NotesTab } from "./tabs/NotesTab";
 import { DialogHost } from "./dialog";
 import { PushBanner } from "./components/PushBanner";
+import { installWebErrorReporting, setWebScreen } from "./errorReporting";
 
 const TABS = [
   { id: "Dashboard", icon: DashboardIcon },
@@ -59,9 +60,17 @@ function Aurora() {
 
 export function ExpenseApp() {
   const { user, loading } = useAuth();
+
+  // Splitzy's own error log: report crashes, tagged with the open tab.
+  useEffect(() => {
+    installWebErrorReporting();
+  }, []);
   const [tab, setTab] = useState<Tab>("Dashboard");
   // iPhone: the More sheet behind the fifth tab.
   const [moreOpen, setMoreOpen] = useState(false);
+  useEffect(() => {
+    setWebScreen(tab);
+  }, [tab]);
   // A clicked notification names a tab and, for group pushes, a group.
   const [openGroupId, setOpenGroupId] = useState<string | null>(null);
 
