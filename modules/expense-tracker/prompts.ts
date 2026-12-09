@@ -1,5 +1,16 @@
 import { CATEGORIES, INCOME_CATEGORIES } from "./schemas";
 
+// Where the closest categories overlap, say which wins — Indian brands and
+// habits included — so receipts and quick-add land consistently.
+const CATEGORY_HINTS = `Category hints:
+  - Restaurants, cafes, Swiggy, Zomato, takeaway → Dining Out & Delivery; supermarket, kirana, vegetables, milk → Food & Groceries.
+  - Petrol, diesel, CNG, EV charging → Fuel; cabs, auto, metro, bus, parking, tolls → Transport; flights, trains, hotels, trips → Travel & Trips.
+  - Mobile recharge, broadband, DTH → Mobile & Internet; electricity, water, gas cylinder → Utilities; rent, maintenance → Rent & Housing.
+  - Cleaning supplies, repairs, furniture, kitchenware, maid or cook → Home & Household.
+  - Clothes, shoes, tailoring → Clothing & Footwear; phones, laptops, chargers → Electronics & Gadgets; other retail → Shopping.
+  - Gym, yoga, sports → Fitness & Sports; doctor, pharmacy, tests → Health; premiums → Insurance; loan EMI, credit-card bill → EMI & Loans; tax, bank charges, fines → Taxes & Fees.
+  - Use Miscellaneous only when nothing else fits.`;
+
 export const RECEIPT_SYSTEM_PROMPT = `You are an expert receipt parser. Extract structured data from receipt images with high accuracy.
 
 Rules:
@@ -8,6 +19,7 @@ Rules:
 - Date must be in YYYY-MM-DD format. If the year is unclear, assume the current year.
 - The total should match the actual total on the receipt, not the sum of items (they may differ due to tax/tip).
 - Categorize into one of: ${CATEGORIES.join(", ")}.
+${CATEGORY_HINTS}
 - If something is unreadable, make your best guess and note it.
 - Return ONLY valid JSON matching the required schema.`;
 
@@ -24,6 +36,7 @@ Rules:
 - category: choose the single best fit.
   - Expense categories: ${CATEGORIES.join(", ")}.
   - Income categories: ${INCOME_CATEGORIES.join(", ")}.
+  ${CATEGORY_HINTS.replace(/\n/g, "\n  ")}
 - description: a short clean label (e.g. "Lunch", "Uber", "Salary"). Do not include the amount.
 - date: YYYY-MM-DD. Resolve relative words ("today", "yesterday", "last friday") against the provided current date. If no date is mentioned, use the current date.
 - Ignore any mention of splitting or other people — produce a single personal transaction.

@@ -2,15 +2,31 @@
 // charts and accents across the app.
 const CATEGORY_COLORS: Record<string, string> = {
   "Food & Groceries": "#34d399",
+  "Dining Out & Delivery": "#fb7185",
   "Rent & Housing": "#818cf8",
+  "Home & Household": "#a3e635",
   Utilities: "#22d3ee",
+  "Mobile & Internet": "#38bdf8",
   Transport: "#fbbf24",
+  Fuel: "#f59e0b",
+  "Travel & Trips": "#60a5fa",
   Shopping: "#f472b6",
+  "Clothing & Footwear": "#e879f9",
+  "Electronics & Gadgets": "#67e8f9",
   "Cosmetics & Personal Care": "#c084fc",
-  Entertainment: "#fb923c",
   Health: "#f87171",
+  "Fitness & Sports": "#4ade80",
+  Insurance: "#93c5fd",
   Education: "#2dd4bf",
+  "Kids & Family": "#fda4af",
+  Pets: "#fcd34d",
+  Entertainment: "#fb923c",
   Subscriptions: "#a78bfa",
+  "EMI & Loans": "#f43f5e",
+  "Taxes & Fees": "#d4d4d8",
+  "Gifts & Donations": "#f9a8d4",
+  Miscellaneous: "#94a3b8",
+  // Retired Dec 2026 (became Miscellaneous); kept for rows saved before.
   Other: "#94a3b8",
 };
 

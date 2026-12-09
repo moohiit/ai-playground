@@ -219,18 +219,34 @@ export type Summary = {
   topPayers?: PayerStat[];
 };
 
+// Mirrors CATEGORIES in modules/expense-tracker/schemas.ts. "Other" was
+// retired for Miscellaneous (Dec 2026); the server still accepts it.
 export const CATEGORIES = [
   "Food & Groceries",
+  "Dining Out & Delivery",
   "Rent & Housing",
+  "Home & Household",
   "Utilities",
+  "Mobile & Internet",
   "Transport",
+  "Fuel",
+  "Travel & Trips",
   "Shopping",
+  "Clothing & Footwear",
+  "Electronics & Gadgets",
   "Cosmetics & Personal Care",
-  "Entertainment",
   "Health",
+  "Fitness & Sports",
+  "Insurance",
   "Education",
+  "Kids & Family",
+  "Pets",
+  "Entertainment",
   "Subscriptions",
-  "Other",
+  "EMI & Loans",
+  "Taxes & Fees",
+  "Gifts & Donations",
+  "Miscellaneous",
 ] as const;
 
 export const INCOME_CATEGORIES = [

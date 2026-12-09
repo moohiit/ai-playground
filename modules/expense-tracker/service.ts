@@ -359,6 +359,7 @@ import {
   nlResultSchema,
   type NlResult,
   CATEGORIES,
+  normalizeExpenseCategory,
   DEFAULT_PREFS,
   INCOME_CATEGORIES,
 } from "./schemas";
@@ -1398,7 +1399,11 @@ export async function createExpense(
     amountBase,
     accountId,
     description: input.description,
-    category: input.category,
+    // An older app may still send "Other"; it is stored as Miscellaneous.
+    category:
+      (input.direction ?? "expense") === "expense"
+        ? normalizeExpenseCategory(input.category)
+        : input.category,
     date: new Date(input.date),
     splitAmong,
     splits,
@@ -1817,7 +1822,9 @@ export async function updateExpense(
 
   if (input.amount !== undefined) expense.amount = input.amount;
   if (input.description !== undefined) expense.description = input.description;
-  if (input.category !== undefined) expense.category = input.category;
+  if (input.category !== undefined)
+    expense.category =
+      newDirection === "expense" ? normalizeExpenseCategory(input.category) : input.category;
   if (input.date !== undefined) expense.date = new Date(input.date);
   if (input.paidBy !== undefined) expense.paidBy = input.paidBy;
   expense.type = newType;
@@ -2124,7 +2131,7 @@ export async function scanReceipt(
     ...r,
     category: (CATEGORIES as readonly string[]).includes(r.category)
       ? r.category
-      : "Other",
+      : "Miscellaneous",
     date: !isNaN(Date.parse(r.date))
       ? r.date.slice(0, 10)
       : new Date().toISOString().slice(0, 10),
@@ -3991,7 +3998,8 @@ export async function getBudgets(month: string | undefined, auth: JWTPayload) {
 
 export async function createBudget(input: CreateBudgetInput, auth: JWTPayload) {
   await connectDB();
-  const category = input.scope === "category" ? input.category ?? null : null;
+  const category =
+    input.scope === "category" ? normalizeExpenseCategory(input.category ?? null) : null;
   try {
     const budget = await Budget.create({
       userId: auth.userId,
@@ -4180,7 +4188,8 @@ export async function createRecurring(
     template: {
       amount: input.amount,
       currency: input.currency ?? (await getBaseCurrency(auth.userId)),
-      category: input.category,
+      category:
+        input.direction === "expense" ? normalizeExpenseCategory(input.category) : input.category,
       description: input.description,
       direction: input.direction,
       accountId,
@@ -4333,7 +4342,11 @@ export async function updateRecurring(
 
   if (input.amount !== undefined) rule.template.amount = input.amount;
   if (input.description !== undefined) rule.template.description = input.description;
-  if (input.category !== undefined) rule.template.category = input.category;
+  if (input.category !== undefined)
+    rule.template.category =
+      rule.template.direction === "expense"
+        ? normalizeExpenseCategory(input.category)
+        : input.category;
   if (input.cadence !== undefined) rule.cadence = input.cadence;
   if (input.autoPost !== undefined) rule.autoPost = input.autoPost;
   if (input.active !== undefined) {
@@ -4386,7 +4399,9 @@ export async function parseNaturalExpense(text: string, auth: JWTPayload) {
   const catList = direction === "income" ? INCOME_CATEGORIES : CATEGORIES;
   const category = (catList as readonly string[]).includes(r.category)
     ? r.category
-    : "Other";
+    : direction === "income"
+      ? "Other"
+      : "Miscellaneous";
   const currency =
     r.currency && isSupportedCurrency(r.currency) ? r.currency : baseCurrency;
   const date = !isNaN(Date.parse(r.date)) ? r.date.slice(0, 10) : today;
