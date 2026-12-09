@@ -11,23 +11,23 @@ import {
   Text,
   View,
 } from "react-native";
-import { showAlert } from "../../lib/dialog";
+import { showAlert } from "../../../lib/dialog";
 import { SafeAreaView } from "react-native-safe-area-context";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { useFocusEffect, useRouter } from "expo-router";
-import { useAuth } from "../../lib/auth";
-import { localISODate } from "../../lib/dates";
+import { useAuth } from "../../../lib/auth";
+import { localISODate } from "../../../lib/dates";
 import {
   CATEGORIES,
   INCOME_CATEGORIES,
   type Account,
   type Direction,
   type RecurringRule,
-} from "../../lib/types";
-import { SUPPORTED_CURRENCIES, formatMoney, parseAmount } from "../../lib/currency";
-import { AppBackground, GradientButton, Input } from "../../components/ui";
+} from "../../../lib/types";
+import { SUPPORTED_CURRENCIES, formatMoney, parseAmount } from "../../../lib/currency";
+import { AppBackground, GradientButton, Input } from "../../../components/ui";
 
-import { Glass } from "../../components/glass";
+import { Glass } from "../../../components/glass";
 // The shared RecurringRule type has no template.accountId, but the API returns
 // one and every posted occurrence moves that account's balance — edit mode has
 // to be able to name it.

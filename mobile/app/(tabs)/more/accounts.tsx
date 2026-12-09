@@ -10,16 +10,16 @@ import {
   Text,
   View,
 } from "react-native";
-import { showAlert } from "../../lib/dialog";
+import { showAlert } from "../../../lib/dialog";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
-import { useAuth } from "../../lib/auth";
-import { formatDay, localISODate } from "../../lib/dates";
-import type { Account, AccountKind } from "../../lib/types";
-import { AppBackground, GradientButton, Input } from "../../components/ui";
-import { formatMoney, parseAmount } from "../../lib/currency";
+import { useAuth } from "../../../lib/auth";
+import { formatDay, localISODate } from "../../../lib/dates";
+import type { Account, AccountKind } from "../../../lib/types";
+import { AppBackground, GradientButton, Input } from "../../../components/ui";
+import { formatMoney, parseAmount } from "../../../lib/currency";
 
-import { Glass } from "../../components/glass";
+import { Glass } from "../../../components/glass";
 const KINDS: { id: AccountKind; label: string; icon: string }[] = [
   { id: "bank", label: "Bank", icon: "🏦" },
   { id: "cash", label: "Cash", icon: "💵" },

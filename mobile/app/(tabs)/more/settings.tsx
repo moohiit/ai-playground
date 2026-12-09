@@ -9,17 +9,17 @@ import {
   View,
   Switch,
 } from "react-native";
-import { showAlert } from "../../lib/dialog";
+import { showAlert } from "../../../lib/dialog";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
-import { useAuth } from "../../lib/auth";
-import { invalidatePrefs } from "../../lib/prefs";
-import { WEB_BASE_URL } from "../../lib/api";
-import { AppBackground, Input, KeyboardAwareScreen } from "../../components/ui";
-import { SUPPORTED_CURRENCIES, currencySymbol } from "../../lib/currency";
-import { Glass } from "../../components/glass";
-import { biometricLabel, isAppLockEnabled, setAppLockEnabled, unlock } from "../../lib/appLock";
+import { useAuth } from "../../../lib/auth";
+import { invalidatePrefs } from "../../../lib/prefs";
+import { WEB_BASE_URL } from "../../../lib/api";
+import { AppBackground, Input, KeyboardAwareScreen } from "../../../components/ui";
+import { SUPPORTED_CURRENCIES, currencySymbol } from "../../../lib/currency";
+import { Glass } from "../../../components/glass";
+import { biometricLabel, isAppLockEnabled, setAppLockEnabled, unlock } from "../../../lib/appLock";
 const WEB_APP_URL = `${WEB_BASE_URL}/projects/expense-tracker`;
 
 type Prefs = {

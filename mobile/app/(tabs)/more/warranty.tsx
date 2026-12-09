@@ -10,16 +10,16 @@ import {
   Text,
   View,
 } from "react-native";
-import { showAlert } from "../../lib/dialog";
+import { showAlert } from "../../../lib/dialog";
 import { SafeAreaView } from "react-native-safe-area-context";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { useFocusEffect, useRouter } from "expo-router";
-import { useAuth } from "../../lib/auth";
-import { formatDay, localISODate } from "../../lib/dates";
-import { AppBackground, GradientButton, Input } from "../../components/ui";
-import { formatMoney } from "../../lib/currency";
+import { useAuth } from "../../../lib/auth";
+import { formatDay, localISODate } from "../../../lib/dates";
+import { AppBackground, GradientButton, Input } from "../../../components/ui";
+import { formatMoney } from "../../../lib/currency";
 
-import { Glass } from "../../components/glass";
+import { Glass } from "../../../components/glass";
 type WarrantyEntry = {
   _id: string;
   label: string;

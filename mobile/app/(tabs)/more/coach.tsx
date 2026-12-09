@@ -10,10 +10,10 @@ import {
 import type { ScrollViewInstance } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import { useAuth } from "../../lib/auth";
-import { AppBackground, Input } from "../../components/ui";
+import { useAuth } from "../../../lib/auth";
+import { AppBackground, Input } from "../../../components/ui";
 
-import { Glass } from "../../components/glass";
+import { Glass } from "../../../components/glass";
 type Msg = { role: "user" | "assistant"; content: string };
 
 const STARTERS = [

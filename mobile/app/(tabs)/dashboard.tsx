@@ -703,7 +703,7 @@ export default function Dashboard() {
                     </View>
                   ))}
                 </View>
-                <Pressable onPress={() => router.push("/reports")} className="mt-3">
+                <Pressable onPress={() => router.push("/more/reports")} className="mt-3">
                   <Text className="text-xs font-medium text-brand-400">
                     Full reports →
                   </Text>

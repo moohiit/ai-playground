@@ -13,8 +13,8 @@ import { theme } from "../../lib/theme";
  * Icons are SF Symbols on iOS and Material Symbols on Android, with a filled
  * variant for the selected tab.
  *
- * Secondary screens stay routable but off the bar (`hidden`), reached from
- * More as before.
+ * Secondary screens (Accounts, Goals, Notes, Settings…) live in the More
+ * tab's own stack — app/(tabs)/more/_layout.tsx.
  */
 export default function TabsLayout() {
   const { user, loading } = useAuth();
@@ -76,15 +76,6 @@ export default function TabsLayout() {
         />
       </NativeTabs.Trigger>
 
-      {/* Secondary screens — reachable from More, hidden from the tab bar */}
-      <NativeTabs.Trigger name="accounts" hidden />
-      <NativeTabs.Trigger name="goals" hidden />
-      <NativeTabs.Trigger name="recurring" hidden />
-      <NativeTabs.Trigger name="coach" hidden />
-      <NativeTabs.Trigger name="reports" hidden />
-      <NativeTabs.Trigger name="settings" hidden />
-      <NativeTabs.Trigger name="warranty" hidden />
-      <NativeTabs.Trigger name="notes" hidden />
     </NativeTabs>
   );
 }

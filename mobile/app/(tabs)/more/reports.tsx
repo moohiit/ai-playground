@@ -10,21 +10,21 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { useFocusEffect, useRouter } from "expo-router";
-import { useAuth } from "../../lib/auth";
-import { localISODate } from "../../lib/dates";
-import { CATEGORIES, type Summary } from "../../lib/types";
-import { exportFullReportPdf } from "../../lib/pdf";
-import { AppBackground, Input } from "../../components/ui";
-import { ReportBody } from "../../components/ReportBody";
-import { getBaseCurrency } from "../../lib/prefs";
+import { useAuth } from "../../../lib/auth";
+import { localISODate } from "../../../lib/dates";
+import { CATEGORIES, type Summary } from "../../../lib/types";
+import { exportFullReportPdf } from "../../../lib/pdf";
+import { AppBackground, Input } from "../../../components/ui";
+import { ReportBody } from "../../../components/ReportBody";
+import { getBaseCurrency } from "../../../lib/prefs";
 import {
   Chip,
   DateField,
   quickRangeToDates,
   type QuickRange,
-} from "../../components/reportControls";
+} from "../../../components/reportControls";
 
-import { Glass } from "../../components/glass";
+import { Glass } from "../../../components/glass";
 type Scope = "all" | "personal" | "group";
 type Settled = "all" | "false" | "true";
 
