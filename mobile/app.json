@@ -92,7 +92,8 @@
         {
           "faceIDPermission": "Splitzy uses Face ID to unlock the app when you turn on App lock."
         }
-      ]
+      ],
+      "expo-font"
     ],
     "experiments": {
       "typedRoutes": true
