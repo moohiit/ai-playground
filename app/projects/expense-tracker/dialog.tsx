@@ -129,7 +129,7 @@ export function DialogHost() {
         aria-modal="true"
         aria-labelledby={current.title ? "app-dialog-title" : undefined}
         aria-describedby="app-dialog-message"
-        className="w-full max-w-sm rounded-2xl border border-white/10 bg-zinc-950 p-5 shadow-2xl"
+        className="glass-sheet w-full max-w-sm animate-fade-up rounded-3xl p-5"
       >
         {current.title && (
           <h2 id="app-dialog-title" className="text-base font-semibold text-zinc-100">

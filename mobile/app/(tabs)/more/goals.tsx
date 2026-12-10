@@ -10,16 +10,17 @@ import {
   Text,
   View,
 } from "react-native";
-import { showAlert } from "../../lib/dialog";
+import { showAlert } from "../../../lib/dialog";
 import { SafeAreaView } from "react-native-safe-area-context";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { useFocusEffect, useRouter } from "expo-router";
-import { useAuth } from "../../lib/auth";
-import type { Account, Goal } from "../../lib/types";
-import { AppBackground, GradientButton, Input } from "../../components/ui";
-import { formatMoney, parseAmount } from "../../lib/currency";
-import { localISODate } from "../../lib/dates";
+import { useAuth } from "../../../lib/auth";
+import type { Account, Goal } from "../../../lib/types";
+import { AppBackground, GradientButton, Input } from "../../../components/ui";
+import { formatMoney, parseAmount } from "../../../lib/currency";
+import { localISODate } from "../../../lib/dates";
 
+import { Glass } from "../../../components/glass";
 // The list route can return archived goals (?archived=true); the shared Goal
 // type predates the flag, so widen it here.
 type GoalRow = Goal & { archived: boolean };
@@ -108,10 +109,10 @@ export default function GoalsScreen() {
         </View>
 
         {goals.length === 0 ? (
-          <View className="items-center rounded-2xl border border-white/10 bg-white/[0.03] py-12">
+          <Glass className="items-center py-12">
             <Text className="text-sm text-zinc-400">No goals yet.</Text>
             <Text className="mt-1 px-8 text-center text-xs text-zinc-500">Add one — an emergency fund, a trip, a new phone.</Text>
-          </View>
+          </Glass>
         ) : (
           <>
             {goals.map((g) => {

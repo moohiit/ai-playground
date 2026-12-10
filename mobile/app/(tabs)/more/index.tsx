@@ -8,9 +8,11 @@ import Svg, {
   Rect,
 } from "react-native-svg";
 import { useRouter } from "expo-router";
-import { useAuth } from "../../lib/auth";
-import { AppBackground } from "../../components/ui";
+import { useAuth } from "../../../lib/auth";
+import { AppBackground } from "../../../components/ui";
 
+import { Glass } from "../../../components/glass";
+import { haptic } from "../../../lib/haptics";
 // ── SVG icons ──────────────────────────────────────────────────────────────
 
 function CoachIcon() {
@@ -134,56 +136,56 @@ const ITEMS: {
     bg: "#7c3aed",
     label: "Coach",
     sub: "Ask about your spending & savings",
-    route: "/coach",
+    route: "/more/coach",
   },
   {
     icon: <GoalsIcon />,
     bg: "#0891b2",
     label: "Goals",
     sub: "Savings targets & progress",
-    route: "/goals",
+    route: "/more/goals",
   },
   {
     icon: <AccountsIcon />,
     bg: "#059669",
     label: "Accounts",
     sub: "Wallets, balances & transfers",
-    route: "/accounts",
+    route: "/more/accounts",
   },
   {
     icon: <RecurringIcon />,
     bg: "#d97706",
     label: "Recurring",
     sub: "Rent, subscriptions & bills",
-    route: "/recurring",
+    route: "/more/recurring",
   },
   {
     icon: <ReportsIcon />,
     bg: "#2563eb",
     label: "Reports",
     sub: "Charts, trends & PDF export",
-    route: "/reports",
+    route: "/more/reports",
   },
   {
     icon: <WarrantyIcon />,
     bg: "#475569",
     label: "Warranties",
     sub: "Return windows & warranty expiry",
-    route: "/warranty",
+    route: "/more/warranty",
   },
   {
     icon: <NotesIcon />,
     bg: "#b45309",
     label: "Notes & To-dos",
     sub: "Lent money, promises & money chores",
-    route: "/notes",
+    route: "/more/notes",
   },
   {
     icon: <SettingsIcon />,
     bg: "#374151",
     label: "Settings",
     sub: "Base currency, account & more",
-    route: "/settings",
+    route: "/more/settings",
   },
 ];
 
@@ -209,14 +211,18 @@ export default function MoreScreen() {
         {ITEMS.map((it) => (
           <Pressable
             key={it.route}
-            onPress={() => router.push(it.route as never)}
-            className="flex-row items-center gap-4 rounded-2xl border border-white/10 bg-white/[0.04] p-4"
+            onPress={() => {
+              haptic.select();
+              router.push(it.route as never);
+            }}
+            style={({ pressed }) => ({ transform: [{ scale: pressed ? 0.98 : 1 }] })}
           >
+            <Glass className="flex-row items-center gap-4 p-4">
             <View
               style={{
                 width: 44,
                 height: 44,
-                borderRadius: 12,
+                borderRadius: 14,
                 backgroundColor: it.bg,
                 alignItems: "center",
                 justifyContent: "center",
@@ -231,6 +237,7 @@ export default function MoreScreen() {
               <Text className="text-xs text-zinc-500">{it.sub}</Text>
             </View>
             <Text className="text-lg text-zinc-600">›</Text>
+            </Glass>
           </Pressable>
         ))}
       </ScrollView>

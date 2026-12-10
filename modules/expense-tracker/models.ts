@@ -858,3 +858,38 @@ groupActivitySchema.index({ groupId: 1, createdAt: -1 });
 export const GroupActivity: Model<GroupActivityDoc> =
   (mongoose.models.GroupActivity as Model<GroupActivityDoc>) ||
   mongoose.model<GroupActivityDoc>("GroupActivity", groupActivitySchema);
+
+// ── Client error log: crashes and errors reported by the apps (Dec 2026) ──
+
+export type ClientErrorDoc = {
+  _id: Types.ObjectId;
+  userId: string | null;
+  platform: string;
+  appVersion: string | null;
+  message: string;
+  stack: string | null;
+  componentStack: string | null;
+  screen: string | null;
+  fatal: boolean;
+  createdAt: Date;
+};
+
+const clientErrorSchema = new Schema<ClientErrorDoc>(
+  {
+    userId: { type: String, default: null },
+    platform: { type: String, required: true },
+    appVersion: { type: String, default: null },
+    message: { type: String, required: true },
+    stack: { type: String, default: null },
+    componentStack: { type: String, default: null },
+    screen: { type: String, default: null },
+    fatal: { type: Boolean, default: false },
+  },
+  { timestamps: { createdAt: true, updatedAt: false } }
+);
+// Kept 30 days, then MongoDB removes them on its own.
+clientErrorSchema.index({ createdAt: 1 }, { expireAfterSeconds: 30 * 24 * 3600 });
+
+export const ClientError: Model<ClientErrorDoc> =
+  (mongoose.models.ClientError as Model<ClientErrorDoc>) ||
+  mongoose.model<ClientErrorDoc>("ClientError", clientErrorSchema);

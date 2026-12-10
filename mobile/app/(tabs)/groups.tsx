@@ -18,6 +18,7 @@ import { relativeTime } from "../../lib/dates";
 import { formatMoney } from "../../lib/currency";
 import { getBaseCurrency } from "../../lib/prefs";
 
+import { Glass } from "../../components/glass";
 type Invite = {
   _id: string;
   groupName: string;
@@ -240,7 +241,7 @@ export default function GroupsTab() {
             </View>
           )}
           {showForm ? (
-            <View className="mb-3 gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+            <Glass className="mb-3 gap-3 p-4">
               <Input
                 value={name}
                 onChangeText={setName}
@@ -297,7 +298,7 @@ export default function GroupsTab() {
                 onPress={handleCreate}
                 loading={creating}
               />
-            </View>
+            </Glass>
           ) : null}
           </>
         }
@@ -350,11 +351,11 @@ export default function GroupsTab() {
               <ActivityIndicator color="#6366f1" />
             </View>
           ) : (
-            <View className="items-center rounded-2xl border border-white/10 bg-white/[0.03] py-12">
+            <Glass className="items-center py-12">
               <Text className="text-sm text-zinc-400">
                 No groups yet. Create one to split bills.
               </Text>
-            </View>
+            </Glass>
           )
         }
       />

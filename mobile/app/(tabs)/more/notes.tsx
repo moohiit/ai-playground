@@ -10,21 +10,22 @@ import {
   Text,
   View,
 } from "react-native";
-import { showAlert } from "../../lib/dialog";
+import { showAlert } from "../../../lib/dialog";
 import { SafeAreaView } from "react-native-safe-area-context";
 import DateTimePicker from "@react-native-community/datetimepicker";
-import { useFocusEffect } from "expo-router";
-import { useAuth } from "../../lib/auth";
-import { formatDay, localISODate } from "../../lib/dates";
-import { formatMoney, parseAmount } from "../../lib/currency";
+import { useFocusEffect, useRouter } from "expo-router";
+import { useAuth } from "../../../lib/auth";
+import { formatDay, localISODate } from "../../../lib/dates";
+import { formatMoney, parseAmount } from "../../../lib/currency";
 import {
   AppBackground,
   GradientButton,
   Input,
   KeyboardAwareScreen,
-} from "../../components/ui";
-import type { KnownPerson, MoneyNote } from "../../lib/types";
+} from "../../../components/ui";
+import type { KnownPerson, MoneyNote } from "../../../lib/types";
 
+import { Glass } from "../../../components/glass";
 type TodoItem = {
   _id: string;
   text: string;
@@ -44,6 +45,7 @@ const remindedRecently = (n: MoneyNote) => {
 };
 
 export default function NotesScreen() {
+  const router = useRouter();
   const { authFetch } = useAuth();
   const [view, setView] = useState<"notes" | "todos">("notes");
   const [notes, setNotes] = useState<MoneyNote[]>([]);
@@ -493,6 +495,10 @@ export default function NotesScreen() {
       <View className="flex-row items-center justify-between gap-2 px-5 pb-2 pt-2">
         {/* flex-1 + numberOfLines keep the long subtitle from pushing the
             button off-screen */}
+        {/* Back to More, like the other screens in its stack. */}
+        <Pressable onPress={() => router.back()} hitSlop={8}>
+          <Text className="text-2xl text-zinc-400">‹</Text>
+        </Pressable>
         <View className="flex-1">
           <Text className="text-xl font-bold text-zinc-50">Notes & To-dos</Text>
           <Text className="text-xs text-zinc-500" numberOfLines={1}>
@@ -576,12 +582,12 @@ export default function NotesScreen() {
 
             {/* Money notes */}
             {openNotes.length === 0 && settledNotes.length === 0 ? (
-              <View className="items-center rounded-2xl border border-white/10 bg-white/[0.03] py-10">
+              <Glass className="items-center py-10">
                 <Text className="px-6 text-center text-sm text-zinc-500">
                   No money notes yet. Track cash you've lent to friends and when
                   they promised to return it.
                 </Text>
-              </View>
+              </Glass>
             ) : (
               <>
                 {openNotes.map((n) => (
@@ -678,9 +684,9 @@ export default function NotesScreen() {
             )}
 
             {todos.length === 0 ? (
-              <View className="items-center rounded-2xl border border-white/10 bg-white/[0.03] py-8">
+              <Glass className="items-center py-8">
                 <Text className="text-sm text-zinc-500">Nothing to do — nice.</Text>
-              </View>
+              </Glass>
             ) : (
               todos.map((t) =>
                 editingTodoId === t._id ? (

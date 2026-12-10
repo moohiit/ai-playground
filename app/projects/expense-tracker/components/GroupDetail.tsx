@@ -900,7 +900,7 @@ export function GroupDetail({ groupId, onBack }: Props) {
         </div>
       </div>
 
-      <nav className="relative flex gap-1 rounded-xl border border-zinc-800/80 bg-zinc-900/40 p-1 backdrop-blur-sm">
+      <nav className="glass relative flex gap-1 rounded-2xl p-1.5">
         {(
           [
             { key: "active", label: "Active", icon: ActiveIcon },
@@ -915,7 +915,7 @@ export function GroupDetail({ groupId, onBack }: Props) {
             className={cn(
               "relative flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-sm font-medium transition-all sm:gap-2 sm:px-4 sm:flex-none",
               tab === t.key
-                ? "bg-gradient-to-br from-brand-600 to-brand-500 text-white shadow-lg shadow-brand-500/30"
+                ? "glass-active text-white"
                 : "text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-100"
             )}
           >
@@ -1157,7 +1157,7 @@ export function GroupDetail({ groupId, onBack }: Props) {
             onClick={() => setShowAdd(true)}
             aria-label="Add expense"
             title="Add expense"
-            className="fixed bottom-6 right-6 z-40 inline-flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-r from-brand-600 via-brand-500 to-fuchsia-500 text-white shadow-lg shadow-brand-500/40 transition-transform hover:scale-105 active:scale-95 sm:hidden"
+            className="splitzy-fab fixed right-5 z-40 inline-flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-r from-brand-600 via-brand-500 to-fuchsia-500 text-white shadow-lg shadow-brand-500/40 ring-1 ring-white/25 transition-transform hover:scale-105 active:scale-95 sm:hidden"
           >
             <PlusIcon />
           </button>,

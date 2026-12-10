@@ -11,6 +11,10 @@ import {
   splitValuesFromItems,
   type SplitMode,
 } from "../../../../modules/expense-tracker/balance";
+import {
+  suggestCategory,
+  type CategoryMemory,
+} from "../../../../modules/expense-tracker/categoryMemory";
 import type { ExpenseItem } from "../../../../modules/expense-tracker/models";
 import { SPLIT_HINT, SPLIT_MODES } from "../splits";
 import { getBaseCurrency } from "../prefs";
@@ -107,6 +111,28 @@ export function AddExpenseModal({ onClose, onSaved, preselectedGroupId, editExpe
   const [accountId, setAccountId] = useState(editExpense?.accountId ?? "");
   const [description, setDescription] = useState(editExpense?.description ?? prefill?.description ?? "");
   const [category, setCategory] = useState(editExpense?.category ?? prefill?.category ?? CATEGORIES[0]);
+
+  // Smarter categories: as the description is typed, pick the category it
+  // has always had in this person's history — until they choose one
+  // themselves. Never on an edit or a prefilled (AI) draft.
+  const [catMemory, setCatMemory] = useState<CategoryMemory | null>(null);
+  const categoryTouched = useRef(isEdit || !!prefill?.category);
+  const [autoCategory, setAutoCategory] = useState(false);
+  useEffect(() => {
+    if (categoryTouched.current) return;
+    authFetch("/api/projects/expense-tracker/category-memory")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((m) => m && setCatMemory(m))
+      .catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    if (categoryTouched.current || direction !== "expense") return;
+    const s = suggestCategory(description, catMemory);
+    if (s) {
+      setCategory(s);
+      setAutoCategory(true);
+    }
+  }, [description, catMemory, direction]);
   // New expenses only: also post it again each period (a recurring rule).
   const [repeat, setRepeat] = useState<"" | "weekly" | "monthly" | "yearly">("");
   const [date, setDate] = useState(
@@ -430,18 +456,22 @@ export function AddExpenseModal({ onClose, onSaved, preselectedGroupId, editExpe
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+      // Portalled to <body>, so it carries .splitzy itself for the glass
+      // styles. On iPhone it is a bottom sheet; centred from sm up.
+      className="splitzy fixed inset-0 z-[9999] flex items-end justify-center bg-black/60 backdrop-blur-sm sm:items-center sm:p-4"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-lg overflow-hidden rounded-2xl border border-zinc-800/80 bg-zinc-950 shadow-2xl shadow-brand-500/10"
+        className="glass-sheet sheet-safe relative flex max-h-[94dvh] w-full max-w-lg animate-fade-up flex-col overflow-hidden rounded-t-[28px] sm:max-h-[90dvh] sm:rounded-3xl"
       >
+        {/* iPhone grab handle */}
+        <div className="mx-auto mt-2 h-1.5 w-10 shrink-0 rounded-full bg-white/25 sm:hidden" aria-hidden="true" />
         <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-brand-500/60 to-transparent" />
 
-        <div className="flex items-center justify-between border-b border-zinc-800/80 bg-zinc-950/95 px-6 py-4 backdrop-blur">
+        <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5 sm:px-6 sm:py-4">
           <div>
             <div className="text-[11px] uppercase tracking-[0.18em] text-brand-500/90">
               {isEdit ? "Update" : "Quick add"}
@@ -465,7 +495,7 @@ export function AddExpenseModal({ onClose, onSaved, preselectedGroupId, editExpe
         <form
           id="expense-form"
           onSubmit={handleSubmit}
-          className="max-h-[calc(100vh-15rem)] overflow-y-auto px-6 py-5"
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6"
         >
           <div className="flex flex-col gap-4">
             {lockedToGroup && selectedGroup && (
@@ -877,7 +907,11 @@ export function AddExpenseModal({ onClose, onSaved, preselectedGroupId, editExpe
               </label>
               <select
                 value={category}
-                onChange={(e) => setCategory(e.target.value)}
+                onChange={(e) => {
+                  categoryTouched.current = true;
+                  setAutoCategory(false);
+                  setCategory(e.target.value);
+                }}
                 className="w-full rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-200 transition-colors focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
               >
                 {categoryList.map((c) => (
@@ -886,6 +920,9 @@ export function AddExpenseModal({ onClose, onSaved, preselectedGroupId, editExpe
                   </option>
                 ))}
               </select>
+              {autoCategory && (
+                <p className="mt-1 text-[11px] text-brand-300">✨ Picked from your history</p>
+              )}
             </div>
 
             {(direction === "income" || type === "personal") && accounts.length > 0 && (

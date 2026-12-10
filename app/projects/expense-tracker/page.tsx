@@ -1,12 +1,24 @@
 import Link from "next/link";
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { ExpenseApp } from "./ExpenseApp";
 
 const PLAY_URL =
   "https://play.google.com/store/apps/details?id=com.moohiit.expensetracker";
 const PAGE_URL = "https://aiplayground.mohitpatel.org/projects/expense-tracker";
 
+// iPhone Safari: draw edge to edge (safe areas are padded in globals.css) and
+// tint the browser chrome to the aurora's black.
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#04050b",
+};
+
 export const metadata: Metadata = {
+  // Add to Home Screen on iPhone opens Splitzy full screen, like an app.
+  appleWebApp: { capable: true, title: "Splitzy", statusBarStyle: "black-translucent" },
+  icons: { apple: "/icon-192.png" },
   title: "Splitzy AI — Expense Tracker, Bill Split & Budget App",
   description:
     "Splitzy AI is a free AI expense tracker: scan receipts, split group bills, track money you've lent, set budgets and savings goals. On the web and Android.",
@@ -69,7 +81,7 @@ export default function ExpenseTrackerPage() {
         <div className="absolute right-10 top-10 h-[280px] w-[280px] rounded-full bg-brand-500/15 blur-3xl animate-blob [animation-delay:-6s]" />
       </div>
 
-      <header className="flex flex-col gap-3 animate-fade-up">
+      <header className="splitzy-hero flex flex-col gap-3 animate-fade-up">
         <Link
           href="/"
           className="group inline-flex w-fit items-center gap-1 text-xs text-zinc-500 transition-colors hover:text-brand-500"

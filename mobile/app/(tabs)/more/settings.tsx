@@ -7,16 +7,19 @@ import {
   ScrollView,
   Text,
   View,
+  Switch,
 } from "react-native";
-import { showAlert } from "../../lib/dialog";
+import { showAlert } from "../../../lib/dialog";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
-import { useAuth } from "../../lib/auth";
-import { invalidatePrefs } from "../../lib/prefs";
-import { WEB_BASE_URL } from "../../lib/api";
-import { AppBackground, Input, KeyboardAwareScreen } from "../../components/ui";
-import { SUPPORTED_CURRENCIES, currencySymbol } from "../../lib/currency";
+import { useAuth } from "../../../lib/auth";
+import { invalidatePrefs } from "../../../lib/prefs";
+import { WEB_BASE_URL } from "../../../lib/api";
+import { AppBackground, Input, KeyboardAwareScreen } from "../../../components/ui";
+import { SUPPORTED_CURRENCIES, currencySymbol } from "../../../lib/currency";
+import { Glass } from "../../../components/glass";
+import { biometricLabel, isAppLockEnabled, setAppLockEnabled, unlock } from "../../../lib/appLock";
 const WEB_APP_URL = `${WEB_BASE_URL}/projects/expense-tracker`;
 
 type Prefs = {
@@ -108,6 +111,31 @@ export default function SettingsScreen() {
     } finally {
       setSavingBase(false);
     }
+  }
+
+  // App lock (Face ID / fingerprint). `lockLabel` null = no enrolled biometrics.
+  const [lockOn, setLockOn] = useState(false);
+  const [lockLabel, setLockLabel] = useState<string | null>(null);
+  useFocusEffect(
+    useCallback(() => {
+      isAppLockEnabled().then(setLockOn);
+      biometricLabel().then(setLockLabel);
+    }, [])
+  );
+  async function toggleLock(next: boolean) {
+    if (next) {
+      if (!lockLabel) {
+        showAlert(
+          "Set up Face ID or fingerprint first",
+          "Add one in your phone's settings, then turn App lock on here."
+        );
+        return;
+      }
+      // Prove it works before relying on it.
+      if (!(await unlock("Turn on App lock"))) return;
+    }
+    await setAppLockEnabled(next);
+    setLockOn(next);
   }
 
   const [upiText, setUpiText] = useState("");
@@ -294,7 +322,7 @@ export default function SettingsScreen() {
       ) : (
         <KeyboardAwareScreen contentContainerStyle={{ padding: 16, gap: 16 }}>
           {/* Profile */}
-          <View className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+          <Glass className="p-4">
             <View className="flex-row items-center gap-3">
               {profile?.profilePhotoUrl ? (
                 <Image
@@ -368,7 +396,7 @@ export default function SettingsScreen() {
                 </Text>
               </Pressable>
             </View>
-          </View>
+          </Glass>
 
           <Card
             title="Base currency"
@@ -433,6 +461,22 @@ export default function SettingsScreen() {
                   </Text>
                 </Pressable>
               ))}
+            </View>
+          </Card>
+
+          <Card
+            title="App lock"
+            description={
+              lockLabel
+                ? `Ask for ${lockLabel} when Splitzy opens, and after 30 seconds away.`
+                : "Needs Face ID or a fingerprint set up on this phone."
+            }
+          >
+            <View className="flex-row items-center justify-between">
+              <Text className="text-sm text-zinc-200">
+                {lockOn ? "On" : "Off"}
+              </Text>
+              <Switch value={lockOn} onValueChange={toggleLock} />
             </View>
           </Card>
 
@@ -560,7 +604,7 @@ function Card({
   children: React.ReactNode;
 }) {
   return (
-    <View className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+    <Glass className="p-4">
       <Text className="text-sm font-semibold text-zinc-100">{title}</Text>
       {description ? (
         <Text className="mb-3 mt-0.5 text-xs text-zinc-500">{description}</Text>
@@ -568,6 +612,6 @@ function Card({
         <View className="mb-3" />
       )}
       {children}
-    </View>
+    </Glass>
   );
 }

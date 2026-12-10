@@ -4,17 +4,43 @@ import { SUPPORTED_CURRENCIES } from "./currencies";
 
 export const CATEGORIES = [
   "Food & Groceries",
+  "Dining Out & Delivery",
   "Rent & Housing",
+  "Home & Household",
   "Utilities",
+  "Mobile & Internet",
   "Transport",
+  "Fuel",
+  "Travel & Trips",
   "Shopping",
+  "Clothing & Footwear",
+  "Electronics & Gadgets",
   "Cosmetics & Personal Care",
-  "Entertainment",
   "Health",
+  "Fitness & Sports",
+  "Insurance",
   "Education",
+  "Kids & Family",
+  "Pets",
+  "Entertainment",
   "Subscriptions",
-  "Other",
+  "EMI & Loans",
+  "Taxes & Fees",
+  "Gifts & Donations",
+  "Miscellaneous",
 ] as const;
+
+/**
+ * Expense categories that are no longer offered but may still arrive from an
+ * older app build. "Other" became "Miscellaneous" (Dec 2026); the service
+ * rewrites it on save via normalizeExpenseCategory, so nothing new is stored
+ * under it.
+ */
+export const LEGACY_EXPENSE_CATEGORIES = ["Other"] as const;
+
+export function normalizeExpenseCategory<T extends string | null | undefined>(category: T): T {
+  return (category === "Other" ? "Miscellaneous" : category) as T;
+}
 
 // Phase 1A: income categories are a separate set so spending reports don't fragment.
 export const INCOME_CATEGORIES = [
@@ -215,7 +241,8 @@ function refineDirectionCategory(
     if (
       val.category !== undefined &&
       val.direction !== undefined &&
-      !(CATEGORIES as readonly string[]).includes(val.category)
+      !(CATEGORIES as readonly string[]).includes(val.category) &&
+      !(LEGACY_EXPENSE_CATEGORIES as readonly string[]).includes(val.category)
     ) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -363,7 +390,7 @@ export type CreateTransferInput = z.infer<typeof createTransferSchema>;
 export const createBudgetSchema = z
   .object({
     scope: z.enum(["overall", "category"]),
-    category: z.enum(CATEGORIES).nullish(),
+    category: z.enum([...CATEGORIES, ...LEGACY_EXPENSE_CATEGORIES]).nullish(),
     amount: z.number().positive("Amount must be positive"),
     rollover: z.boolean().default(false),
   })

@@ -10,15 +10,16 @@ import {
   Text,
   View,
 } from "react-native";
-import { showAlert } from "../../lib/dialog";
+import { showAlert } from "../../../lib/dialog";
 import { SafeAreaView } from "react-native-safe-area-context";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { useFocusEffect, useRouter } from "expo-router";
-import { useAuth } from "../../lib/auth";
-import { formatDay, localISODate } from "../../lib/dates";
-import { AppBackground, GradientButton, Input } from "../../components/ui";
-import { formatMoney } from "../../lib/currency";
+import { useAuth } from "../../../lib/auth";
+import { formatDay, localISODate } from "../../../lib/dates";
+import { AppBackground, GradientButton, Input } from "../../../components/ui";
+import { formatMoney } from "../../../lib/currency";
 
+import { Glass } from "../../../components/glass";
 type WarrantyEntry = {
   _id: string;
   label: string;
@@ -222,7 +223,7 @@ export default function WarrantyScreen() {
         }
       >
         {items.length === 0 ? (
-          <View className="items-center rounded-2xl border border-white/10 bg-white/[0.03] py-14">
+          <Glass className="items-center py-14">
             <Text className="text-4xl">🛡️</Text>
             <Text className="mt-3 text-sm text-zinc-400">
               No warranty entries yet
@@ -230,7 +231,7 @@ export default function WarrantyScreen() {
             <Text className="mt-1 text-xs text-zinc-600">
               Add items or import from a scanned receipt
             </Text>
-          </View>
+          </Glass>
         ) : (
           items.map((w) => (
             <WarrantyCard key={w._id} w={w} onDelete={() => confirmDelete(w)} />
@@ -383,7 +384,7 @@ function WarrantyCard({
   onDelete: () => void;
 }) {
   return (
-    <View className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+    <Glass className="p-4">
       <View className="flex-row items-start justify-between">
         <View className="flex-1">
           <Text className="font-semibold text-zinc-100">{w.label}</Text>
@@ -420,7 +421,7 @@ function WarrantyCard({
           </View>
         )}
       </View>
-    </View>
+    </Glass>
   );
 }
 

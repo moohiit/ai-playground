@@ -11,22 +11,23 @@ import {
   Text,
   View,
 } from "react-native";
-import { showAlert } from "../../lib/dialog";
+import { showAlert } from "../../../lib/dialog";
 import { SafeAreaView } from "react-native-safe-area-context";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { useFocusEffect, useRouter } from "expo-router";
-import { useAuth } from "../../lib/auth";
-import { localISODate } from "../../lib/dates";
+import { useAuth } from "../../../lib/auth";
+import { localISODate } from "../../../lib/dates";
 import {
   CATEGORIES,
   INCOME_CATEGORIES,
   type Account,
   type Direction,
   type RecurringRule,
-} from "../../lib/types";
-import { SUPPORTED_CURRENCIES, formatMoney, parseAmount } from "../../lib/currency";
-import { AppBackground, GradientButton, Input } from "../../components/ui";
+} from "../../../lib/types";
+import { SUPPORTED_CURRENCIES, formatMoney, parseAmount } from "../../../lib/currency";
+import { AppBackground, GradientButton, Input } from "../../../components/ui";
 
+import { Glass } from "../../../components/glass";
 // The shared RecurringRule type has no template.accountId, but the API returns
 // one and every posted occurrence moves that account's balance — edit mode has
 // to be able to name it.
@@ -145,10 +146,10 @@ export default function RecurringScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#6366f1" />}
       >
         {rules.length === 0 ? (
-          <View className="items-center rounded-2xl border border-white/10 bg-white/[0.03] py-12">
+          <Glass className="items-center py-12">
             <Text className="text-sm text-zinc-400">No recurring rules yet.</Text>
             <Text className="mt-1 px-8 text-center text-xs text-zinc-500">Add rent, a subscription, or any repeating bill.</Text>
-          </View>
+          </Glass>
         ) : (
           rules.map((r) => (
             <Pressable

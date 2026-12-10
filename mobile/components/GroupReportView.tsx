@@ -10,6 +10,7 @@ import { ReportBody } from "./ReportBody";
 import { Chip, DateField, quickRangeToDates } from "./reportControls";
 import { getBaseCurrency } from "../lib/prefs";
 
+import { Glass } from "./glass";
 type Show = "false" | "true" | "all";
 type QuickRange =
   | "all"
@@ -143,7 +144,7 @@ export function GroupReportView({
   return (
     <View className="gap-4">
       {/* Filters card */}
-      <View className="gap-4 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+      <Glass className="gap-4 p-4">
         <View className="flex-row items-center justify-between">
           <Text className="text-[13px] uppercase tracking-wider text-zinc-500">
             Filters
@@ -244,7 +245,7 @@ export function GroupReportView({
           <DateField label="From" value={dateFrom} onPress={() => setPicker("from")} />
           <DateField label="To" value={dateTo} onPress={() => setPicker("to")} />
         </View>
-      </View>
+      </Glass>
 
       {picker && (
         <DateTimePicker
@@ -265,9 +266,9 @@ export function GroupReportView({
           <ActivityIndicator color="#6366f1" />
         </View>
       ) : !summary || summary.totalCount === 0 ? (
-        <View className="items-center rounded-2xl border border-white/10 bg-white/[0.03] py-12">
+        <Glass className="items-center py-12">
           <Text className="text-sm text-zinc-400">No data for this filter.</Text>
-        </View>
+        </Glass>
       ) : (
         <ReportBody summary={summary} baseCurrency={baseCurrency} />
       )}

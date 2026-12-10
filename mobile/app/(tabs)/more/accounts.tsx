@@ -10,15 +10,16 @@ import {
   Text,
   View,
 } from "react-native";
-import { showAlert } from "../../lib/dialog";
+import { showAlert } from "../../../lib/dialog";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
-import { useAuth } from "../../lib/auth";
-import { formatDay, localISODate } from "../../lib/dates";
-import type { Account, AccountKind } from "../../lib/types";
-import { AppBackground, GradientButton, Input } from "../../components/ui";
-import { formatMoney, parseAmount } from "../../lib/currency";
+import { useAuth } from "../../../lib/auth";
+import { formatDay, localISODate } from "../../../lib/dates";
+import type { Account, AccountKind } from "../../../lib/types";
+import { AppBackground, GradientButton, Input } from "../../../components/ui";
+import { formatMoney, parseAmount } from "../../../lib/currency";
 
+import { Glass } from "../../../components/glass";
 const KINDS: { id: AccountKind; label: string; icon: string }[] = [
   { id: "bank", label: "Bank", icon: "🏦" },
   { id: "cash", label: "Cash", icon: "💵" },
@@ -186,7 +187,7 @@ export default function AccountsScreen() {
         contentContainerStyle={{ padding: 16, paddingTop: 8, gap: 12 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#6366f1" />}
       >
-        <View className="overflow-hidden rounded-2xl border border-white/10 bg-white/[0.04] p-5">
+        <Glass className="overflow-hidden p-5">
           <Text className="text-[13px] uppercase tracking-wider text-zinc-500">Net worth</Text>
           <Text className={`mt-1 text-3xl font-bold ${netWorth < 0 ? "text-red-400" : "text-zinc-50"}`}>
             {formatMoney(netWorth, base)}
@@ -194,7 +195,7 @@ export default function AccountsScreen() {
           <Text className="mt-0.5 text-xs text-zinc-500">
             {active.length} active {active.length === 1 ? "account" : "accounts"}
           </Text>
-        </View>
+        </Glass>
 
         <View className="flex-row items-center justify-between px-1">
           <Text className="text-[11px] uppercase tracking-wider text-zinc-500">
@@ -208,10 +209,10 @@ export default function AccountsScreen() {
         </View>
 
         {accounts.length === 0 ? (
-          <View className="items-center rounded-2xl border border-white/10 bg-white/[0.03] py-12">
+          <Glass className="items-center py-12">
             <Text className="text-sm text-zinc-400">No accounts yet.</Text>
             <Text className="mt-1 text-xs text-zinc-500">Add a bank, cash, card, or wallet.</Text>
-          </View>
+          </Glass>
         ) : (
           accounts.map((a) => {
             const meta = kindMeta(a.kind);
@@ -263,10 +264,10 @@ export default function AccountsScreen() {
           )}
         </View>
         {transfers.length === 0 ? (
-          <View className="items-center rounded-2xl border border-white/10 bg-white/[0.03] py-8">
+          <Glass className="items-center py-8">
             <Text className="text-sm text-zinc-400">No transfers yet.</Text>
             <Text className="mt-1 text-xs text-zinc-500">Use ⇄ Transfer to move money between accounts.</Text>
-          </View>
+          </Glass>
         ) : (
           transfers.map((t) => (
             <Pressable

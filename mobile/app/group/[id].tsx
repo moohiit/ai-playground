@@ -51,7 +51,14 @@ import { SPLIT_LABEL } from "../../lib/splits";
 import { formatDay } from "../../lib/dates";
 import { getBaseCurrency } from "../../lib/prefs";
 
+import { Glass, GlassSegmented } from "../../components/glass";
 type Tab = "active" | "settled" | "report" | "activity";
+const GROUP_TABS = [
+  { id: "active", label: "Active" },
+  { id: "settled", label: "Settled" },
+  { id: "report", label: "Report" },
+  { id: "activity", label: "Activity" },
+] as const satisfies readonly { id: Tab; label: string }[];
 
 // Groups are single-currency in practice (v1); format amounts with the
 // currency most of the group's expenses were entered in, instead of a
@@ -1026,24 +1033,12 @@ export default function GroupDetailScreen() {
         </Pressable>
       </View>
 
-      <View className="flex-row gap-1 px-4 pb-2">
-        {(["active", "settled", "report", "activity"] as const).map((t) => (
-          <Pressable
-            key={t}
-            onPress={() => setTab(t)}
-            className={`flex-1 items-center rounded-lg py-2 ${
-              tab === t ? "bg-brand-600" : "bg-zinc-900/40"
-            }`}
-          >
-            <Text
-              className={`text-xs font-medium capitalize ${
-                tab === t ? "text-white" : "text-zinc-400"
-              }`}
-            >
-              {t}
-            </Text>
-          </Pressable>
-        ))}
+      <View className="px-4 pb-2">
+        <GlassSegmented
+          options={GROUP_TABS}
+          value={tab}
+          onChange={setTab}
+        />
       </View>
 
       <KeyboardAwareScreen
@@ -1066,7 +1061,7 @@ export default function GroupDetailScreen() {
           <>
             {/* Members + balances. Read-only here — adding and removing
                 people lives in the settings sheet. */}
-            <View className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+            <Glass className="p-4">
               <View className="mb-3 flex-row items-center justify-between">
                 <Text className="text-sm font-semibold text-zinc-100">Members</Text>
                 <Pressable
@@ -1117,7 +1112,7 @@ export default function GroupDetailScreen() {
                   );
                 })}
               </View>
-            </View>
+            </Glass>
 
             {/* Settle up */}
             {settlements.length > 0 && (
@@ -1181,15 +1176,18 @@ export default function GroupDetailScreen() {
                         key={rowKey}
                         className="gap-2 rounded-lg border border-amber-500/20 bg-zinc-950/40 px-3 py-2"
                       >
-                      <View className="flex-row items-center gap-2">
-                        <Text className="shrink text-sm text-red-400" numberOfLines={1}>
-                          {s.from.name}
-                        </Text>
+                      {/* Names get a line of their own — squeezed beside the
+                          amount and buttons they read as "Sandeep… → Shree…". */}
+                      <View className="flex-row flex-wrap items-center gap-x-2">
+                        <Text className="text-sm font-medium text-red-400">{s.from.name}</Text>
                         <Text className="text-zinc-500">→</Text>
-                        <Text className="shrink text-sm text-emerald-400" numberOfLines={1}>
-                          {s.to.name}
-                        </Text>
-                        <Text className="ml-auto text-sm text-zinc-100">
+                        <Text className="text-sm font-medium text-emerald-400">{s.to.name}</Text>
+                      </View>
+                      <View className="flex-row items-center gap-2">
+                        <Text
+                          className="mr-auto text-[15px] font-bold text-zinc-100"
+                          style={{ fontVariant: ["tabular-nums"] }}
+                        >
                           {baseMoney(s.amount)}
                         </Text>
                         {!!s.toUpi && s.from.id === user?.userId && (
@@ -1287,36 +1285,18 @@ export default function GroupDetailScreen() {
                   <Text className="mb-2 text-[13px] uppercase tracking-wider text-amber-300/80">
                     How it's calculated
                   </Text>
-                  <View className="flex-row border-b border-white/10 pb-1" style={{ gap: 8 }}>
-                    <Text style={{ flex: 1 }} className="text-[12px] uppercase text-zinc-500">Member</Text>
-                    <Text style={{ width: 58 }} className="text-right text-[12px] uppercase text-zinc-500">Paid</Text>
-                    <Text style={{ width: 58 }} className="text-right text-[12px] uppercase text-zinc-500">Share</Text>
-                    <Text style={{ width: 66 }} className="text-right text-[12px] uppercase text-zinc-500">Net</Text>
-                  </View>
+                  {/* Two lines per member — name and net, then paid and
+                      share. Four fixed columns could not fit an iPhone:
+                      amounts like ₹3,842.00 wrapped onto a second line. */}
                   {balances.map((b) => (
-                    <View key={b.memberId} className="flex-row border-b border-white/5 py-1.5" style={{ gap: 8 }}>
-                      <Text style={{ flex: 1 }} className="text-xs text-zinc-200" numberOfLines={1}>
-                        {b.name}
-                      </Text>
-                      <Text style={{ width: 58 }} className="text-right text-[13px] text-zinc-300">
-                        {baseMoney(b.totalPaid)}
-                      </Text>
-                      <Text style={{ width: 58 }} className="text-right text-[13px] text-zinc-300">
-                        {baseMoney(b.totalOwed)}
-                      </Text>
-                      <Text
-                        style={{ width: 66 }}
-                        className={`text-right text-[13px] ${
-                          b.netBalance > 0.01
-                            ? "text-emerald-400"
-                            : b.netBalance < -0.01
-                            ? "text-red-400"
-                            : "text-zinc-500"
-                        }`}
-                      >
-                        {b.netBalance > 0 ? "+" : ""}{baseMoney(b.netBalance)}
-                      </Text>
-                    </View>
+                    <CalcRow
+                      key={b.memberId}
+                      name={b.name}
+                      paid={baseMoney(b.totalPaid)}
+                      share={baseMoney(b.totalOwed)}
+                      net={b.netBalance}
+                      netText={`${b.netBalance > 0 ? "+" : ""}${baseMoney(b.netBalance)}`}
+                    />
                   ))}
                   <Text className="mt-2 text-[12px] leading-4 text-zinc-500">
                     Net = Paid − Share. Positive → owed to them; negative → they
@@ -1331,7 +1311,7 @@ export default function GroupDetailScreen() {
             {/* Active expenses */}
             {/* Between two members */}
             {(group?.members.filter((m) => m.isActive).length ?? 0) > 1 && (
-              <View className="gap-2 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+              <Glass className="gap-2 p-4">
                 <Text className="text-[12px] uppercase tracking-wider text-zinc-500">
                   Between two members
                 </Text>
@@ -1405,7 +1385,7 @@ export default function GroupDetailScreen() {
                     Tap two members to see what they have between them.
                   </Text>
                 )}
-              </View>
+              </Glass>
             )}
 
             <View className="flex-row items-start justify-between">
@@ -1471,13 +1451,13 @@ export default function GroupDetailScreen() {
             </View>
 
             {visibleExpenses.length === 0 ? (
-              <View className="items-center rounded-2xl border border-white/10 bg-white/[0.03] py-10">
+              <Glass className="items-center py-10">
                 <Text className="text-sm text-zinc-400">
                   {onlyMine
                     ? "No active expenses include you."
                     : "All cleared! No unsettled expenses."}
                 </Text>
-              </View>
+              </Glass>
             ) : (
               visibleExpenses.map((e) => (
                 <View
@@ -1581,9 +1561,9 @@ export default function GroupDetailScreen() {
           </>
         ) : tab === "settled" ? (
           history.length === 0 ? (
-            <View className="items-center rounded-2xl border border-white/10 bg-white/[0.03] py-12">
+            <Glass className="items-center py-12">
               <Text className="text-sm text-zinc-400">No settlement history yet.</Text>
-            </View>
+            </Glass>
           ) : (
             history.map((rec, i) => (
               <SettlementCard
@@ -1844,7 +1824,7 @@ function SettlementCard({
       : plan;
 
   return (
-    <View className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+    <Glass className="p-4">
       <View className="mb-3 flex-row items-center justify-between">
         <Text className="text-sm font-semibold text-zinc-100">
           {new Date(record.settledAt).toLocaleDateString("en-IN", {
@@ -1901,50 +1881,30 @@ function SettlementCard({
       )}
 
       {/* Member calculation table */}
-      <View className="overflow-hidden rounded-xl border border-white/10">
-        <View className="flex-row bg-zinc-900/60 px-3 py-2" style={{ gap: 8 }}>
-          <Text style={{ flex: 1 }} className="text-[12px] uppercase text-zinc-500">Member</Text>
-          <Text style={{ width: 58 }} className="text-right text-[12px] uppercase text-zinc-500">Paid</Text>
-          <Text style={{ width: 58 }} className="text-right text-[12px] uppercase text-zinc-500">Share</Text>
-          <Text style={{ width: 64 }} className="text-right text-[12px] uppercase text-zinc-500">Net</Text>
-        </View>
+      <View className="overflow-hidden rounded-xl border border-white/10 px-3">
         {members.map((m) => {
           const net = m.paid - m.share;
           return (
-            <View key={m.id} className="flex-row border-t border-white/5 px-3 py-2" style={{ gap: 8 }}>
-              <Text style={{ flex: 1 }} className="text-xs text-zinc-200" numberOfLines={1}>
-                {m.name}
-              </Text>
-              <Text style={{ width: 58 }} className="text-right text-[13px] text-zinc-300">
-                {money(m.paid)}
-              </Text>
-              <Text style={{ width: 58 }} className="text-right text-[13px] text-zinc-300">
-                {money(m.share)}
-              </Text>
-              <Text
-                style={{ width: 64 }}
-                className={`text-right text-[13px] ${
-                  net > 0.01
-                    ? "text-emerald-400"
-                    : net < -0.01
-                    ? "text-red-400"
-                    : "text-zinc-500"
-                }`}
-              >
-                {net > 0 ? "+" : ""}{money(net)}
-              </Text>
-            </View>
+            <CalcRow
+              key={m.id}
+              name={m.name}
+              paid={money(m.paid)}
+              share={money(m.share)}
+              net={net}
+              netText={`${net > 0 ? "+" : ""}${money(net)}`}
+            />
           );
         })}
-        <View className="flex-row border-t border-white/10 bg-zinc-900/40 px-3 py-2" style={{ gap: 8 }}>
-          <Text style={{ flex: 1 }} className="text-xs font-semibold text-zinc-200">Total</Text>
-          <Text style={{ width: 58 }} className="text-right text-[13px] font-semibold text-zinc-200">
-            {money(total)}
+        <View className="flex-row items-center justify-between gap-3 py-2">
+          <Text className="text-[13px] font-semibold text-zinc-200">Total</Text>
+          <Text
+            className="flex-1 text-right text-[12px] font-semibold text-zinc-300"
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
+          >
+            Paid {money(total)} · Share {money(totalShare)}
           </Text>
-          <Text style={{ width: 58 }} className="text-right text-[13px] font-semibold text-zinc-200">
-            {money(totalShare)}
-          </Text>
-          <Text style={{ width: 64 }} className="text-right text-[13px] text-zinc-500">—</Text>
         </View>
       </View>
 
@@ -1970,6 +1930,53 @@ function SettlementCard({
           </View>
         ))}
       </View>
+    </Glass>
+  );
+}
+
+/**
+ * One member in a "how it's calculated" table: name and net on the first
+ * line, what they paid and their share beneath. Built for a phone's width —
+ * no amount ever wraps mid-number.
+ */
+function CalcRow({
+  name,
+  paid,
+  share,
+  net,
+  netText,
+}: {
+  name: string;
+  paid: string;
+  share: string;
+  net: number;
+  netText: string;
+}) {
+  return (
+    <View className="border-b border-white/5 py-2">
+      <View className="flex-row items-center justify-between gap-3">
+        <Text className="flex-1 text-[13px] font-medium text-zinc-100" numberOfLines={1}>
+          {name}
+        </Text>
+        <Text
+          numberOfLines={1}
+          className={`text-[14px] font-bold ${
+            net > 0.01 ? "text-emerald-400" : net < -0.01 ? "text-red-400" : "text-zinc-500"
+          }`}
+          style={{ fontVariant: ["tabular-nums"] }}
+        >
+          {netText}
+        </Text>
+      </View>
+      <Text
+        className="mt-0.5 text-[12px] text-zinc-500"
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.8}
+        style={{ fontVariant: ["tabular-nums"] }}
+      >
+        Paid {paid} · Share {share}
+      </Text>
     </View>
   );
 }
