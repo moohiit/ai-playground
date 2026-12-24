@@ -168,11 +168,11 @@ export function ExpenseApp() {
         ))}
       </nav>
 
-      {/* iPhone: a floating glass tab bar above the home indicator — four
+      {/* iPhone: a glass tab bar docked to the bottom edge — four
           sections and More, like the app — with the rest in a sheet. */}
       <nav
         aria-label="Splitzy sections"
-        className="splitzy-tabbar glass fixed inset-x-3 z-40 flex rounded-[26px] p-1.5 sm:hidden"
+        className="splitzy-tabbar glass fixed inset-x-0 z-40 flex px-2 pt-1.5 sm:hidden"
       >
         {PHONE_TABS.map((id) => {
           const Icon = TABS.find((t) => t.id === id)!.icon;
@@ -217,7 +217,7 @@ export function ExpenseApp() {
             role="dialog"
             aria-label="More sections"
             onClick={(e) => e.stopPropagation()}
-            className="splitzy-sheet glass-strong absolute inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+84px)] animate-fade-up rounded-[28px] p-3"
+            className="splitzy-sheet glass-strong absolute inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+72px)] animate-fade-up rounded-[28px] p-3"
           >
             <div className="grid grid-cols-3 gap-2">
               {TABS.filter((t) => !PHONE_TABS.includes(t.id as (typeof PHONE_TABS)[number])).map(
