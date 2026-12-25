@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { BrowserNotifications } from "../components/BrowserNotifications";
 import { cn } from "../../../../lib/utils";
 import { useAuth } from "../../../../lib/authContext";
@@ -10,6 +10,8 @@ import {
   currencySymbol,
 } from "../../../../modules/expense-tracker/currencies";
 import { showAlert, confirmDialog } from "../dialog";
+import { Avatar, EmptyState, Skeleton } from "../ui";
+import { ActionButton, TabHeader } from "../components/tabs/TabChrome";
 
 type Prefs = {
   baseCurrency: string;
@@ -30,7 +32,8 @@ export function SettingsTab() {
   const [deleting, setDeleting] = useState(false);
   const [note, setNote] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadPrefs = useCallback(() => {
+    setLoading(true);
     authFetch("/api/projects/expense-tracker/prefs")
       .then((r) => r.json())
       .then((d) => {
@@ -40,6 +43,10 @@ export function SettingsTab() {
       .catch(() => {})
       .finally(() => setLoading(false));
   }, [authFetch]);
+
+  useEffect(() => {
+    loadPrefs();
+  }, [loadPrefs]);
 
   async function patch(body: Record<string, unknown>) {
     const res = await authFetch("/api/projects/expense-tracker/prefs", {
@@ -63,7 +70,7 @@ export function SettingsTab() {
       // Every other tab reads the base currency from the session cache.
       invalidatePrefs();
       setNote(
-        `Base currency set to ${next}. All your existing entries were re-converted from ${prev}.`
+        `Done — everything now shows in ${next}. Your existing entries were converted from ${prev}.`
       );
     } catch (e) {
       setNote(e instanceof Error ? e.message : "Couldn't change base currency.");
@@ -82,7 +89,11 @@ export function SettingsTab() {
       const updated = await patch({ upiId: next || null });
       setPrefs(updated);
       setUpiText(updated.upiId ?? "");
-      setUpiNote(next ? "Saved." : "Removed.");
+      setUpiNote(
+        next
+          ? "Saved — friends who owe you in rupee groups can now pay you by UPI in one tap."
+          : "Removed. Nobody will see a UPI ID for you."
+      );
     } catch (e) {
       setUpiNote(e instanceof Error ? e.message : "Couldn't save your UPI ID.");
     } finally {
@@ -123,35 +134,46 @@ export function SettingsTab() {
     }
   }
 
-  if (loading) {
+  if (loading && !prefs) {
     return (
-      <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/40 p-12 text-center text-sm text-zinc-500">
-        Loading settings…
+      <div role="status" aria-label="Loading settings" className="flex flex-col gap-6">
+        <div className="flex flex-col gap-2">
+          <Skeleton className="h-6 w-32" />
+          <Skeleton className="h-4 w-72 max-w-full" />
+        </div>
+        {Array.from({ length: 4 }, (_, i) => (
+          <div key={i} className="glass rounded-2xl p-5">
+            <Skeleton className="h-4 w-36" />
+            <Skeleton className="mt-2 h-3 w-full max-w-md" />
+            <Skeleton className="mt-4 h-11 w-48 rounded-xl" />
+          </div>
+        ))}
+        <span className="sr-only">Loading settings…</span>
       </div>
     );
   }
 
   if (!prefs) {
     return (
-      <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/40 p-12 text-center text-sm text-zinc-400">
-        Couldn’t load your settings. Please refresh.
+      <div className="glass rounded-[28px]">
+        <EmptyState
+          icon="⚙️"
+          title="Couldn't load your settings"
+          text="Check your connection and try again."
+          action={{ label: "Try again", onClick: loadPrefs }}
+        />
       </div>
     );
   }
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <h2 className="text-lg font-semibold text-zinc-100">Settings</h2>
-        <p className="mt-0.5 text-sm text-zinc-500">
-          Preferences for how the expense tracker shows your money.
-        </p>
-      </div>
+      <TabHeader title="Settings" subtitle="Make Splitzy work the way you like." />
 
       {/* Base currency */}
       <SettingCard
         title="Base currency"
-        description="Every total and report is shown in this currency. Changing it re-converts all your existing entries using current exchange rates."
+        description="Every total and report shows in this currency. Changing it converts all your existing entries at today's exchange rates."
       >
         <div className="flex items-center gap-3">
           <div className="relative">
@@ -159,7 +181,8 @@ export function SettingsTab() {
               value={prefs.baseCurrency}
               disabled={savingBase}
               onChange={(e) => changeBase(e.target.value)}
-              className="appearance-none rounded-lg border border-zinc-800 bg-zinc-950/70 py-2 pl-3 pr-9 text-sm font-medium text-zinc-100 outline-none transition-colors hover:border-zinc-600 focus:border-brand-500 disabled:opacity-50"
+              aria-label="Base currency"
+              className="min-h-[44px] appearance-none rounded-xl border border-zinc-800 bg-zinc-950/70 py-2 pl-3 pr-9 text-sm font-medium text-zinc-100 outline-none transition-colors hover:border-zinc-600 focus:border-brand-500 disabled:opacity-50"
             >
               {SUPPORTED_CURRENCIES.map((c) => (
                 <option key={c} value={c}>
@@ -167,16 +190,16 @@ export function SettingsTab() {
                 </option>
               ))}
             </select>
-            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500">
+            <span aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400">
               ▾
             </span>
           </div>
           {savingBase && (
-            <span className="text-xs text-zinc-500">Re-converting your entries…</span>
+            <span role="status" className="text-xs text-zinc-400">Converting your entries…</span>
           )}
         </div>
         {note && (
-          <p className="mt-3 rounded-md border border-brand-500/30 bg-brand-500/10 px-3 py-2 text-xs text-brand-200">
+          <p role="status" className="mt-3 rounded-xl bg-brand-500/15 px-3 py-2 text-xs text-brand-200">
             {note}
           </p>
         )}
@@ -195,7 +218,7 @@ export function SettingsTab() {
         title="Week starts on"
         description="Used by weekly views and reports."
       >
-        <div className="flex gap-2">
+        <div role="radiogroup" aria-label="Week starts on" className="inline-flex gap-1 rounded-xl bg-black/20 p-1">
           {([
             [1, "Monday"],
             [0, "Sunday"],
@@ -203,13 +226,15 @@ export function SettingsTab() {
             <button
               key={val}
               type="button"
+              role="radio"
+              aria-checked={prefs.weekStart === val}
               disabled={savingWeek}
               onClick={() => changeWeekStart(val)}
               className={cn(
-                "rounded-lg border px-4 py-2 text-sm font-medium transition-all disabled:opacity-50",
+                "min-h-[44px] rounded-lg px-5 text-sm font-medium transition-all disabled:opacity-50",
                 prefs.weekStart === val
-                  ? "border-brand-500/60 bg-brand-500/15 text-brand-400"
-                  : "border-zinc-800 bg-zinc-900/40 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200"
+                  ? "glass-active text-white"
+                  : "text-zinc-400 hover:text-zinc-200"
               )}
             >
               {label}
@@ -220,7 +245,7 @@ export function SettingsTab() {
 
       <SettingCard
         title="UPI ID (optional)"
-        description="Only people who owe you in a rupee group see it, on their Settle Up row, so they can pay you in one tap."
+        description="Only people who owe you in a rupee group see it, on their Settle up row, so they can pay you in one tap."
       >
         <div className="flex flex-wrap items-center gap-2">
           <input
@@ -231,50 +256,50 @@ export function SettingsTab() {
             autoComplete="off"
             spellCheck={false}
             aria-label="UPI ID"
-            className="w-64 max-w-full rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-200 placeholder:text-zinc-600 focus:border-brand-500 focus:outline-none"
+            className="min-h-[44px] w-64 max-w-full rounded-xl border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-200 placeholder:text-zinc-500 focus:border-brand-500 focus:outline-none"
           />
-          <button
-            type="button"
+          <ActionButton
             onClick={saveUpi}
             disabled={savingUpi || upiText.trim() === (prefs.upiId ?? "")}
-            className="rounded-lg border border-brand-500/40 bg-brand-500/10 px-4 py-2 text-sm font-semibold text-brand-300 hover:bg-brand-500/20 disabled:opacity-50"
           >
             {savingUpi ? "Saving…" : "Save"}
-          </button>
+          </ActionButton>
         </div>
-        {upiNote && <p className="mt-2 text-xs text-zinc-400">{upiNote}</p>}
+        {upiNote && <p role="status" className="mt-2 text-xs text-zinc-300">{upiNote}</p>}
       </SettingCard>
 
       {/* Account / danger zone */}
-      <div className="relative overflow-hidden rounded-xl border border-red-500/30 bg-gradient-to-b from-red-950/20 to-zinc-950/40 p-5 backdrop-blur-sm">
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-red-500/40 to-transparent" />
-        <h3 className="text-sm font-semibold text-zinc-100">Account</h3>
-        {user?.email && (
-          <p className="mt-0.5 text-xs text-zinc-500">Signed in as {user.email}</p>
-        )}
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            onClick={logout}
-            className="rounded-lg border border-zinc-700 bg-zinc-900/40 px-4 py-2 text-sm font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:text-zinc-100"
-          >
-            Log out
-          </button>
-          <button
-            type="button"
-            onClick={deleteAccount}
-            disabled={deleting}
-            className="rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-2 text-sm font-medium text-red-300 transition-colors hover:bg-red-500/20 disabled:opacity-50"
-          >
-            {deleting ? "Deleting…" : "Delete account"}
-          </button>
+      <section
+        aria-labelledby="settings-account"
+        className="glass relative overflow-hidden rounded-2xl p-5"
+        style={{ borderColor: "rgba(255, 107, 138, 0.28)" }}
+      >
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#ff6b8a]/50 to-transparent" />
+        <div className="flex items-center gap-3">
+          {user && <Avatar name={user.name || user.email} id={user.userId} size="lg" decorative />}
+          <div className="min-w-0">
+            <h3 id="settings-account" className="text-base font-semibold text-zinc-100">
+              {user?.name || "Account"}
+            </h3>
+            {user?.email && (
+              <p className="truncate text-xs text-zinc-400">Signed in as {user.email}</p>
+            )}
+          </div>
         </div>
-        <p className="mt-3 max-w-prose text-[11px] text-zinc-600">
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <ActionButton variant="glass" onClick={logout}>
+            Log out
+          </ActionButton>
+          <ActionButton variant="danger" onClick={deleteAccount} disabled={deleting}>
+            {deleting ? "Deleting…" : "Delete account"}
+          </ActionButton>
+        </div>
+        <p className="mt-3 max-w-prose text-[11px] text-zinc-400">
           Deleting your account permanently removes your personal expenses. Groups
           you created pass to another member, or are deleted if no one else is in
           them. This cannot be undone.
         </p>
-      </div>
+      </section>
     </div>
   );
 }
@@ -289,11 +314,11 @@ function SettingCard({
   children: React.ReactNode;
 }) {
   return (
-    <div className="relative overflow-hidden rounded-xl border border-zinc-800/80 bg-gradient-to-b from-zinc-900/60 to-zinc-950/40 p-5 backdrop-blur-sm">
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-brand-500/40 to-transparent" />
-      <h3 className="text-sm font-semibold text-zinc-100">{title}</h3>
-      <p className="mb-3 mt-0.5 max-w-prose text-xs text-zinc-500">{description}</p>
+    <section aria-label={title} className="glass relative overflow-hidden rounded-2xl p-5">
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-brand-400/50 to-transparent" />
+      <h3 className="text-base font-semibold text-zinc-100">{title}</h3>
+      <p className="mb-4 mt-0.5 max-w-prose text-xs leading-relaxed text-zinc-400">{description}</p>
       {children}
-    </div>
+    </section>
   );
 }

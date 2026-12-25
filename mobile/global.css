@@ -1,3 +1,66 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/*
+ * Neutral palette for both appearances — see tailwind.config.js for which
+ * classes read these. Values are bare "R G B" channels (no rgb(), no alpha):
+ * Tailwind adds the alpha from the class, e.g. bg-zinc-950/60.
+ *
+ * NativeWind 4 takes :root as the light values and the prefers-color-scheme
+ * block as dark; the scheme comes from the phone (app.json
+ * userInterfaceStyle "automatic").
+ *
+ * Contrast was checked against the worst likely backdrop in each scheme: a
+ * glass pane over the brightest part of the aurora, a bg-zinc-950/60 card,
+ * a bg-white/[0.06] panel and the bare page.
+ *   light: tz-100 ≥ 13:1, tz-400 ≥ 7:1, tz-500 ≥ 4.8:1, tz-600 ≥ 3.5:1
+ *   dark:  tz-400 ≥ 4.7:1, tz-500 ≥ 3.4:1, tz-600 ≥ 3.3:1 (≥ 4.7:1 on cards)
+ */
+
+/* Light: pale Liquid Glass. */
+:root {
+  /* Ink (text-zinc-50…700). */
+  --tz-50: 11 12 20;
+  --tz-100: 18 19 29;
+  --tz-200: 31 33 48;
+  --tz-300: 47 50 69;
+  --tz-400: 61 65 86;
+  --tz-500: 85 89 112;
+  --tz-600: 107 111 134;
+  --tz-700: 138 142 163;
+
+  /* Surfaces (bg/border zinc-700…950): white frost and pale greys. */
+  --sz-700: 201 204 218;
+  --sz-800: 228 230 239;
+  --sz-900: 251 251 254;
+  --sz-950: 255 255 255;
+
+  /* Translucent white: a cool-grey tint for fills, a dark hairline for borders. */
+  --frost: 112 116 150;
+  --line: 30 34 70;
+}
+
+/* Dark: Tailwind's zinc, as the app has always looked. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --tz-50: 250 250 250;
+    --tz-100: 244 244 245;
+    --tz-200: 228 228 231;
+    --tz-300: 212 212 216;
+    /* 400–600 lifted from zinc (#a1a1aa, #71717a, #52525b), which fell
+       under 4.5:1 / 3:1 on glass over the aurora. */
+    --tz-400: 176 176 186;
+    --tz-500: 148 148 160;
+    --tz-600: 133 133 143;
+    --tz-700: 63 63 70;
+
+    --sz-700: 63 63 70;
+    --sz-800: 39 39 42;
+    --sz-900: 24 24 27;
+    --sz-950: 9 9 11;
+
+    --frost: 255 255 255;
+    --line: 255 255 255;
+  }
+}

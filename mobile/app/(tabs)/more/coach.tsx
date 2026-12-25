@@ -1,31 +1,52 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
+  AccessibilityInfo,
   KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
+  StyleSheet,
   Text,
   View,
 } from "react-native";
 import type { ScrollViewInstance } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
+import { LinearGradient } from "expo-linear-gradient";
+import Animated, {
+  cancelAnimation,
+  Easing,
+  FadeInDown,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withDelay,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from "react-native-reanimated";
 import { useAuth } from "../../../lib/auth";
-import { AppBackground, Input } from "../../../components/ui";
-
+import { AppBackground, BRAND_GRADIENT, Input } from "../../../components/ui";
+import { haptic } from "../../../lib/haptics";
+import { theme, useTheme } from "../../../lib/theme";
 import { Glass } from "../../../components/glass";
+import { EmptyState } from "../../../components/EmptyState";
+import { HeaderButton, ScreenHeader } from "../../../components/screens/ScreenHeader";
+
 type Msg = { role: "user" | "assistant"; content: string };
 
-const STARTERS = [
-  "Where is most of my money going?",
-  "Where can I cut spending?",
-  "Am I on track for my budget?",
-  "Which subscriptions should I review?",
+const STARTERS: { icon: string; text: string }[] = [
+  { icon: "🧭", text: "Where is most of my money going?" },
+  { icon: "✂️", text: "Where can I cut spending?" },
+  { icon: "🎯", text: "Am I on track for my budget?" },
+  { icon: "🔁", text: "Which subscriptions should I review?" },
 ];
 
 export default function CoachScreen() {
+  const theme = useTheme();
   const { authFetch } = useAuth();
   const router = useRouter();
+  const reduce = useReducedMotion();
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
@@ -39,7 +60,7 @@ export default function CoachScreen() {
     setMessages(next);
     setInput("");
     setSending(true);
-    setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 50);
+    setTimeout(() => scrollRef.current?.scrollToEnd({ animated: !reduce }), 50);
     try {
       const res = await authFetch("/api/projects/expense-tracker/coach", {
         method: "POST",
@@ -49,87 +70,203 @@ export default function CoachScreen() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Coach is unavailable");
       setMessages((m) => [...m, { role: "assistant", content: data.reply }]);
+      AccessibilityInfo.announceForAccessibility(`Coach: ${data.reply}`);
     } catch (e) {
-      setMessages((m) => [
-        ...m,
-        { role: "assistant", content: e instanceof Error ? e.message : "Coach is unavailable" },
-      ]);
+      const msg = e instanceof Error ? e.message : "Coach is unavailable";
+      setMessages((m) => [...m, { role: "assistant", content: msg }]);
+      AccessibilityInfo.announceForAccessibility(msg);
     } finally {
       setSending(false);
-      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 50);
+      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: !reduce }), 50);
     }
   }
+
+  const canSend = !sending && input.trim().length > 0;
 
   return (
     <SafeAreaView className="flex-1" edges={["top"]}>
       <AppBackground />
-      <View className="flex-row items-center gap-2 px-5 pb-2 pt-2">
-        <Pressable onPress={() => router.back()} hitSlop={8}><Text className="text-2xl text-zinc-400">‹</Text></Pressable>
-        <View>
-          <Text className="text-xl font-bold text-zinc-50">✨ Coach</Text>
-          <Text className="text-[11px] text-zinc-500">Answers from your own numbers</Text>
-        </View>
-      </View>
+      <ScreenHeader
+        title="✨ Coach"
+        subtitle="Answers from your own numbers"
+        onBack={() => router.back()}
+        right={
+          messages.length > 0 && !sending ? (
+            <HeaderButton label="New chat" onPress={() => setMessages([])} />
+          ) : undefined
+        }
+      />
 
       <KeyboardAvoidingView
         className="flex-1"
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         keyboardVerticalOffset={Platform.OS === "ios" ? 80 : 0}
       >
-        <ScrollView ref={scrollRef} contentContainerStyle={{ padding: 16, gap: 10 }}>
+        <ScrollView ref={scrollRef} contentContainerStyle={{ padding: 16, gap: 10 }} keyboardShouldPersistTaps="handled">
           {messages.length === 0 ? (
-            <View className="items-center gap-4 py-10">
-              <Text className="text-3xl">✨</Text>
-              <Text className="px-6 text-center text-sm text-zinc-400">
-                Ask about your spending, budgets, or where to save. I only use your own data.
+            <View style={{ gap: 10 }}>
+              <EmptyState
+                emoji="✨"
+                title="Ask your money coach"
+                text="Ask about your spending, budgets or where to save. I only look at your own data."
+                tone={theme.accent.violet}
+              />
+              <Text
+                style={{
+                  color: theme.ink.muted,
+                  fontSize: 11,
+                  fontWeight: "700",
+                  letterSpacing: 0.9,
+                  textTransform: "uppercase",
+                  paddingHorizontal: 4,
+                }}
+              >
+                Try one of these
               </Text>
-              <View className="gap-2">
-                {STARTERS.map((s) => (
-                  <Pressable key={s} onPress={() => send(s)} className="rounded-full border border-white/10 bg-zinc-900/40 px-4 py-2">
-                    <Text className="text-xs text-zinc-300">{s}</Text>
-                  </Pressable>
-                ))}
-              </View>
+              {STARTERS.map((s) => (
+                <Pressable
+                  key={s.text}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Ask: ${s.text}`}
+                  onPress={() => {
+                    haptic.select();
+                    send(s.text);
+                  }}
+                  style={({ pressed }) => ({ transform: [{ scale: pressed && !reduce ? 0.98 : 1 }] })}
+                >
+                  <Glass radius={theme.radius.md} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14, minHeight: 52 }}>
+                    <Text allowFontScaling={false} style={{ fontSize: 18 }}>{s.icon}</Text>
+                    <Text style={{ flex: 1, color: theme.ink.primary, fontSize: 14 }}>{s.text}</Text>
+                    <Text style={{ color: theme.ink.muted, fontSize: 18 }}>›</Text>
+                  </Glass>
+                </Pressable>
+              ))}
             </View>
           ) : (
             messages.map((m, i) => (
-              <View key={i} className={m.role === "user" ? "items-end" : "items-start"}>
-                <View
-                  className={`max-w-[85%] rounded-2xl px-4 py-2.5 ${m.role === "user" ? "bg-brand-600" : "border border-white/10 bg-white/[0.05]"}`}
-                >
-                  <Text className={m.role === "user" ? "text-sm text-white" : "text-sm text-zinc-200"}>{m.content}</Text>
-                </View>
-              </View>
+              <Animated.View
+                key={i}
+                entering={reduce ? undefined : FadeInDown.duration(260)}
+                style={{ alignItems: m.role === "user" ? "flex-end" : "flex-start" }}
+              >
+                {m.role === "user" ? (
+                  <View style={{ maxWidth: "85%", borderRadius: 20, borderBottomRightRadius: 6, overflow: "hidden" }}>
+                    <LinearGradient
+                      colors={BRAND_GRADIENT}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                      style={StyleSheet.absoluteFill}
+                    />
+                    <Text
+                      accessibilityLabel={`You: ${m.content}`}
+                      style={{ color: "#fff", fontSize: 15, lineHeight: 21, paddingHorizontal: 14, paddingVertical: 10 }}
+                    >
+                      {m.content}
+                    </Text>
+                  </View>
+                ) : (
+                  <Glass radius={20} style={{ maxWidth: "88%", borderBottomLeftRadius: 6, paddingHorizontal: 14, paddingVertical: 10 }}>
+                    <Text
+                      accessibilityLabel={`Coach: ${m.content}`}
+                      style={{ color: theme.ink.primary, fontSize: 15, lineHeight: 21 }}
+                    >
+                      {m.content}
+                    </Text>
+                  </Glass>
+                )}
+              </Animated.View>
             ))
           )}
           {sending && (
-            <View className="items-start">
-              <Glass className="px-4 py-2.5">
-                <Text className="text-sm text-zinc-500">Thinking…</Text>
+            <View style={{ alignItems: "flex-start" }}>
+              <Glass radius={20} style={{ borderBottomLeftRadius: 6, paddingHorizontal: 16, paddingVertical: 14 }}>
+                <TypingDots />
               </Glass>
             </View>
           )}
         </ScrollView>
 
-        <View className="flex-row items-center gap-2 border-t border-white/10 p-3">
-          <Input
-            value={input}
-            onChangeText={setInput}
-            onSubmitEditing={() => send(input)}
-            placeholder="Ask your coach…"
-            placeholderTextColor="#71717a"
-            editable={!sending}
-            className="flex-1 rounded-xl border border-white/10 bg-zinc-950/60 px-3 py-2.5 text-zinc-100"
-          />
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 10 }}>
+          <Glass native radius={theme.radius.pill} style={{ flex: 1, minHeight: 46, paddingHorizontal: 16, justifyContent: "center" }}>
+            <Input
+              value={input}
+              onChangeText={setInput}
+              onSubmitEditing={() => send(input)}
+              placeholder="Ask your coach…"
+              accessibilityLabel="Message to coach"
+              editable={!sending}
+              returnKeyType="send"
+              className="py-2.5 text-[15px] text-zinc-100"
+            />
+          </Glass>
           <Pressable
-            onPress={() => send(input)}
-            disabled={sending || !input.trim()}
-            className={`rounded-xl bg-brand-600 px-4 py-2.5 ${sending || !input.trim() ? "opacity-50" : ""}`}
+            accessibilityRole="button"
+            accessibilityLabel="Send"
+            accessibilityState={{ disabled: !canSend }}
+            onPress={() => {
+              haptic.press();
+              send(input);
+            }}
+            disabled={!canSend}
+            style={{ width: 46, height: 46, borderRadius: 23, overflow: "hidden", opacity: canSend ? 1 : 0.45 }}
           >
-            <Text className="text-sm font-semibold text-white">Send</Text>
+            <LinearGradient
+              colors={BRAND_GRADIENT}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={[StyleSheet.absoluteFill, { alignItems: "center", justifyContent: "center" }]}
+            >
+              <Text allowFontScaling={false} style={{ color: "#fff", fontSize: 20, fontWeight: "800", marginTop: -2 }}>↑</Text>
+            </LinearGradient>
           </Pressable>
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
+  );
+}
+
+/** Three dots that pulse in turn while the coach writes; still under reduced motion. */
+function TypingDots() {
+  return (
+    <View
+      accessible
+      accessibilityLabel="Coach is thinking"
+      accessibilityLiveRegion="polite"
+      style={{ flexDirection: "row", gap: 6, alignItems: "center", height: 10 }}
+    >
+      {[0, 1, 2].map((i) => (
+        <Dot key={i} delay={i * 160} />
+      ))}
+    </View>
+  );
+}
+
+function Dot({ delay }: { delay: number }) {
+  const theme = useTheme();
+  const reduce = useReducedMotion();
+  const t = useSharedValue(0);
+  useEffect(() => {
+    if (reduce) return;
+    t.value = withDelay(
+      delay,
+      withRepeat(
+        withSequence(
+          withTiming(1, { duration: 320, easing: Easing.out(Easing.quad) }),
+          withTiming(0, { duration: 320, easing: Easing.in(Easing.quad) })
+        ),
+        -1,
+        false
+      )
+    );
+    return () => cancelAnimation(t);
+  }, [reduce, delay, t]);
+  const style = useAnimatedStyle(() => ({
+    opacity: 0.35 + 0.65 * t.value,
+    transform: [{ translateY: -3 * t.value }],
+  }));
+  return (
+    <Animated.View
+      style={[{ width: 8, height: 8, borderRadius: 4, backgroundColor: theme.ink.secondary }, style]}
+    />
   );
 }

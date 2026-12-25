@@ -62,3 +62,64 @@ export function personalVsGroupSlices(summary: {
     },
   ].filter((d) => d.value > 0);
 }
+
+// One emoji per category, shared with the app (mobile/lib/colors.ts) so a
+// category reads the same on both. Income categories are listed too: an
+// income row is shown with the same badge.
+const CATEGORY_ICONS: Record<string, string> = {
+  "Food & Groceries": "🛒",
+  "Dining Out & Delivery": "🍔",
+  "Rent & Housing": "🏠",
+  "Home & Household": "🧹",
+  Utilities: "💡",
+  "Mobile & Internet": "📶",
+  Transport: "🚕",
+  Fuel: "⛽",
+  "Travel & Trips": "✈️",
+  Shopping: "🛍️",
+  "Clothing & Footwear": "👕",
+  "Electronics & Gadgets": "📱",
+  "Cosmetics & Personal Care": "💄",
+  Health: "💊",
+  "Fitness & Sports": "🏋️",
+  Insurance: "🛡️",
+  Education: "🎓",
+  "Kids & Family": "👨‍👩‍👧",
+  Pets: "🐾",
+  Entertainment: "🎬",
+  Subscriptions: "🔁",
+  "EMI & Loans": "🏦",
+  "Taxes & Fees": "🧾",
+  "Gifts & Donations": "🎁",
+  Miscellaneous: "✨",
+  Other: "✨",
+  Settlement: "🤝",
+  Salary: "💼",
+  Business: "🏢",
+  Investments: "📈",
+  Freelance: "💻",
+  Gifts: "🎁",
+  Refunds: "↩️",
+};
+
+export function categoryIcon(category: string): string {
+  return CATEGORY_ICONS[category] ?? "🏷️";
+}
+
+// Group activity timeline: GroupActivityDoc.kind in modules/expense-tracker/models.ts.
+const ACTIVITY_ICONS: Record<string, string> = {
+  "expense-added": "➕",
+  "expense-edited": "✏️",
+  "expense-removed": "🗑️",
+  payment: "💸",
+  settled: "✅",
+  reopened: "↩️",
+  "member-joined": "👋",
+  "member-left": "🚪",
+  "member-removed": "🚫",
+  "guest-added": "🙋",
+};
+
+export function activityIcon(kind: string): string {
+  return ACTIVITY_ICONS[kind] ?? "•";
+}

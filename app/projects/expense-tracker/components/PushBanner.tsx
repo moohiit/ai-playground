@@ -46,27 +46,36 @@ export function PushBanner() {
     <div
       role="region"
       aria-label="Turn on notifications"
-      className="flex flex-col gap-3 rounded-xl border border-brand-500/30 bg-brand-500/10 p-4 sm:flex-row sm:items-center"
+      className="glass splitzy-pop-in relative flex flex-col gap-3 overflow-hidden rounded-[22px] p-4 sm:flex-row sm:items-center sm:gap-4"
     >
-      <span className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-brand-500/30 bg-brand-500/10 text-brand-300 sm:inline-flex">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-          <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-        </svg>
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium text-zinc-100">Know when your groups change</p>
-        <p className="mt-0.5 text-xs leading-5 text-zinc-400">
-          Get a notification in this browser when someone adds an expense, pays you back or reminds
-          you, even when Splitzy isn’t open. You can turn it off any time in Settings.
-        </p>
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -left-10 -top-14 h-36 w-36 rounded-full bg-brand-500/20 blur-2xl"
+      />
+      <div className="relative flex min-w-0 flex-1 items-start gap-3 sm:items-center">
+        <span
+          aria-hidden="true"
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-brand-500 to-fuchsia-500 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_8px_20px_-10px_rgba(139,124,255,0.8)]"
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+            <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+          </svg>
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold text-zinc-50">Know when your groups change</p>
+          <p className="mt-0.5 text-xs leading-5 text-zinc-400">
+            Get a notification in this browser when someone adds an expense, pays you back or reminds
+            you, even when Splitzy isn’t open. You can turn it off any time in Settings.
+          </p>
+        </div>
       </div>
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="relative grid shrink-0 grid-cols-2 gap-2 sm:flex sm:items-center">
         <button
           type="button"
           onClick={dismiss}
           disabled={busy}
-          className="rounded-lg px-3 py-2 text-sm text-zinc-400 transition-colors hover:text-zinc-100 disabled:opacity-50"
+          className="min-h-[44px] rounded-xl px-4 text-sm font-medium text-zinc-300 transition-colors hover:bg-white/[0.06] hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/60 disabled:opacity-50"
         >
           Not now
         </button>
@@ -79,7 +88,8 @@ export function PushBanner() {
             dismiss();
           }}
           disabled={busy}
-          className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-brand-500 disabled:opacity-50"
+          aria-busy={busy}
+          className="min-h-[44px] rounded-xl bg-brand-600 px-5 text-sm font-semibold text-white transition-transform active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 disabled:opacity-50"
         >
           {busy ? "Working…" : "Turn on"}
         </button>

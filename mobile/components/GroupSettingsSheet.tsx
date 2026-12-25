@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import type { Group, KnownPerson, Member } from "../lib/types";
 import { Input } from "./ui";
+import { Avatar } from "./Avatar";
 
 /** "A", "A and B", "A, B and C". */
 function joinNames(names: string[]): string {
@@ -128,15 +129,20 @@ export function GroupSettingsSheet({
             accessibilityLabel="Close group settings"
           />
           <View
-            className="rounded-t-3xl border-t border-white/10 bg-zinc-950 px-5 pb-10 pt-5"
+            className="rounded-t-3xl border-t border-white/15 bg-zinc-950 px-5 pb-10 pt-2.5"
             style={{ maxHeight: "88%" }}
           >
+            <View
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+              className="mb-3 h-1.5 w-10 self-center rounded-full bg-white/20"
+            />
             <View className="mb-4 flex-row items-center justify-between">
               <Text className="text-base font-bold text-zinc-100">
                 Group settings
               </Text>
               <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button">
-                <Text className="text-sm font-semibold text-brand-400">Done</Text>
+                <Text className="text-sm font-semibold text-brand-300">Done</Text>
               </Pressable>
             </View>
 
@@ -180,7 +186,15 @@ export function GroupSettingsSheet({
                         } ${m.isActive ? "" : "opacity-60"}`}
                       >
                       <View className="flex-row items-center gap-2">
-                        <Text className="shrink text-sm text-zinc-200" numberOfLines={1}>
+                        <Avatar
+                          name={m.name}
+                          seed={m.userId}
+                          size="md"
+                          guest={m.isGuest}
+                          decorative
+                          style={{ marginRight: 4 }}
+                        />
+                        <Text className="shrink text-sm text-zinc-100" numberOfLines={1}>
                           {m.name}
                           {m.userId === userId ? " (you)" : ""}
                         </Text>
@@ -219,7 +233,9 @@ export function GroupSettingsSheet({
                               setClaimFor(m.userId);
                               setClaimEmail("");
                             }}
-                            className={`rounded-md border border-brand-500/40 bg-brand-500/10 px-2 py-0.5 ${
+                            hitSlop={8}
+                            accessibilityRole="button"
+                            className={`rounded-full border border-brand-500/40 bg-brand-500/10 px-2.5 py-1 ${
                               canRemove ? "" : "ml-auto"
                             }`}
                             accessibilityLabel={`Invite ${m.name} to Splitzy`}
@@ -311,10 +327,13 @@ export function GroupSettingsSheet({
                           onChangeNewMember(p.email);
                           onMemberFocusChange(false);
                         }}
-                        className={`flex-row items-center justify-between px-3 py-2.5 ${
+                        accessibilityRole="button"
+                        accessibilityLabel={`Invite ${p.name}, ${p.email}`}
+                        className={`flex-row items-center justify-between gap-3 px-3 py-2.5 ${
                           i > 0 ? "border-t border-white/5" : ""
                         }`}
                       >
+                        <Avatar name={p.name} seed={p.userId} size="sm" decorative />
                         <View className="flex-1">
                           <Text className="text-[13px] text-zinc-200">{p.name}</Text>
                           <Text className="text-[11px] text-zinc-500" numberOfLines={1}>

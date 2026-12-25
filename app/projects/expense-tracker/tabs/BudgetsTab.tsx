@@ -1,13 +1,27 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { cn } from "../../../../lib/utils";
 import { useAuth } from "../../../../lib/authContext";
 import { CATEGORIES } from "../../../../modules/expense-tracker/schemas";
 import { formatMoney } from "../../../../modules/expense-tracker/currencies";
-import { categoryColor } from "../colors";
 import { getBaseCurrency } from "../prefs";
 import { confirmDialog } from "../dialog";
+import {
+  CategoryBadge,
+  EmptyState,
+  Ring,
+  RowMenu,
+  Skeleton,
+  categoryIcon,
+  headlineMoney,
+} from "../ui";
+import { ActionButton, FormPanel, ListLabel } from "../components/tabs/TabChrome";
+import {
+  cameInUnderBudget,
+  celebrateUnderBudgetOnce,
+  useCurrentMonth,
+} from "../components/tabs/monthCelebration";
 
 type BudgetItem = {
   _id: string;
@@ -21,15 +35,19 @@ type BudgetItem = {
   status: "ok" | "warn" | "over";
 };
 
-const STATUS_COLOR: Record<BudgetItem["status"], string> = {
-  ok: "bg-emerald-500",
-  warn: "bg-amber-500",
-  over: "bg-red-500",
+const OWED = "#5cf2b5";
+const OWE = "#ff6b8a";
+
+// Calm brand arc while on track, amber near the limit, rose once it's hit.
+const RING_COLORS: Record<BudgetItem["status"], [string, string]> = {
+  ok: ["#8b7cff", "#5ee7ff"],
+  warn: ["#ffc46b", "#ff9b6b"],
+  over: [OWE, "#ff8fab"],
 };
 const STATUS_TEXT: Record<BudgetItem["status"], string> = {
-  ok: "text-emerald-400",
-  warn: "text-amber-400",
-  over: "text-red-400",
+  ok: "text-[#5cf2b5]",
+  warn: "text-amber-300",
+  over: "text-[#ff8fab]",
 };
 
 function monthLabel(m: string) {
@@ -40,40 +58,68 @@ function monthLabel(m: string) {
     timeZone: "UTC",
   });
 }
+function monthName(m: string) {
+  const [y, mo] = m.split("-").map(Number);
+  return new Date(Date.UTC(y, mo - 1, 1)).toLocaleDateString("en-US", {
+    month: "long",
+    timeZone: "UTC",
+  });
+}
 function shiftMonth(m: string, delta: number) {
   const [y, mo] = m.split("-").map(Number);
   const d = new Date(Date.UTC(y, mo - 1 + delta, 1));
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 }
-function thisMonth() {
-  // LOCAL month — with getUTC* an IST user opening this on the 1st before
-  // 05:30 landed on the previous month (and "next" was disabled for the
-  // actual current month).
+/** Days left in the current local month, counting today. */
+function daysLeftThisMonth() {
   const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  return last - d.getDate() + 1;
 }
 
 export function BudgetsTab() {
-  const { authFetch } = useAuth();
-  const [month, setMonth] = useState(thisMonth());
+  const { authFetch, user } = useAuth();
+  // LOCAL month — with getUTC* an IST user opening this on the 1st before
+  // 05:30 landed on the previous month (and "next" was disabled for the
+  // actual current month). The hook also flips it when the month ends.
+  const currentMonth = useCurrentMonth();
+  const [month, setMonth] = useState(currentMonth);
   const [budgets, setBudgets] = useState<BudgetItem[]>([]);
+  // The month the loaded budgets belong to, and its total personal spend.
+  const [loaded, setLoaded] = useState<{ month: string; totalSpent: number } | null>(null);
   const [base, setBase] = useState("INR");
   const [loading, setLoading] = useState(true);
   const [showAdd, setShowAdd] = useState(false);
   // Set while the form is editing an existing budget rather than adding one.
   const [editing, setEditing] = useState<BudgetItem | null>(null);
+  // Months can be stepped faster than they load; only the latest answer lands.
+  const requestRef = useRef(0);
 
   const load = useCallback(async () => {
+    const request = ++requestRef.current;
     setLoading(true);
-    const res = await authFetch(`/api/projects/expense-tracker/budgets?month=${month}`);
-    const data = await res.json().catch(() => ({}));
-    setBudgets(data.budgets ?? []);
-    setLoading(false);
+    try {
+      const res = await authFetch(`/api/projects/expense-tracker/budgets?month=${month}`);
+      const data = await res.json().catch(() => ({}));
+      if (request !== requestRef.current) return;
+      setBudgets(data.budgets ?? []);
+      setLoaded(
+        res.ok
+          ? { month, totalSpent: typeof data.totalSpent === "number" ? data.totalSpent : 0 }
+          : null
+      );
+    } catch {
+      // network failure — keep the last list
+    } finally {
+      if (request === requestRef.current) setLoading(false);
+    }
   }, [authFetch, month]);
 
+  // Also reload when the month rolls over, so a view left open on the month
+  // that just ended shows its final numbers.
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, currentMonth]);
 
   useEffect(() => {
     getBaseCurrency(authFetch).then(setBase);
@@ -82,41 +128,94 @@ export function BudgetsTab() {
   const overall = budgets.find((b) => b.scope === "overall");
   const categoryBudgets = budgets.filter((b) => b.scope === "category");
   const usedCategories = new Set(categoryBudgets.map((b) => b.category));
+  const isCurrent = month === currentMonth;
+  const finished = month < currentMonth;
 
-  async function handleDelete(id: string) {
-    if (!await confirmDialog("Delete this budget?")) return;
-    await authFetch(`/api/projects/expense-tracker/budgets/${id}`, { method: "DELETE" });
+  const underBudget =
+    !loading &&
+    loaded?.month === month &&
+    cameInUnderBudget(month, currentMonth, budgets, loaded.totalSpent);
+
+  const userId = user?.userId;
+  useEffect(() => {
+    if (underBudget && userId) celebrateUnderBudgetOnce(userId, month, monthName(month));
+  }, [underBudget, userId, month]);
+
+  function openAdd() {
+    setEditing(null);
+    setShowAdd(true);
+  }
+  function openEdit(b: BudgetItem) {
+    setEditing(b);
+    setShowAdd(true);
+  }
+
+  async function handleDelete(b: BudgetItem) {
+    const name = b.scope === "overall" ? "your overall monthly budget" : `the ${b.category} budget`;
+    if (!await confirmDialog(`Delete ${name}? Your spending stays as it is.`)) return;
+    await authFetch(`/api/projects/expense-tracker/budgets/${b._id}`, { method: "DELETE" });
     load();
   }
+
+  const menuFor = (b: BudgetItem, title: string) => (
+    <RowMenu
+      label={`Actions for the ${title} budget`}
+      title={`${title} budget`}
+      items={[
+        { label: "Change limit", icon: "✏️", onSelect: () => openEdit(b) },
+        { label: "Delete budget", icon: "🗑️", destructive: true, onSelect: () => handleDelete(b) },
+      ]}
+    />
+  );
 
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <ArrowBtn onClick={() => setMonth((m) => shiftMonth(m, -1))} dir="left" />
-          <div className="min-w-[150px] text-center text-sm font-semibold text-zinc-100">
-            {monthLabel(month)}
+        <div className="flex items-center gap-1">
+          <ArrowBtn
+            onClick={() => setMonth((m) => shiftMonth(m, -1))}
+            dir="left"
+            label={`Previous month, ${monthLabel(shiftMonth(month, -1))}`}
+          />
+          <div className="min-w-[150px] text-center">
+            <h2 className="text-base font-semibold text-zinc-50" aria-live="polite">
+              {monthLabel(month)}
+            </h2>
+            {underBudget && (
+              <span
+                className="splitzy-pop-in mt-1 inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold text-[#5cf2b5]"
+                style={{
+                  borderColor: "rgba(92, 242, 181, 0.45)",
+                  background: "rgba(92, 242, 181, 0.12)",
+                  boxShadow: "0 0 18px -4px rgba(92, 242, 181, 0.55)",
+                }}
+              >
+                Under budget 🎉
+              </span>
+            )}
           </div>
           <ArrowBtn
             onClick={() => setMonth((m) => shiftMonth(m, 1))}
             dir="right"
-            disabled={month >= thisMonth()}
+            disabled={month >= currentMonth}
+            label={`Next month, ${monthLabel(shiftMonth(month, 1))}`}
           />
-          {month !== thisMonth() && (
+          {!isCurrent && (
             <button
-              onClick={() => setMonth(thisMonth())}
-              className="ml-1 rounded-md border border-zinc-800 px-2 py-1 text-[11px] text-zinc-400 hover:text-zinc-200"
+              type="button"
+              onClick={() => setMonth(currentMonth)}
+              className="ml-1 inline-flex min-h-[44px] items-center rounded-xl px-3 text-xs font-medium text-zinc-300 transition-colors hover:bg-white/[0.06] hover:text-zinc-100"
             >
-              This month
+              Back to this month
             </button>
           )}
         </div>
-        <button
-          onClick={() => { setEditing(null); setShowAdd((v) => !v); }}
-          className="rounded-lg border border-brand-500/40 bg-brand-500/15 px-4 py-2 text-sm font-semibold text-brand-300 transition-colors hover:bg-brand-500/25"
+        <ActionButton
+          onClick={() => (showAdd && !editing ? setShowAdd(false) : openAdd())}
+          aria-expanded={showAdd && !editing}
         >
-          + Add budget
-        </button>
+          <span aria-hidden="true">+</span> Add budget
+        </ActionButton>
       </div>
 
       {showAdd && (
@@ -138,39 +237,65 @@ export function BudgetsTab() {
         />
       )}
 
-      {loading ? (
-        <div className="grid gap-3">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className="h-24 animate-pulse rounded-xl border border-zinc-800/60 bg-zinc-900/30" />
-          ))}
-        </div>
+      {loading && budgets.length === 0 ? (
+        <BudgetsSkeleton />
       ) : budgets.length === 0 ? (
-        <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/40 p-12 text-center text-sm text-zinc-400">
-          No budgets yet. Add an overall monthly cap or per-category budgets to track overspending.
+        <div className="glass rounded-[28px]">
+          <EmptyState
+            icon="🎯"
+            title="No budgets yet"
+            text="Set a monthly cap, or one per category like Groceries or Dining Out. We'll warn you at 80% so there are no surprises."
+            action={showAdd ? undefined : { label: "Set a monthly budget", onClick: openAdd }}
+          />
         </div>
       ) : (
-        <div className="flex flex-col gap-4">
-          {overall && (
-            <BudgetCard
+        <div
+          className={cn(
+            "flex flex-col gap-5 transition-opacity duration-200",
+            loading && "opacity-60"
+          )}
+          aria-busy={loading || undefined}
+        >
+          {overall ? (
+            <OverallCard
               budget={overall}
               base={base}
-              onEdit={() => { setEditing(overall); setShowAdd(true); }}
-              onDelete={() => handleDelete(overall._id)}
-              highlight
+              month={month}
+              isCurrent={isCurrent}
+              finished={finished}
+              underBudget={underBudget}
+              menu={menuFor(overall, "overall")}
             />
+          ) : (
+            <button
+              type="button"
+              onClick={openAdd}
+              className="glass flex min-h-[64px] items-center gap-3 rounded-2xl px-5 py-4 text-left transition-transform active:scale-[0.99] motion-reduce:active:scale-100"
+              style={{ borderStyle: "dashed" }}
+            >
+              <span aria-hidden="true" className="text-2xl">🎯</span>
+              <span>
+                <span className="block text-sm font-semibold text-zinc-100">Add an overall cap</span>
+                <span className="block text-xs text-zinc-400">
+                  One limit for everything you spend in a month.
+                </span>
+              </span>
+            </button>
           )}
           {categoryBudgets.length > 0 && (
-            <div className="grid gap-3 sm:grid-cols-2">
-              {categoryBudgets.map((b) => (
-                <BudgetCard
-                  key={b._id}
-                  budget={b}
-                  base={base}
-                  onEdit={() => { setEditing(b); setShowAdd(true); }}
-                  onDelete={() => handleDelete(b._id)}
-                />
-              ))}
-            </div>
+            <section className="flex flex-col gap-3">
+              <ListLabel>By category</ListLabel>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {categoryBudgets.map((b) => (
+                  <CategoryBudgetCard
+                    key={b._id}
+                    budget={b}
+                    base={base}
+                    menu={menuFor(b, b.category ?? "category")}
+                  />
+                ))}
+              </div>
+            </section>
           )}
         </div>
       )}
@@ -178,72 +303,178 @@ export function BudgetsTab() {
   );
 }
 
-function BudgetCard({
+function OverallCard({
   budget: b,
   base,
-  onEdit,
-  onDelete,
-  highlight,
+  month,
+  isCurrent,
+  finished,
+  underBudget,
+  menu,
 }: {
   budget: BudgetItem;
   base: string;
-  onEdit: () => void;
-  onDelete: () => void;
-  highlight?: boolean;
+  month: string;
+  isCurrent: boolean;
+  finished: boolean;
+  underBudget: boolean;
+  menu: React.ReactNode;
 }) {
-  const title = b.scope === "overall" ? "Overall" : b.category ?? "Category";
-  const color = b.scope === "category" && b.category ? categoryColor(b.category) : undefined;
-  const widthPct = Math.min(100, Math.round(b.pct * 100));
+  const titleId = useId();
+  const pct = Math.round(b.pct * 100);
+  // "over" starts at 100%, so the limit can be reached with nothing over it.
+  const over = b.status === "over";
+  const overBy = Math.max(0, -b.remaining);
+  const daysLeft = daysLeftThisMonth();
+
+  let note: string;
+  if (finished) {
+    note = underBudget
+      ? `You stayed under budget in ${monthName(month)}. Nicely done!`
+      : over
+        ? `${monthName(month)} ${
+            overBy > 0 ? `went ${headlineMoney(overBy, base)} over` : "hit the limit"
+          }. Every month is a fresh start.`
+        : `${monthName(month)} is closed.`;
+  } else if (over) {
+    note = "You've reached the limit. Go easy on the extras until the 1st.";
+  } else if (isCurrent) {
+    const perDay = b.remaining / daysLeft;
+    note =
+      daysLeft === 1
+        ? `${headlineMoney(b.remaining, base)} to spend on the last day of the month.`
+        : `About ${headlineMoney(perDay, base)} a day for the ${daysLeft} days left.`;
+  } else {
+    note = `${pct}% of the limit used.`;
+  }
+
+  return (
+    <section
+      aria-labelledby={titleId}
+      className="glass relative overflow-hidden rounded-[28px] p-5 sm:p-6"
+    >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-24 left-1/2 h-64 w-64 -translate-x-1/2 rounded-full opacity-50 blur-3xl sm:left-32"
+        style={{
+          background: `radial-gradient(circle, ${
+            over ? "rgba(255,107,138,0.5)" : b.status === "warn" ? "rgba(255,196,107,0.45)" : "rgba(139,124,255,0.5)"
+          }, transparent 70%)`,
+        }}
+      />
+      <div className="absolute right-2 top-2">{menu}</div>
+      <div className="relative flex flex-col items-center gap-5 sm:flex-row sm:gap-8">
+        <Ring
+          value={b.pct}
+          size="lg"
+          colors={RING_COLORS[b.status]}
+          label={`${pct}% of the ${headlineMoney(b.limit, base)} monthly budget spent`}
+        >
+          <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">Spent</span>
+          <span className="text-2xl font-semibold tabular-nums text-white">
+            {headlineMoney(b.spent, base)}
+          </span>
+          <span className="text-xs tabular-nums text-zinc-400">of {headlineMoney(b.limit, base)}</span>
+        </Ring>
+        <div className="min-w-0 flex-1 text-center sm:text-left">
+          <h3 id={titleId} className="text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-400">
+            Monthly budget
+          </h3>
+          <p
+            className={cn(
+              "mt-2 text-3xl font-semibold tabular-nums tracking-tight",
+              over ? "text-[#ff8fab]" : "text-zinc-50"
+            )}
+          >
+            {overBy > 0
+              ? `${headlineMoney(overBy, base)} over`
+              : over
+                ? "Limit reached"
+                : `${headlineMoney(b.remaining, base)} left`}
+          </p>
+          <p className="mt-1.5 text-sm leading-relaxed text-zinc-400">{note}</p>
+          <p className={cn("mt-3 text-xs font-semibold tabular-nums", STATUS_TEXT[b.status])}>
+            {pct}% used
+          </p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function CategoryBudgetCard({
+  budget: b,
+  base,
+  menu,
+}: {
+  budget: BudgetItem;
+  base: string;
+  menu: React.ReactNode;
+}) {
+  const title = b.category ?? "Category";
+  const pct = Math.round(b.pct * 100);
+  const over = b.remaining < 0;
 
   return (
     <div
-      className={cn(
-        "group relative overflow-hidden rounded-xl border bg-gradient-to-b from-zinc-900/60 to-zinc-950/40 p-5",
-        highlight ? "border-brand-500/30" : "border-zinc-800/80"
-      )}
+      className="glass flex items-center gap-4 rounded-2xl py-3 pl-4 pr-2"
+      style={b.status === "over" ? { borderColor: "rgba(255, 107, 138, 0.4)" } : undefined}
     >
-      <div className="flex items-start justify-between">
-        <div className="flex items-center gap-2">
-          {color && <span className="h-2.5 w-2.5 rounded-full" style={{ background: color }} />}
-          <span className="font-semibold text-zinc-100">{title}</span>
-        </div>
-        <div className="flex items-center gap-3">
-          <span className={cn("text-xs font-medium", STATUS_TEXT[b.status])}>
-            {Math.round(b.pct * 100)}%
+      <Ring
+        value={b.pct}
+        size="sm"
+        colors={RING_COLORS[b.status]}
+        label={`${title}: ${pct}% of budget used`}
+      >
+        <CategoryBadge category={title} size="sm" decorative />
+      </Ring>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="truncate font-semibold text-zinc-100">{title}</span>
+          <span className={cn("shrink-0 text-xs font-semibold tabular-nums", STATUS_TEXT[b.status])}>
+            {pct}%
           </span>
-          <button
-            onClick={onEdit}
-            className="text-xs text-zinc-600 opacity-0 transition-opacity hover:text-brand-400 group-hover:opacity-100"
-          >
-            Edit
-          </button>
-          <button
-            onClick={onDelete}
-            className="text-xs text-zinc-600 opacity-0 transition-opacity hover:text-red-400 group-hover:opacity-100"
-          >
-            Delete
-          </button>
         </div>
-      </div>
-
-      <div className="mt-3 flex items-end justify-between">
-        <div className="font-mono text-lg font-bold tabular-nums text-zinc-100">
+        <div className="mt-0.5 text-sm tabular-nums text-zinc-200">
           {formatMoney(b.spent, base)}
-          <span className="ml-1 text-xs font-normal text-zinc-500">of {formatMoney(b.limit, base)}</span>
+          <span className="text-zinc-500"> of {headlineMoney(b.limit, base)}</span>
         </div>
-        <div className={cn("text-xs font-medium", b.remaining < 0 ? "text-red-400" : "text-zinc-400")}>
-          {b.remaining < 0
+        <div className={cn("mt-0.5 text-xs", over ? "text-[#ff8fab]" : "text-zinc-400")}>
+          {over
             ? `${formatMoney(Math.abs(b.remaining), base)} over`
-            : `${formatMoney(b.remaining, base)} left`}
+            : b.status === "warn"
+              ? `Only ${formatMoney(b.remaining, base)} left`
+              : `${formatMoney(b.remaining, base)} left`}
         </div>
       </div>
+      {menu}
+    </div>
+  );
+}
 
-      <div className="mt-2 h-2 overflow-hidden rounded-full bg-zinc-800">
-        <div
-          className={cn("h-full rounded-full transition-all", STATUS_COLOR[b.status])}
-          style={{ width: `${widthPct}%` }}
-        />
+function BudgetsSkeleton() {
+  return (
+    <div role="status" aria-label="Loading budgets" className="flex flex-col gap-5">
+      <div className="glass flex flex-col items-center gap-5 rounded-[28px] p-6 sm:flex-row sm:gap-8">
+        <Skeleton circle className="h-[140px] w-[140px]" />
+        <div className="flex w-full flex-1 flex-col items-center gap-3 sm:items-start">
+          <Skeleton className="h-3 w-28" />
+          <Skeleton className="h-8 w-44 rounded-xl" />
+          <Skeleton className="h-3 w-56" />
+        </div>
       </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {Array.from({ length: 4 }, (_, i) => (
+          <div key={i} className="glass flex items-center gap-4 rounded-2xl p-4">
+            <Skeleton circle className="h-14 w-14" />
+            <div className="flex flex-1 flex-col gap-2">
+              <Skeleton className="h-3.5 w-28" />
+              <Skeleton className="h-3 w-40" />
+            </div>
+          </div>
+        ))}
+      </div>
+      <span className="sr-only">Loading budgets…</span>
     </div>
   );
 }
@@ -276,10 +507,12 @@ function BudgetForm({
   const [amount, setAmount] = useState(editing ? String(editing.limit) : "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const amountId = useId();
+  const categoryId = useId();
 
   async function submit() {
     const amt = parseFloat(amount);
-    if (!amt || amt <= 0) return setError("Enter a valid amount");
+    if (!amt || amt <= 0) return setError("Enter a limit above zero");
     if (scope === "category" && !category) return setError("Pick a category");
     setSaving(true);
     setError(null);
@@ -306,87 +539,109 @@ function BudgetForm({
       );
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
-        throw new Error(d.error ?? "Failed to save budget");
+        throw new Error(d.error ?? "Couldn't save the budget");
       }
       onSaved();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to save budget");
+      setError(e instanceof Error ? e.message : "Couldn't save the budget");
       setSaving(false);
     }
   }
 
+  const field =
+    "w-full min-h-[44px] rounded-xl border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-200 placeholder:text-zinc-500 focus:border-brand-500 focus:outline-none";
+
   return (
-    <div className="relative overflow-hidden rounded-xl border border-zinc-800/80 bg-gradient-to-b from-zinc-900/60 to-zinc-950/40 p-5">
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-brand-500/40 to-transparent" />
-      <div className="mb-4 flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-zinc-100">
-          {editing
-            ? `Edit ${editing.scope === "overall" ? "overall" : editing.category} budget`
-            : "Add monthly budget"}
-        </h3>
-        <button onClick={onClose} className="text-xs text-zinc-500 hover:text-zinc-200">
-          Close
-        </button>
-      </div>
-      <div className="flex flex-col gap-3">
+    <FormPanel
+      title={
+        editing
+          ? `Change the ${editing.scope === "overall" ? "overall" : editing.category} limit`
+          : "New monthly budget"
+      }
+      onClose={onClose}
+    >
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
         {/* Scope is fixed for an existing budget — only the limit changes. */}
         {!editing && (
-          <div className="flex gap-2">
+          <div role="radiogroup" aria-label="Budget type" className="flex gap-2">
             <ScopeBtn active={scope === "overall"} disabled={hasOverall} onClick={() => setScope("overall")}>
-              Overall {hasOverall && "(exists)"}
+              Overall {hasOverall && "(already set)"}
             </ScopeBtn>
             <ScopeBtn active={scope === "category"} onClick={() => setScope("category")}>
-              Category
+              One category
             </ScopeBtn>
           </div>
         )}
 
         {!editing && scope === "category" && (
-          <select
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-            className="rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-200 focus:border-brand-500 focus:outline-none"
-          >
-            {availableCategories.length === 0 ? (
-              <option value="">All categories already have budgets</option>
-            ) : (
-              availableCategories.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))
-            )}
-          </select>
+          <div>
+            <label htmlFor={categoryId} className="mb-1 block text-[11px] uppercase tracking-wider text-zinc-400">
+              Category
+            </label>
+            <div className="flex items-center gap-2">
+              {category && <CategoryBadge category={category} size="md" decorative />}
+              <select
+                id={categoryId}
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className={field}
+              >
+                {availableCategories.length === 0 ? (
+                  <option value="">Every category already has a budget</option>
+                ) : (
+                  availableCategories.map((c) => (
+                    <option key={c} value={c}>
+                      {categoryIcon(c)} {c}
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+          </div>
         )}
 
-        <input
-          type="number"
-          step="0.01"
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-          placeholder="Monthly limit"
-          className="rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-200 placeholder:text-zinc-600 focus:border-brand-500 focus:outline-none"
-        />
+        <div>
+          <label htmlFor={amountId} className="mb-1 block text-[11px] uppercase tracking-wider text-zinc-400">
+            Monthly limit
+          </label>
+          <input
+            id={amountId}
+            type="number"
+            inputMode="decimal"
+            step="0.01"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            placeholder="e.g. 15000"
+            autoFocus={!!editing}
+            className={field}
+          />
+        </div>
 
-        {error && <p className="text-xs text-red-400">{error}</p>}
+        {error && (
+          <p role="alert" className="text-xs text-[#ff8fab]">
+            {error}
+          </p>
+        )}
 
         <div className="flex justify-end gap-2 pt-1">
-          <button
-            onClick={onClose}
-            className="rounded-lg border border-zinc-800 px-4 py-2 text-sm text-zinc-400 hover:border-zinc-700"
-          >
+          <ActionButton variant="glass" onClick={onClose}>
             Cancel
-          </button>
-          <button
-            onClick={submit}
-            disabled={saving || (scope === "category" && availableCategories.length === 0)}
-            className="rounded-lg bg-gradient-to-r from-brand-600 to-brand-500 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50"
+          </ActionButton>
+          <ActionButton
+            type="submit"
+            disabled={saving || (!editing && scope === "category" && availableCategories.length === 0)}
           >
             {saving ? "Saving…" : editing ? "Save limit" : "Add budget"}
-          </button>
+          </ActionButton>
         </div>
-      </div>
-    </div>
+      </form>
+    </FormPanel>
   );
 }
 
@@ -404,13 +659,13 @@ function ScopeBtn({
   return (
     <button
       type="button"
+      role="radio"
+      aria-checked={active}
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        "flex-1 rounded-lg border px-3 py-2 text-xs font-medium transition-all disabled:opacity-40",
-        active
-          ? "border-brand-500/60 bg-brand-500/15 text-brand-400"
-          : "border-zinc-800 bg-zinc-900/40 text-zinc-400 hover:border-zinc-600"
+        "min-h-[44px] flex-1 rounded-xl px-3 py-2 text-sm font-medium transition-all disabled:cursor-not-allowed disabled:opacity-40",
+        active ? "glass-active text-white" : "bg-white/[0.04] text-zinc-400 hover:text-zinc-200"
       )}
     >
       {children}
@@ -418,14 +673,26 @@ function ScopeBtn({
   );
 }
 
-function ArrowBtn({ onClick, dir, disabled }: { onClick: () => void; dir: "left" | "right"; disabled?: boolean }) {
+function ArrowBtn({
+  onClick,
+  dir,
+  disabled,
+  label,
+}: {
+  onClick: () => void;
+  dir: "left" | "right";
+  disabled?: boolean;
+  label: string;
+}) {
   return (
     <button
+      type="button"
       onClick={onClick}
       disabled={disabled}
-      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-800 text-zinc-400 transition-colors hover:border-zinc-600 hover:text-zinc-200 disabled:cursor-not-allowed disabled:opacity-30"
+      aria-label={label}
+      className="glass inline-flex h-11 w-11 items-center justify-center rounded-full text-zinc-300 transition-[transform,color] hover:text-white active:scale-95 disabled:cursor-not-allowed disabled:opacity-30 disabled:active:scale-100 motion-reduce:active:scale-100"
     >
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
         <path d={dir === "left" ? "m15 18-6-6 6-6" : "m9 18 6-6-6-6"} />
       </svg>
     </button>

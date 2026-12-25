@@ -24,7 +24,7 @@ import Animated, {
   withSpring,
 } from "react-native-reanimated";
 import { haptic } from "../lib/haptics";
-import { theme } from "../lib/theme";
+import { theme, useTheme, type Theme } from "../lib/theme";
 
 /**
  * Real Liquid Glass only where iOS 26 offers it — and only when the API is
@@ -71,7 +71,17 @@ function GlassLayer({
   variant = "regular",
   interactive,
   native,
-}: Pick<GlassProps, "radius" | "tint" | "variant" | "interactive" | "native">) {
+  bare,
+}: Pick<GlassProps, "radius" | "tint" | "variant" | "interactive" | "native"> & {
+  /**
+   * Only the lit rim, no frost: for glass laid over a brand gradient in light
+   * mode, where a white fill would wash out the gradient and its white label.
+   */
+  bare?: boolean;
+}) {
+  const t = useTheme();
+  // Over a saturated gradient the dark set's white rim reads in both schemes.
+  if (bare) return <GlassRim radius={radius} t={theme} />;
   if (native && NATIVE_GLASS) {
     return (
       <GlassView
@@ -89,7 +99,7 @@ function GlassLayer({
         <BlurView
           style={StyleSheet.absoluteFill}
           intensity={variant === "clear" ? 24 : 40}
-          tint="systemUltraThinMaterialDark"
+          tint={t.glass.blurTint}
         />
       ) : (
         <View
@@ -97,30 +107,40 @@ function GlassLayer({
             StyleSheet.absoluteFill,
             {
               backgroundColor:
-                native && variant !== "clear" ? theme.glass.fillStrong : theme.glass.fill,
+                native && variant !== "clear" ? t.glass.fillStrong : t.glass.fill,
             },
           ]}
         />
       )}
       {tint ? <View style={[StyleSheet.absoluteFill, { backgroundColor: tint }]} /> : null}
-      {/* The rim: light catching the top edge, fading down the pane. */}
+      <GlassRim radius={radius} t={t} />
+    </View>
+  );
+}
+
+/** The rim: light catching the top edge, fading down the pane, and its outline. */
+function GlassRim({ radius, t }: { radius?: number; t: Theme }) {
+  return (
+    <>
       <LinearGradient
-        colors={["rgba(255,255,255,0.14)", "rgba(255,255,255,0.02)", "rgba(255,255,255,0)"]}
+        pointerEvents="none"
+        colors={t.glass.sheen}
         locations={[0, 0.35, 1]}
-        style={StyleSheet.absoluteFill}
+        style={[StyleSheet.absoluteFill, { borderRadius: radius }]}
       />
       <View
+        pointerEvents="none"
         style={[
           StyleSheet.absoluteFill,
           {
             borderRadius: radius,
             borderWidth: StyleSheet.hairlineWidth * 2,
-            borderColor: theme.glass.stroke,
-            borderTopColor: theme.glass.rim,
+            borderColor: t.glass.stroke,
+            borderTopColor: t.glass.rim,
           },
         ]}
       />
-    </View>
+    </>
   );
 }
 
@@ -172,18 +192,24 @@ export function GlassButton({
   style?: StyleProp<ViewStyle>;
   accessibilityLabel?: string;
 }) {
+  const t = useTheme();
   const reduce = useReducedMotion();
   const scale = useSharedValue(1);
   const animated = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
   const pad = size === "lg" ? 16 : size === "sm" ? 8 : 12;
   const font = size === "lg" ? 15 : size === "sm" ? 12 : 14;
+  // Light glass would frost over the gradient; there it gets only the rim.
+  const bare = prominent && t.scheme === "light";
 
   return (
     <Animated.View style={[animated, { opacity: disabled ? 0.5 : 1 }, style]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel ?? label}
+        accessibilityState={{ disabled: !!disabled }}
         disabled={disabled}
+        // Small and medium buttons are under 44pt tall; the slop makes up the rest.
+        hitSlop={size === "lg" ? undefined : size === "sm" ? 8 : 4}
         onPressIn={() => {
           if (!reduce) scale.value = withSpring(0.96, theme.spring);
         }}
@@ -198,7 +224,7 @@ export function GlassButton({
         <View style={{ borderRadius: theme.radius.pill, overflow: "hidden" }}>
           {prominent ? (
             <LinearGradient
-              colors={[theme.accent.indigo, "#7c3aed", "#db2777"]}
+              colors={t.brandGradient}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
               style={StyleSheet.absoluteFill}
@@ -209,6 +235,7 @@ export function GlassButton({
             variant={prominent ? "clear" : "regular"}
             interactive
             native
+            bare={bare}
           />
           <View
             style={{
@@ -222,7 +249,13 @@ export function GlassButton({
           >
             {icon}
             {label ? (
-              <Text style={{ color: theme.ink.primary, fontWeight: "700", fontSize: font }}>
+              <Text
+                style={{
+                  color: prominent ? t.ink.onAccent : t.ink.primary,
+                  fontWeight: "700",
+                  fontSize: font,
+                }}
+              >
                 {label}
               </Text>
             ) : null}
@@ -246,7 +279,8 @@ export function GlassPill({
   /** Accent colour when active. */
   tone?: string;
 }) {
-  const color = tone ?? theme.accent.violet;
+  const t = useTheme();
+  const color = tone ?? t.accent.violet;
   const body = (
     <Glass
       native
@@ -257,7 +291,7 @@ export function GlassPill({
     >
       <Text
         style={{
-          color: active ? theme.ink.primary : theme.ink.secondary,
+          color: active ? t.ink.primary : t.ink.secondary,
           fontSize: 12,
           fontWeight: active ? "700" : "500",
         }}
@@ -271,6 +305,8 @@ export function GlassPill({
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected: !!active }}
+      // The capsule is about 30pt tall; reach 44 without changing its look.
+      hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
       onPress={() => {
         haptic.select();
         onPress();
@@ -294,6 +330,8 @@ export function GlassSegmented<T extends string>({
   value: T;
   onChange: (id: T) => void;
 }) {
+  const t = useTheme();
+  const light = t.scheme === "light";
   return (
     <Glass native radius={theme.radius.pill} style={{ padding: 4 }}>
       <View style={{ flexDirection: "row", gap: 4 }}>
@@ -304,25 +342,30 @@ export function GlassSegmented<T extends string>({
               key={o.id}
               accessibilityRole="tab"
               accessibilityState={{ selected: on }}
+              hitSlop={{ top: 4, bottom: 4 }}
               onPress={() => {
                 if (!on) haptic.select();
                 onChange(o.id);
               }}
-              style={{
-                flex: 1,
-                borderRadius: theme.radius.pill,
-                paddingVertical: 9,
-                backgroundColor: on ? "rgba(255,255,255,0.16)" : "transparent",
-                borderWidth: on ? StyleSheet.hairlineWidth * 2 : 0,
-                borderColor: theme.glass.rim,
-              }}
+              style={[
+                {
+                  flex: 1,
+                  borderRadius: theme.radius.pill,
+                  paddingVertical: 9,
+                  backgroundColor: on ? t.glass.selected : "transparent",
+                  borderWidth: on ? StyleSheet.hairlineWidth * 2 : 0,
+                  borderColor: t.glass.selectedRim,
+                },
+                // In daylight the lit segment lifts off the capsule, as UIKit's does.
+                on && light ? styles.liftedSegment : null,
+              ]}
             >
               <Text
                 style={{
                   textAlign: "center",
                   fontSize: 13,
                   fontWeight: on ? "700" : "600",
-                  color: on ? theme.ink.primary : theme.ink.muted,
+                  color: on ? t.ink.primary : t.ink.muted,
                 }}
               >
                 {o.label}
@@ -334,3 +377,12 @@ export function GlassSegmented<T extends string>({
     </Glass>
   );
 }
+
+const styles = StyleSheet.create({
+  liftedSegment: {
+    shadowColor: "#1e2246",
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+  },
+});

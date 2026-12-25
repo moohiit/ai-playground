@@ -1,12 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  Text,
-  View,
-} from "react-native";
+import { Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -24,7 +17,13 @@ import {
   type QuickRange,
 } from "../../../components/reportControls";
 
-import { Glass } from "../../../components/glass";
+import { Glass, GlassSegmented } from "../../../components/glass";
+import { EmptyState } from "../../../components/EmptyState";
+import { SkeletonCard, SkeletonList } from "../../../components/Skeleton";
+import { HeaderButton, ScreenHeader, SectionLabel } from "../../../components/screens/ScreenHeader";
+import { headlineMoney } from "../../../lib/format";
+import { haptic } from "../../../lib/haptics";
+import { theme, useTheme } from "../../../lib/theme";
 type Scope = "all" | "personal" | "group";
 type Settled = "all" | "false" | "true";
 
@@ -43,6 +42,7 @@ const QUICK: { id: QuickRange; label: string }[] = [
 ];
 
 export default function ReportsTab() {
+  const theme = useTheme();
   const { user, authFetch } = useAuth();
   const router = useRouter();
   const [scope, setScope] = useState<Scope>("all");
@@ -62,6 +62,8 @@ export default function ReportsTab() {
   const [refreshing, setRefreshing] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [baseCurrency, setBaseCurrency] = useState("INR");
+  // The everyday filters (search, date range) stay out; the rest fold away.
+  const [moreFilters, setMoreFilters] = useState(false);
 
   // One place builds the query so the on-screen report and the exported PDF
   // can never drift apart.
@@ -118,6 +120,14 @@ export default function ReportsTab() {
     return () => clearTimeout(t);
   }, [search]);
 
+  // Filters behind "More filters", counted so the fold says what it hides.
+  const hiddenActive =
+    (scope !== "all" ? 1 : 0) +
+    (settled !== "all" ? 1 : 0) +
+    (mine ? 1 : 0) +
+    (category !== "" ? 1 : 0) +
+    (dateFrom !== "" || dateTo !== "" ? 1 : 0);
+
   const hasFilters =
     scope !== "all" ||
     settled !== "all" ||
@@ -156,139 +166,172 @@ export default function ReportsTab() {
     setQuickRange("custom");
   }
 
+  async function exportPdf() {
+    if (!summary) return;
+    setExporting(true);
+    try {
+      await exportFullReportPdf({
+        summary,
+        authFetch,
+        userName: user?.name,
+        baseCurrency,
+        filters: {
+          scope,
+          settled,
+          category,
+          q: debouncedSearch,
+          mine,
+          dateFrom: dateFrom || undefined,
+          dateTo: dateTo || undefined,
+        },
+      });
+    } catch {
+      // share cancelled / unavailable
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  const rangeLabel = QUICK.find((q) => q.id === quickRange)?.label ?? "Custom range";
+
   return (
     <SafeAreaView className="flex-1" edges={["top"]}>
       <AppBackground />
-      <View className="flex-row items-center justify-between px-5 pb-2 pt-2">
-        <View className="flex-row items-center gap-2">
-          <Pressable onPress={() => router.back()} hitSlop={8}>
-            <Text className="text-2xl text-zinc-400">‹</Text>
-          </Pressable>
-          <Text className="text-xl font-bold text-zinc-50">Reports</Text>
-        </View>
-        {summary && summary.totalCount > 0 && (
-          <Pressable
-            onPress={async () => {
-              setExporting(true);
-              try {
-                await exportFullReportPdf({
-                  summary,
-                  authFetch,
-                  userName: user?.name,
-                  baseCurrency,
-                  filters: {
-                    scope,
-                    settled,
-                    category,
-                    q: debouncedSearch,
-                    mine,
-                    dateFrom: dateFrom || undefined,
-                    dateTo: dateTo || undefined,
-                  },
-                });
-              } catch {
-                // share cancelled / unavailable
-              } finally {
-                setExporting(false);
-              }
-            }}
-            disabled={exporting}
-            className="rounded-lg border border-brand-500/50 bg-brand-500/10 px-3 py-1.5"
-          >
-            <Text className="text-xs font-semibold text-brand-400">
-              {exporting ? "…" : "Export PDF"}
-            </Text>
-          </Pressable>
-        )}
-      </View>
+      <ScreenHeader
+        title="Reports"
+        subtitle={
+          summary && summary.totalCount > 0
+            ? `${headlineMoney(summary.totalAmount, baseCurrency)} · ${rangeLabel.toLowerCase()}`
+            : "Charts, trends and PDF export"
+        }
+        onBack={() => router.back()}
+        right={
+          summary && summary.totalCount > 0 ? (
+            <HeaderButton
+              label={exporting ? "Preparing…" : "PDF"}
+              icon="📄"
+              disabled={exporting}
+              onPress={exportPdf}
+              accessibilityLabel="Export this report as PDF"
+            />
+          ) : undefined
+        }
+      />
 
       <ScrollView
-        contentContainerStyle={{ padding: 16, paddingTop: 8, gap: 14 }}
+        contentContainerStyle={{ padding: 16, paddingTop: 4, paddingBottom: 40, gap: 14 }}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#6366f1" />
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.accent.indigo} />
         }
       >
-        <View className="flex-row items-center justify-between">
-          <Text className="text-[13px] uppercase tracking-wider text-zinc-500">
-            Filters
-          </Text>
-          {hasFilters && (
-            <Pressable onPress={clearFilters} hitSlop={8}>
-              <Text className="text-xs text-zinc-400">Clear</Text>
-            </Pressable>
-          )}
-        </View>
-
-        <View className="flex-row items-center gap-2 rounded-lg border border-white/10 bg-zinc-900/40 px-3">
+        <Glass radius={theme.radius.pill} style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 16, paddingRight: 6, minHeight: 46 }}>
+          <Text allowFontScaling={false} style={{ fontSize: 14 }} accessibilityElementsHidden importantForAccessibility="no">🔍</Text>
           <Input
             value={search}
             onChangeText={setSearch}
             placeholder="Search description, items, category…"
-            placeholderTextColor="#52525b"
+            accessibilityLabel="Search expenses"
             autoCapitalize="none"
             autoCorrect={false}
             returnKeyType="search"
-            className="flex-1 py-2 text-sm text-zinc-200"
+            className="flex-1 py-2.5 text-[15px] text-zinc-200"
           />
           {search !== "" && (
-            <Pressable onPress={() => setSearch("")} hitSlop={8}>
-              <Text className="text-base text-zinc-500">✕</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Clear search"
+              onPress={() => setSearch("")}
+              style={{ width: 40, height: 40, alignItems: "center", justifyContent: "center" }}
+            >
+              <Text style={{ color: theme.ink.muted, fontSize: 15 }}>✕</Text>
             </Pressable>
           )}
-        </View>
+        </Glass>
 
-        <View className="flex-row gap-2">
-          {(["all", "personal", "group"] as const).map((s) => (
-            <Chip key={s} label={s} active={scope === s} onPress={() => setScope(s)} />
-          ))}
-        </View>
-
-        <View className="flex-row gap-2">
-          {SETTLED.map((st) => (
-            <Chip
-              key={st.id}
-              label={st.label}
-              active={settled === st.id}
-              onPress={() => setSettled(st.id)}
-            />
-          ))}
-        </View>
-
-        <View className="flex-row gap-2">
-          <Chip label="Everyone" active={!mine} onPress={() => setMine(false)} />
-          <Chip label="Only mine" active={mine} onPress={() => setMine(true)} />
-        </View>
-
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 8 }}
-        >
-          <Chip
-            label="All categories"
-            active={category === ""}
-            onPress={() => setCategory("")}
-          />
-          {CATEGORIES.map((c) => (
-            <Chip
-              key={c}
-              label={c}
-              active={category === c}
-              onPress={() => setCategory(c)}
-            />
-          ))}
-        </ScrollView>
-
-        <View className="flex-row flex-wrap gap-2">
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 4 }}>
           {QUICK.map((q) => (
             <Chip key={q.id} label={q.label} active={quickRange === q.id} onPress={() => applyQuick(q.id)} />
           ))}
-        </View>
+        </ScrollView>
 
-        <View className="flex-row gap-3">
-          <DateField label="From" value={dateFrom} onPress={() => setPicker("from")} />
-          <DateField label="To" value={dateTo} onPress={() => setPicker("to")} />
-        </View>
+        <SectionLabel
+          action={
+            hasFilters
+              ? { label: "Clear all", onPress: clearFilters }
+              : undefined
+          }
+        >
+          Filters
+        </SectionLabel>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: moreFilters }}
+          accessibilityLabel={`More filters${hiddenActive > 0 ? `, ${hiddenActive} on` : ""}`}
+          onPress={() => {
+            haptic.select();
+            setMoreFilters((v) => !v);
+          }}
+        >
+          <Glass radius={theme.radius.md} style={{ minHeight: 48, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+            <Text style={{ color: theme.ink.primary, fontSize: 14, fontWeight: "600" }}>
+              {moreFilters ? "Fewer filters" : "More filters"}
+              {hiddenActive > 0 ? (
+                <Text style={{ color: theme.accent.violet }}>{`  · ${hiddenActive} on`}</Text>
+              ) : null}
+            </Text>
+            <Text style={{ color: theme.ink.muted, fontSize: 16 }}>{moreFilters ? "▴" : "▾"}</Text>
+          </Glass>
+        </Pressable>
+
+        {moreFilters && (
+          <View style={{ gap: 12 }}>
+            <GlassSegmented
+              options={[
+                { id: "all", label: "All" },
+                { id: "personal", label: "Personal" },
+                { id: "group", label: "Group" },
+              ]}
+              value={scope}
+              onChange={setScope}
+            />
+            <GlassSegmented options={SETTLED} value={settled} onChange={setSettled} />
+            <GlassSegmented
+              options={[
+                { id: "everyone", label: "Everyone" },
+                { id: "mine", label: "Only mine" },
+              ]}
+              value={mine ? "mine" : "everyone"}
+              onChange={(id) => setMine(id === "mine")}
+            />
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 8, paddingVertical: 4 }}
+            >
+              <Chip
+                label="All categories"
+                active={category === ""}
+                onPress={() => setCategory("")}
+              />
+              {CATEGORIES.map((c) => (
+                <Chip
+                  key={c}
+                  label={c}
+                  category={c}
+                  active={category === c}
+                  onPress={() => setCategory(c)}
+                />
+              ))}
+            </ScrollView>
+
+            <View style={{ flexDirection: "row", gap: 12 }}>
+              <DateField label="From" value={dateFrom} onPress={() => setPicker("from")} />
+              <DateField label="To" value={dateTo} onPress={() => setPicker("to")} />
+            </View>
+          </View>
+        )}
 
         {picker && (
           <DateTimePicker
@@ -305,15 +348,33 @@ export default function ReportsTab() {
         )}
 
         {loading && !summary ? (
-          <View className="items-center py-16">
-            <ActivityIndicator color="#6366f1" />
-          </View>
+          <>
+            <View style={{ flexDirection: "row", gap: 12 }}>
+              <SkeletonCard lines={0} style={{ flex: 1 }} />
+              <SkeletonCard lines={0} style={{ flex: 1 }} />
+            </View>
+            <SkeletonCard lines={3} />
+            <SkeletonList rows={4} header={false} />
+          </>
         ) : !summary || summary.totalCount === 0 ? (
-          <Glass className="items-center py-12">
-            <Text className="text-sm text-zinc-400">
-              {hasFilters ? "No expenses match these filters." : "No expenses yet."}
-            </Text>
-          </Glass>
+          hasFilters ? (
+            <EmptyState
+              compact
+              emoji="🔍"
+              title="Nothing matches"
+              text="Try a wider date range or fewer filters."
+              action={{ label: "Clear filters", onPress: clearFilters }}
+              tone={theme.accent.cyan}
+            />
+          ) : (
+            <EmptyState
+              emoji="📊"
+              title="No spending to chart yet"
+              text="Add a few expenses and your charts, trends and top categories show up here."
+              action={{ label: "Add an expense", onPress: () => router.push("/expenses" as never) }}
+              tone={theme.accent.indigo}
+            />
+          )
         ) : (
           <ReportBody summary={summary} baseCurrency={baseCurrency} />
         )}
@@ -321,4 +382,3 @@ export default function ReportsTab() {
     </SafeAreaView>
   );
 }
-

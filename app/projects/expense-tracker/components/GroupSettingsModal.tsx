@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "../../../../lib/utils";
 import type { KnownPerson } from "../types";
+import { Avatar } from "../ui";
 
 type Member = {
   userId: string;
@@ -168,7 +169,7 @@ export function GroupSettingsModal(props: Props) {
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="glass-sheet sheet-safe relative flex max-h-[94dvh] w-full max-w-lg animate-fade-up flex-col overflow-hidden rounded-t-[28px] sm:max-h-[90dvh] sm:rounded-3xl"
+        className="glass-sheet sheet-safe relative flex max-h-[94dvh] w-full max-w-lg splitzy-sheet-up flex-col overflow-hidden rounded-t-[28px] sm:max-h-[90dvh] sm:rounded-3xl"
       >
         {/* iPhone grab handle */}
         <div className="mx-auto mt-2 h-1.5 w-10 shrink-0 rounded-full bg-white/25 sm:hidden" aria-hidden="true" />
@@ -187,9 +188,9 @@ export function GroupSettingsModal(props: Props) {
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-zinc-800 text-zinc-500 transition-colors hover:border-zinc-700 hover:text-zinc-200"
+            className="-mr-2 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-zinc-100"
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M18 6 6 18M6 6l12 12" />
             </svg>
           </button>
@@ -221,7 +222,7 @@ export function GroupSettingsModal(props: Props) {
                   type="button"
                   onClick={saveName}
                   disabled={savingName || !nameDraft.trim()}
-                  className="rounded-lg border border-brand-500/40 bg-brand-500/10 px-3 py-1.5 text-xs font-semibold text-brand-500 transition-colors hover:bg-brand-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="min-h-[44px] rounded-xl border border-brand-500/40 bg-brand-500/10 px-3 py-1.5 text-xs font-semibold text-brand-500 transition-colors hover:bg-brand-500/20 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {savingName ? "Saving..." : "Save"}
                 </button>
@@ -229,7 +230,7 @@ export function GroupSettingsModal(props: Props) {
                   type="button"
                   onClick={() => setRenaming(false)}
                   disabled={savingName}
-                  className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-200 disabled:opacity-50"
+                  className="min-h-[44px] rounded-xl border border-zinc-800 px-3 py-1.5 text-xs text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-200 disabled:opacity-50"
                 >
                   Cancel
                 </button>
@@ -244,12 +245,12 @@ export function GroupSettingsModal(props: Props) {
                       setNameDraft(groupName);
                       setRenaming(true);
                     }}
-                    className="shrink-0 rounded-lg border border-zinc-700 bg-zinc-900/40 px-3 py-1.5 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-500"
+                    className="min-h-[44px] shrink-0 rounded-xl border border-zinc-700 bg-zinc-900/40 px-3 py-1.5 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-500"
                   >
                     Rename
                   </button>
                 ) : (
-                  <span className="shrink-0 text-[11px] text-zinc-600">
+                  <span className="shrink-0 text-[11px] text-zinc-500">
                     Only {creatorName} can rename
                   </span>
                 )}
@@ -260,28 +261,26 @@ export function GroupSettingsModal(props: Props) {
           {/* b. Members */}
           <section className="flex flex-col gap-2">
             <SectionLabel>Members ({members.filter((m) => m.isActive).length})</SectionLabel>
-            <div className="overflow-hidden rounded-lg border border-zinc-800">
+            <ul className="overflow-hidden rounded-2xl bg-white/[0.035]">
               {members.map((m, i) => (
-                <div
+                <li
                   key={m.userId}
                   className={cn(
-                    "flex flex-wrap items-center gap-2 px-3 py-2",
+                    "flex min-h-[56px] flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2",
                     i > 0 && "border-t border-zinc-800/60",
                     !m.isActive && "opacity-60"
                   )}
                 >
-                  <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-brand-500/30 to-fuchsia-500/20 text-[10px] font-semibold text-zinc-200">
-                    {m.name.charAt(0).toUpperCase()}
-                  </span>
+                  <Avatar name={m.name} id={m.userId} guest={m.isGuest} size="md" decorative />
                   <span className="min-w-0 flex-1">
                     <span className="block break-words text-sm text-zinc-200">
                       {m.name}
                       {m.userId === viewerId && (
-                        <span className="ml-1 text-[11px] text-zinc-500">(you)</span>
+                        <span className="ml-1 text-[11px] text-zinc-400">(you)</span>
                       )}
                     </span>
                     {!m.isGuest && m.email && (
-                      <span className="block truncate text-[10px] text-zinc-500">{m.email}</span>
+                      <span className="block truncate text-[11px] text-zinc-400">{m.email}</span>
                     )}
                   </span>
                   {m.userId === creatorId && (
@@ -306,7 +305,7 @@ export function GroupSettingsModal(props: Props) {
                       disabled={removingId !== null}
                       title={`Remove ${m.name} (their expenses stay)`}
                       aria-label={`Remove ${m.name}`}
-                      className="ml-0.5 shrink-0 rounded p-0.5 text-zinc-600 transition-colors hover:text-red-400 disabled:opacity-40"
+                      className="-mr-1.5 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-[#ff6b8a] disabled:opacity-40"
                     >
                       {removingId === m.userId ? "…" : "✕"}
                     </button>
@@ -319,7 +318,7 @@ export function GroupSettingsModal(props: Props) {
                         setClaimEmail("");
                       }}
                       title={`Invite ${m.name} to Splitzy — they take over this guest's expenses`}
-                      className="shrink-0 rounded-md border border-brand-500/40 bg-brand-500/10 px-2 py-0.5 text-[10px] font-semibold text-brand-300 hover:bg-brand-500/20"
+                      className="inline-flex min-h-[44px] shrink-0 items-center rounded-xl bg-brand-500/15 px-3 text-xs font-semibold text-brand-200 hover:bg-brand-500/25"
                     >
                       Invite to Splitzy
                     </button>
@@ -342,30 +341,31 @@ export function GroupSettingsModal(props: Props) {
                         value={claimEmail}
                         onChange={(e) => setClaimEmail(e.target.value)}
                         placeholder={`${m.name}'s Splitzy email`}
-                        className="min-w-0 flex-1 rounded-md border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs text-zinc-100 focus:border-brand-500 focus:outline-none"
+                        aria-label={`${m.name}'s Splitzy email`}
+                        className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-zinc-700 bg-zinc-950 px-3 text-sm text-zinc-100 focus:border-brand-500 focus:outline-none"
                       />
                       <button
                         type="submit"
                         disabled={claimBusy || !claimEmail.trim()}
-                        className="rounded-md bg-brand-600 px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-50"
+                        className="inline-flex min-h-[44px] items-center rounded-xl bg-brand-600 px-3.5 text-xs font-semibold text-white disabled:opacity-50"
                       >
                         {claimBusy ? "…" : "Send invite"}
                       </button>
                       <button
                         type="button"
                         onClick={() => setClaimFor(null)}
-                        className="text-[11px] text-zinc-400 hover:text-zinc-200"
+                        className="inline-flex min-h-[44px] items-center rounded-xl px-3 text-xs text-zinc-300 hover:bg-white/[0.06] hover:text-zinc-100"
                       >
                         Cancel
                       </button>
-                      <span className="basis-full text-[10px] text-zinc-500">
+                      <span className="basis-full text-[11px] text-zinc-400">
                         When they accept, everything recorded for {m.name} becomes theirs.
                       </span>
                     </form>
                   )}
-                </div>
+                </li>
               ))}
-            </div>
+            </ul>
 
             <div className="flex gap-2">
               <input
@@ -391,7 +391,7 @@ export function GroupSettingsModal(props: Props) {
                 type="button"
                 onClick={onAddMember}
                 disabled={addingMember || !newMember.trim()}
-                className="rounded-lg border border-brand-500/40 bg-brand-500/10 px-3 py-1.5 text-xs font-semibold text-brand-500 transition-all hover:-translate-y-0.5 hover:bg-brand-500/20 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0"
+                className="min-h-[44px] rounded-xl border border-brand-500/40 bg-brand-500/10 px-3 py-1.5 text-xs font-semibold text-brand-500 transition-all hover:-translate-y-0.5 hover:bg-brand-500/20 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0"
               >
                 {addingMember ? "Inviting..." : "Invite"}
               </button>
@@ -409,17 +409,18 @@ export function GroupSettingsModal(props: Props) {
                       setSuggestionsOpen(false);
                     }}
                     className={cn(
-                      "flex w-full items-center justify-between gap-3 px-3 py-2 text-left transition-colors hover:bg-brand-500/10",
+                      "flex min-h-[48px] w-full items-center gap-3 px-3 py-2 text-left transition-colors hover:bg-brand-500/10",
                       i > 0 && "border-t border-zinc-800/60"
                     )}
                   >
-                    <span className="min-w-0">
+                    <Avatar name={p.name} id={p.userId} size="sm" decorative />
+                    <span className="min-w-0 flex-1">
                       <span className="block text-xs text-zinc-200">{p.name}</span>
-                      <span className="block truncate text-[10px] text-zinc-500">
+                      <span className="block truncate text-[11px] text-zinc-400">
                         {p.email}
                       </span>
                     </span>
-                    <span className="shrink-0 text-[10px] text-zinc-600">
+                    <span className="shrink-0 text-[11px] text-zinc-500">
                       {p.sharedGroups} shared
                     </span>
                   </button>
@@ -440,7 +441,7 @@ export function GroupSettingsModal(props: Props) {
                 type="button"
                 onClick={onAddGuest}
                 disabled={addingGuest || !newGuest.trim()}
-                className="rounded-lg border border-zinc-700 bg-zinc-800/40 px-3 py-1.5 text-xs font-semibold text-zinc-300 transition-all hover:-translate-y-0.5 hover:bg-zinc-800/70 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0"
+                className="min-h-[44px] rounded-xl border border-zinc-700 bg-zinc-800/40 px-3 py-1.5 text-xs font-semibold text-zinc-300 transition-all hover:-translate-y-0.5 hover:bg-zinc-800/70 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0"
               >
                 {addingGuest ? "Adding..." : "Add guest"}
               </button>
@@ -469,7 +470,7 @@ export function GroupSettingsModal(props: Props) {
                 onClick={onToggleMute}
                 disabled={muteBusy}
                 className={cn(
-                  "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+                  "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors after:absolute after:-inset-2.5 after:content-[''] disabled:cursor-not-allowed disabled:opacity-50",
                   muted
                     ? "border-brand-500/60 bg-brand-500/40"
                     : "border-zinc-700 bg-zinc-800"
@@ -503,7 +504,7 @@ export function GroupSettingsModal(props: Props) {
                       type="button"
                       onClick={onToggleShare}
                       disabled={shareBusy}
-                      className="text-xs text-red-400 hover:text-red-300 disabled:opacity-50"
+                      className="-mr-2 min-h-[44px] rounded-xl px-2 text-xs text-[#ff6b8a] hover:bg-white/[0.05] disabled:opacity-50"
                     >
                       {shareBusy ? "Turning off..." : "Turn off"}
                     </button>
@@ -523,7 +524,7 @@ export function GroupSettingsModal(props: Props) {
                   <button
                     type="button"
                     onClick={onCopyShare}
-                    className="shrink-0 rounded-lg bg-gradient-to-r from-brand-600 to-brand-500 px-4 py-2 text-xs font-semibold text-white"
+                    className="shrink-0 rounded-lg bg-gradient-to-r from-brand-600 to-brand-500 min-h-[44px] px-4 py-2 text-xs font-semibold text-white"
                   >
                     {copied ? "Copied!" : "Copy"}
                   </button>
@@ -538,7 +539,7 @@ export function GroupSettingsModal(props: Props) {
                   type="button"
                   onClick={onToggleShare}
                   disabled={shareBusy}
-                  className="shrink-0 rounded-lg border border-zinc-700 bg-zinc-900/40 px-4 py-2 text-sm text-zinc-300 transition-colors hover:border-zinc-500 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="shrink-0 rounded-lg border border-zinc-700 bg-zinc-900/40 min-h-[44px] px-4 py-2 text-sm text-zinc-300 transition-colors hover:border-zinc-500 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {shareBusy ? "Creating..." : "Share"}
                 </button>
@@ -565,7 +566,7 @@ export function GroupSettingsModal(props: Props) {
                         type="button"
                         onClick={onClearDeleteRequests}
                         disabled={deleteRequestBusy}
-                        className="shrink-0 text-xs text-zinc-400 underline-offset-2 hover:text-zinc-200 hover:underline disabled:opacity-50"
+                        className="min-h-[44px] shrink-0 text-xs text-zinc-300 underline-offset-2 hover:text-zinc-200 hover:underline disabled:opacity-50"
                       >
                         {deleteRequestBusy ? "Dismissing..." : "Dismiss requests"}
                       </button>
@@ -578,7 +579,7 @@ export function GroupSettingsModal(props: Props) {
                     <button
                       type="button"
                       onClick={onDeleteGroup}
-                      className="shrink-0 rounded-lg border border-red-500/30 bg-red-500/5 px-4 py-2 text-sm text-red-400 transition-colors hover:border-red-500/60 hover:bg-red-500/10"
+                      className="shrink-0 rounded-lg border border-red-500/30 bg-red-500/5 min-h-[44px] px-4 py-2 text-sm text-red-400 transition-colors hover:border-red-500/60 hover:bg-red-500/10"
                     >
                       Delete group
                     </button>
@@ -591,7 +592,7 @@ export function GroupSettingsModal(props: Props) {
                     type="button"
                     onClick={onClearDeleteRequests}
                     disabled={deleteRequestBusy}
-                    className="text-xs text-zinc-400 underline-offset-2 hover:text-zinc-200 hover:underline disabled:opacity-50"
+                    className="min-h-[44px] text-xs text-zinc-300 underline-offset-2 hover:text-zinc-200 hover:underline disabled:opacity-50"
                   >
                     {deleteRequestBusy ? "Withdrawing..." : "Withdraw"}
                   </button>
@@ -632,7 +633,7 @@ export function GroupSettingsModal(props: Props) {
 }
 
 const inputClass =
-  "min-w-0 flex-1 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-1.5 text-sm text-zinc-200 placeholder:text-zinc-600 transition-colors focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30";
+  "min-h-[44px] min-w-0 flex-1 rounded-xl border border-zinc-800 bg-zinc-950/70 px-3 py-1.5 text-sm text-zinc-200 placeholder:text-zinc-600 transition-colors focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30";
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (

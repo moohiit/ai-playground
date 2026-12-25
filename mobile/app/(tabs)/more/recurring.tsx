@@ -1,22 +1,11 @@
-import {
- useCallback, useEffect, useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Modal,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  Switch,
-  Text,
-  View,
-} from "react-native";
+import { useCallback, useEffect, useState } from "react";
+import { Pressable, RefreshControl, ScrollView, Switch, Text, View } from "react-native";
 import { showAlert } from "../../../lib/dialog";
 import { SafeAreaView } from "react-native-safe-area-context";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useAuth } from "../../../lib/auth";
-import { localISODate } from "../../../lib/dates";
+import { formatDay, localISODate } from "../../../lib/dates";
 import {
   CATEGORIES,
   INCOME_CATEGORIES,
@@ -24,10 +13,26 @@ import {
   type Direction,
   type RecurringRule,
 } from "../../../lib/types";
-import { SUPPORTED_CURRENCIES, formatMoney, parseAmount } from "../../../lib/currency";
+import { SUPPORTED_CURRENCIES, currencySymbol, formatMoney, parseAmount } from "../../../lib/currency";
 import { AppBackground, GradientButton, Input } from "../../../components/ui";
+import { headlineMoney } from "../../../lib/format";
+import { haptic } from "../../../lib/haptics";
+import { showActions } from "../../../lib/actions";
+import { theme, useTheme } from "../../../lib/theme";
+import { Glass, GlassSegmented } from "../../../components/glass";
+import { CategoryBadge } from "../../../components/CategoryBadge";
+import { EmptyState } from "../../../components/EmptyState";
+import { SkeletonList } from "../../../components/Skeleton";
+import { HeaderButton, ScreenHeader, SectionLabel } from "../../../components/screens/ScreenHeader";
+import {
+  ClearLink,
+  FIELD_CLASS,
+  PickerField,
+  SheetField,
+  SheetFrame,
+} from "../../../components/screens/SheetFrame";
+import { ChoiceChip } from "../../../components/screens/ChoiceChip";
 
-import { Glass } from "../../../components/glass";
 // The shared RecurringRule type has no template.accountId, but the API returns
 // one and every posted occurrence moves that account's balance — edit mode has
 // to be able to name it.
@@ -38,10 +43,16 @@ type Rule = RecurringRule & {
 const fmtDate = (s: string) =>
   new Date(s).toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
+const CADENCE_LABEL = { weekly: "Weekly", monthly: "Monthly", yearly: "Yearly" } as const;
+// Rough monthly weight of one occurrence, for the "about ₹X a month" line.
+const PER_MONTH = { weekly: 52 / 12, monthly: 1, yearly: 1 / 12 } as const;
+
 export default function RecurringScreen() {
+  const theme = useTheme();
   const { authFetch } = useAuth();
   const router = useRouter();
-  const [rules, setRules] = useState<Rule[]>([]);
+  // null until the first answer, so first load shows placeholders.
+  const [rules, setRules] = useState<Rule[] | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
@@ -63,6 +74,7 @@ export default function RecurringScreen() {
       setAccounts(aData.accounts ?? []);
     } catch {
       /* keep */
+      setRules((r) => r ?? []);
     }
   }, [authFetch]);
 
@@ -82,6 +94,8 @@ export default function RecurringScreen() {
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         showAlert("Error", data.error ?? "Failed to post");
+      } else {
+        haptic.success();
       }
       await load();
     } catch {
@@ -111,7 +125,7 @@ export default function RecurringScreen() {
     }
   }
   function confirmDelete(r: Rule) {
-    showAlert("Delete rule", "Already-posted transactions stay.", [
+    showAlert("Delete rule", `Stop repeating "${r.template.description}"? Bills it already posted stay.`, [
       { text: "Cancel", style: "cancel" },
       {
         text: "Delete", style: "destructive",
@@ -128,73 +142,101 @@ export default function RecurringScreen() {
     ]);
   }
 
+  function openAdd() {
+    setEditing(null);
+    setShowAdd(true);
+  }
+  function openEdit(r: Rule) {
+    setEditing(r);
+    setShowAdd(true);
+  }
+  function menu(r: Rule) {
+    showActions(r.template.description, [
+      ...(r.due && r.active && !r.autoPost ? [{ label: "Post now", onPress: () => post(r._id) }] : []),
+      { label: "Edit", onPress: () => openEdit(r) },
+      { label: r.active ? "Pause" : "Resume", onPress: () => toggle(r) },
+      { label: "Delete", destructive: true, onPress: () => confirmDelete(r) },
+    ]);
+  }
+
+  const list = rules ?? [];
+  const live = list.filter((r) => r.active && r.template.direction === "expense");
+  const dueCount = list.filter((r) => r.active && r.due && !r.autoPost).length;
+  // Only add up bills when they share a currency — no conversion happens here.
+  const currencies = new Set(live.map((r) => r.template.currency));
+  const monthly =
+    currencies.size === 1
+      ? live.reduce((s, r) => s + r.template.amount * PER_MONTH[r.cadence], 0)
+      : null;
+
   return (
     <SafeAreaView className="flex-1" edges={["top"]}>
       <AppBackground />
-      <View className="flex-row items-center justify-between px-5 pb-2 pt-2">
-        <View className="flex-row items-center gap-2">
-          <Pressable onPress={() => router.back()} hitSlop={8}><Text className="text-2xl text-zinc-400">‹</Text></Pressable>
-          <Text className="text-xl font-bold text-zinc-50">Recurring</Text>
-        </View>
-        <Pressable onPress={() => { setEditing(null); setShowAdd(true); }} className="rounded-lg bg-brand-600 px-3 py-1.5">
-          <Text className="text-xs font-semibold text-white">+ Add</Text>
-        </Pressable>
-      </View>
+      <ScreenHeader
+        title="Recurring"
+        subtitle="Bills and income that repeat"
+        onBack={() => router.back()}
+        right={<HeaderButton label="Add" icon="＋" prominent onPress={openAdd} accessibilityLabel="Add recurring rule" />}
+      />
 
       <ScrollView
-        contentContainerStyle={{ padding: 16, paddingTop: 8, gap: 10 }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#6366f1" />}
+        contentContainerStyle={{ padding: 16, paddingTop: 4, paddingBottom: 40, gap: 12 }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.accent.indigo} />}
       >
-        {rules.length === 0 ? (
-          <Glass className="items-center py-12">
-            <Text className="text-sm text-zinc-400">No recurring rules yet.</Text>
-            <Text className="mt-1 px-8 text-center text-xs text-zinc-500">Add rent, a subscription, or any repeating bill.</Text>
-          </Glass>
+        {rules === null ? (
+          <SkeletonList rows={4} header={false} />
+        ) : list.length === 0 ? (
+          <EmptyState
+            emoji="🔁"
+            title="Nothing repeating yet"
+            text="Add rent, a subscription or your salary once. Splitzy reminds you when it's due, or posts it for you."
+            action={{ label: "Add a recurring bill", onPress: openAdd }}
+            tone={theme.accent.amber}
+          />
         ) : (
-          rules.map((r) => (
-            <Pressable
-              key={r._id}
-              onPress={() => { setEditing(r); setShowAdd(true); }}
-              onLongPress={() => confirmDelete(r)}
-              className={`rounded-2xl border p-4 ${!r.active ? "border-white/5 opacity-60" : r.due ? "border-amber-500/40 bg-amber-500/[0.05]" : "border-white/10 bg-white/[0.04]"}`}
-            >
-              <View className="flex-row items-center justify-between">
-                <View className="flex-1 pr-2">
-                  <View className="flex-row flex-wrap items-center gap-1.5">
-                    <Text className="font-semibold text-zinc-100">{r.template.description}</Text>
-                    {!!r.groupName && (
-                      <Text className="rounded-full bg-brand-500/15 px-1.5 text-[10px] text-brand-300">
-                        {r.groupName}
-                      </Text>
-                    )}
-                    {r.autoPost && <Text className="rounded-full bg-brand-500/15 px-1.5 text-[10px] text-brand-400">auto</Text>}
-                    {!r.active && <Text className="rounded-full bg-zinc-800 px-1.5 text-[10px] text-zinc-400">paused</Text>}
-                  </View>
-                  <Text className="mt-0.5 text-xs text-zinc-500">
-                    {r.template.category} · {r.cadence} · {r.active ? `next ${fmtDate(r.nextRunAt)}` : "paused"}
-                    {r.due && r.active ? " · due" : ""}
-                    {r.endDate ? ` · ends ${fmtDate(r.endDate)}` : ""}
-                  </Text>
-                </View>
-                <Text className={`text-base font-semibold ${r.template.direction === "income" ? "text-emerald-400" : "text-zinc-100"}`}>
-                  {r.template.direction === "income" ? "+" : ""}{formatMoney(r.template.amount, r.template.currency)}
-                </Text>
-              </View>
-              <View className="mt-3 flex-row justify-end gap-4 border-t border-white/5 pt-2">
-                {r.due && r.active && !r.autoPost && (
-                  <Pressable onPress={() => post(r._id)} disabled={busyId !== null} hitSlop={6}>
-                    <Text className={`text-xs font-semibold ${busyId === r._id ? "text-zinc-500" : "text-amber-300"}`}>
-                      {busyId === r._id ? "Posting…" : "Post now"}
+          <>
+            {(monthly !== null && monthly > 0) || dueCount > 0 ? (
+              <Glass radius={theme.radius.xl} tint="rgba(255,196,107,0.08)" style={{ padding: 18 }}>
+                {monthly !== null && monthly > 0 ? (
+                  <>
+                    <Text style={{ color: theme.ink.muted, fontSize: 11, fontWeight: "700", letterSpacing: 0.9, textTransform: "uppercase" }}>
+                      Bills each month
                     </Text>
-                  </Pressable>
-                )}
-                <Pressable onPress={() => toggle(r)} disabled={busyId !== null} hitSlop={6}><Text className="text-xs font-medium text-zinc-400">{r.active ? "Pause" : "Resume"}</Text></Pressable>
-                <Pressable onPress={() => confirmDelete(r)} hitSlop={6}><Text className="text-xs font-medium text-red-400">Delete</Text></Pressable>
-              </View>
-            </Pressable>
-          ))
+                    <Text style={{ color: theme.ink.primary, fontSize: 30, fontWeight: "800", marginTop: 4 }}>
+                      ≈ {headlineMoney(monthly, [...currencies][0])}
+                    </Text>
+                    <Text style={{ color: theme.ink.secondary, fontSize: 13, marginTop: 2 }}>
+                      across {live.length} active {live.length === 1 ? "bill" : "bills"}
+                    </Text>
+                  </>
+                ) : null}
+                {dueCount > 0 ? (
+                  <Text style={{ color: theme.accent.amber, fontSize: 13, fontWeight: "700", marginTop: monthly ? 10 : 0 }}>
+                    ⏰ {dueCount} {dueCount === 1 ? "bill is" : "bills are"} due. Post when paid.
+                  </Text>
+                ) : null}
+              </Glass>
+            ) : null}
+
+            <SectionLabel>{`Your rules · ${list.length}`}</SectionLabel>
+            {list.map((r) => (
+              <RuleCard
+                key={r._id}
+                r={r}
+                busy={busyId === r._id}
+                anyBusy={busyId !== null}
+                onOpen={() => openEdit(r)}
+                onMenu={() => menu(r)}
+                onPost={() => post(r._id)}
+                onToggle={() => toggle(r)}
+                onDelete={() => confirmDelete(r)}
+              />
+            ))}
+            <Text style={{ textAlign: "center", color: theme.ink.muted, fontSize: 11, paddingHorizontal: 4 }}>
+              Tap a rule to edit it · long-press for more
+            </Text>
+          </>
         )}
-        {rules.length > 0 && <Text className="px-1 text-center text-[11px] text-zinc-600">Tap a rule to edit it · long-press to delete.</Text>}
       </ScrollView>
 
       <RuleSheet
@@ -208,10 +250,92 @@ export default function RecurringScreen() {
   );
 }
 
+function RuleCard({ r, busy, anyBusy, onOpen, onMenu, onPost, onToggle, onDelete }: {
+  r: Rule; busy: boolean; anyBusy: boolean;
+  onOpen: () => void; onMenu: () => void; onPost: () => void; onToggle: () => void; onDelete: () => void;
+}) {
+  const theme = useTheme();
+  const income = r.template.direction === "income";
+  const due = r.due && r.active;
+  const amount = `${income ? "+" : ""}${formatMoney(r.template.amount, r.template.currency)}`;
+  const when = r.active ? `next ${fmtDate(r.nextRunAt)}` : "paused";
+  return (
+    <Glass
+      radius={theme.radius.lg}
+      tint={due ? "rgba(255,196,107,0.08)" : undefined}
+      style={{ opacity: r.active ? 1 : 0.6 }}
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${r.template.description}, ${amount}, ${CADENCE_LABEL[r.cadence]}, ${r.template.category}, ${when}${due ? ", due now" : ""}${r.autoPost ? ", posts automatically" : ""}`}
+        accessibilityHint="Opens the rule editor"
+        onPress={onOpen}
+        onLongPress={onMenu}
+        style={({ pressed }) => ({ padding: 14, flexDirection: "row", alignItems: "center", gap: 12, opacity: pressed ? 0.85 : 1 })}
+      >
+        <CategoryBadge category={r.template.category} size="md" />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+            <Text numberOfLines={1} style={{ flexShrink: 1, color: theme.ink.primary, fontSize: 15, fontWeight: "600" }}>
+              {r.template.description}
+            </Text>
+            {!!r.groupName && <Tag label={r.groupName} color={theme.accent.violet} />}
+            {r.autoPost && <Tag label="Auto" color={theme.accent.cyan} />}
+            {!r.active && <Tag label="Paused" color={theme.ink.muted} />}
+            {due && <Tag label="Due" color={theme.accent.amber} />}
+          </View>
+          <Text numberOfLines={2} style={{ color: theme.ink.muted, fontSize: 12, marginTop: 3 }}>
+            {CADENCE_LABEL[r.cadence]} · {when}
+            {r.endDate ? ` · ends ${fmtDate(r.endDate)}` : ""}
+          </Text>
+        </View>
+        <Text style={{ color: income ? theme.money.owed : theme.ink.primary, fontSize: 15, fontWeight: "700" }}>
+          {amount}
+        </Text>
+      </Pressable>
+      <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8, paddingHorizontal: 14, paddingBottom: 12 }}>
+        {due && !r.autoPost && (
+          <HeaderButton
+            compact
+            label={busy ? "Posting…" : "Post now"}
+            tone={theme.accent.amber}
+            disabled={anyBusy}
+            onPress={onPost}
+            accessibilityLabel={`Post ${r.template.description} now`}
+          />
+        )}
+        <HeaderButton
+          compact
+          label={r.active ? "Pause" : "Resume"}
+          disabled={anyBusy}
+          onPress={onToggle}
+          accessibilityLabel={`${r.active ? "Pause" : "Resume"} ${r.template.description}`}
+        />
+        <HeaderButton
+          compact
+          label="Delete"
+          tone={theme.money.owe}
+          onPress={onDelete}
+          accessibilityLabel={`Delete ${r.template.description}`}
+        />
+      </View>
+    </Glass>
+  );
+}
+
+function Tag({ label, color }: { label: string; color: string }) {
+  return (
+    <View style={{ borderRadius: 999, paddingHorizontal: 7, paddingVertical: 2, backgroundColor: `${color}22`, borderWidth: 1, borderColor: `${color}55` }}>
+      <Text numberOfLines={1} style={{ color, fontSize: 10, fontWeight: "700" }}>{label}</Text>
+    </View>
+  );
+}
+
 function RuleSheet({ visible, editing, accounts, onClose, onSaved }: {
   visible: boolean; editing: Rule | null; accounts: Account[];
   onClose: () => void; onSaved: () => void;
 }) {
+  const theme = useTheme();
   const { authFetch } = useAuth();
   const [direction, setDirection] = useState<Direction>("expense");
   const [amount, setAmount] = useState("");
@@ -310,6 +434,7 @@ function RuleSheet({ visible, editing, accounts, onClose, onSaved }: {
         const d = await res.json().catch(() => ({}));
         throw new Error(d.error ?? "Failed");
       }
+      haptic.success();
       onSaved();
     } catch (e) {
       showAlert(
@@ -321,152 +446,125 @@ function RuleSheet({ visible, editing, accounts, onClose, onSaved }: {
     }
   }
 
-  const chip = (active: boolean) =>
-    `rounded-lg border px-3 py-1.5 ${active ? "border-brand-500/60 bg-brand-500/15" : "border-white/10 bg-zinc-900/40"}`;
-  const chipTxt = (active: boolean) => `text-xs font-medium ${active ? "text-brand-400" : "text-zinc-400"}`;
-
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
-      <Pressable className="flex-1 justify-end bg-black/60" onPress={onClose}>
-        <Pressable className="rounded-t-3xl border-t border-white/10 bg-[#0a0b14] p-5" onPress={(e) => e.stopPropagation()}>
-          <View className="mb-4 flex-row items-center justify-between">
-            <Text className="text-base font-semibold text-zinc-100">
-              {editing ? "Edit recurring rule" : "Add recurring rule"}
-            </Text>
-            <Pressable onPress={onClose} hitSlop={8}><Text className="text-sm text-zinc-500">Close</Text></Pressable>
-          </View>
-          <ScrollView contentContainerStyle={{ gap: 12 }} keyboardShouldPersistTaps="handled">
-            {editing ? (
-              <View className="gap-1 rounded-xl border border-white/10 bg-zinc-900/40 px-4 py-3">
-                <Text className="text-xs text-zinc-300">
-                  <Text className="capitalize">{editing.template.direction}</Text> · {editing.template.currency} · next {fmtDate(editing.nextRunAt)}
-                </Text>
-                <Text className="text-xs text-zinc-400">
-                  Posts to {editingAccount ?? "no account"}
-                </Text>
-                <Text className="text-[11px] text-zinc-600">Delete and re-add the rule to change these.</Text>
-              </View>
-            ) : (
-              <View className="flex-row gap-2">
-                {(["expense", "income"] as const).map((d) => (
-                  <Pressable key={d} onPress={() => changeDirection(d)} className={`flex-1 items-center rounded-xl border py-2.5 ${direction === d ? "border-brand-500/60 bg-brand-500/15" : "border-white/10 bg-zinc-900/40"}`}>
-                    <Text className={`text-sm font-medium capitalize ${direction === d ? "text-brand-400" : "text-zinc-400"}`}>{d}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            )}
+    <SheetFrame
+      visible={visible}
+      onClose={onClose}
+      title={editing ? "Edit recurring rule" : "New recurring rule"}
+      subtitle={editing ? undefined : "Set it once, and it comes back on schedule."}
+    >
+      {editing ? (
+        <Glass radius={theme.radius.sm} style={{ paddingHorizontal: 16, paddingVertical: 12, gap: 3 }}>
+          <Text style={{ color: theme.ink.primary, fontSize: 13 }}>
+            <Text style={{ textTransform: "capitalize" }}>{editing.template.direction}</Text> · {editing.template.currency} · next {fmtDate(editing.nextRunAt)}
+          </Text>
+          <Text style={{ color: theme.ink.secondary, fontSize: 13 }}>Posts to {editingAccount ?? "no account"}</Text>
+          <Text style={{ color: theme.ink.muted, fontSize: 11 }}>Delete and re-add the rule to change these.</Text>
+        </Glass>
+      ) : (
+        <GlassSegmented
+          options={[
+            { id: "expense", label: "Expense" },
+            { id: "income", label: "Income" },
+          ]}
+          value={direction}
+          onChange={changeDirection}
+        />
+      )}
 
-            <View className="gap-1.5">
-              <Text className="text-[12px] uppercase tracking-wider text-zinc-500">Amount</Text>
-              <Input value={amount} onChangeText={setAmount} placeholder="0.00" keyboardType="decimal-pad" placeholderTextColor="#71717a"
-                className="rounded-xl border border-white/10 bg-zinc-950/60 px-4 py-3 text-lg text-zinc-100" />
-            </View>
+      <SheetField label="Amount">
+        <Input value={amount} onChangeText={setAmount} placeholder="0.00" keyboardType="decimal-pad" accessibilityLabel="Amount"
+          className={`${FIELD_CLASS} text-lg`} />
+      </SheetField>
 
-            {!editing && (
-              <View className="gap-1.5">
-                <Text className="text-[12px] uppercase tracking-wider text-zinc-500">Currency</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, alignItems: "center" }}>
-                  {SUPPORTED_CURRENCIES.map((c) => (
-                    <Pressable key={c} onPress={() => setCurrency(c)} className={chip(currency === c)}>
-                      <Text className={chipTxt(currency === c)}>{c}</Text>
-                    </Pressable>
-                  ))}
-                </ScrollView>
-              </View>
-            )}
-
-            <View className="gap-1.5">
-              <Text className="text-[12px] uppercase tracking-wider text-zinc-500">Description</Text>
-              <Input value={description} onChangeText={setDescription} placeholder="e.g. Netflix, Rent" placeholderTextColor="#71717a"
-                className="rounded-xl border border-white/10 bg-zinc-950/60 px-4 py-3 text-zinc-100" />
-            </View>
-
-            <View className="gap-1.5">
-              <Text className="text-[12px] uppercase tracking-wider text-zinc-500">Category</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-                {categoryList.map((c) => (
-                  <Pressable key={c} onPress={() => setCategory(c)} className={chip(category === c)}>
-                    <Text className={chipTxt(category === c)}>{c}</Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
-            </View>
-
-            {!editing && accounts.length > 0 && (
-              <View className="gap-1.5">
-                <Text className="text-[12px] uppercase tracking-wider text-zinc-500">Account</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-                  <Pressable onPress={() => setAccountId("")} className={chip(accountId === "")}>
-                    <Text className={chipTxt(accountId === "")}>No account</Text>
-                  </Pressable>
-                  {accounts.map((a) => (
-                    <Pressable key={a._id} onPress={() => setAccountId(a._id)} className={chip(accountId === a._id)}>
-                      <Text className={chipTxt(accountId === a._id)}>{a.name}</Text>
-                    </Pressable>
-                  ))}
-                </ScrollView>
-                <Text className="text-[11px] text-zinc-600">Each posted bill moves this account’s balance.</Text>
-              </View>
-            )}
-
-            <View className="gap-1.5">
-              <Text className="text-[12px] uppercase tracking-wider text-zinc-500">Repeats</Text>
-              <View className="flex-row gap-2">
-                {(["weekly", "monthly", "yearly"] as const).map((c) => (
-                  <Pressable key={c} onPress={() => setCadence(c)} className={`flex-1 items-center ${chip(cadence === c)}`}>
-                    <Text className={chipTxt(cadence === c)}>{c}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
-
-            {!editing && (
-              <View className="gap-1.5">
-                <Text className="text-[12px] uppercase tracking-wider text-zinc-500">Starts on</Text>
-                <Pressable onPress={() => setPicking("start")} className="rounded-xl border border-white/10 bg-zinc-950/60 px-4 py-3">
-                  <Text className="text-zinc-100">{startDate}</Text>
-                </Pressable>
-              </View>
-            )}
-
-            <View className="gap-1.5">
-              <View className="flex-row items-center justify-between">
-                <Text className="text-[12px] uppercase tracking-wider text-zinc-500">Ends on</Text>
-                {!!endDate && (
-                  <Pressable onPress={() => setEndDate("")} hitSlop={8}><Text className="text-xs text-zinc-500">Clear</Text></Pressable>
-                )}
-              </View>
-              <Pressable onPress={() => setPicking("end")} className="rounded-xl border border-white/10 bg-zinc-950/60 px-4 py-3">
-                <Text className={endDate ? "text-zinc-100" : "text-zinc-500"}>{endDate || "No end date"}</Text>
-              </Pressable>
-              <Text className="text-[11px] text-zinc-600">Last day a bill can post — the rule pauses itself once it passes.</Text>
-            </View>
-
-            {picking && (
-              <DateTimePicker
-                value={new Date(picking === "end" && endDate ? endDate : startDate)}
-                mode="date"
-                onChange={(_, d) => {
-                  const field = picking;
-                  setPicking(null);
-                  if (!d) return;
-                  if (field === "end") setEndDate(localISODate(d));
-                  else setStartDate(localISODate(d));
-                }}
-              />
-            )}
-
-            <View className="flex-row items-center justify-between rounded-xl border border-white/10 bg-zinc-900/40 px-4 py-3">
-              <Text className="text-sm text-zinc-300">Auto-post each period</Text>
-              <Switch value={autoPost} onValueChange={setAutoPost} trackColor={{ true: "#6366f1" }} />
-            </View>
-
-            <GradientButton label={editing ? "Save changes" : "Add rule"} onPress={submit} loading={saving} />
+      {!editing && (
+        <SheetField label="Currency">
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 4 }}>
+            {SUPPORTED_CURRENCIES.map((c) => (
+              <ChoiceChip key={c} label={`${currencySymbol(c)} ${c}`} active={currency === c} onPress={() => setCurrency(c)} />
+            ))}
           </ScrollView>
-        </Pressable>
-      </Pressable>
-    </KeyboardAvoidingView>
-    </Modal>
+        </SheetField>
+      )}
+
+      <SheetField label="Description">
+        <Input value={description} onChangeText={setDescription} placeholder={direction === "income" ? "e.g. Salary" : "e.g. Netflix, Rent"} accessibilityLabel="Description"
+          className={FIELD_CLASS} />
+      </SheetField>
+
+      <SheetField label="Category">
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 4 }}>
+          {categoryList.map((c) => (
+            <ChoiceChip key={c} label={c} category={c} active={category === c} onPress={() => setCategory(c)} />
+          ))}
+        </ScrollView>
+      </SheetField>
+
+      {!editing && accounts.length > 0 && (
+        <SheetField label="Account" hint="Each posted bill moves this account’s balance.">
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 4 }}>
+            <ChoiceChip label="No account" active={accountId === ""} onPress={() => setAccountId("")} />
+            {accounts.map((a) => (
+              <ChoiceChip key={a._id} label={a.name} active={accountId === a._id} onPress={() => setAccountId(a._id)} />
+            ))}
+          </ScrollView>
+        </SheetField>
+      )}
+
+      <SheetField label="Repeats">
+        <GlassSegmented
+          options={[
+            { id: "weekly", label: "Weekly" },
+            { id: "monthly", label: "Monthly" },
+            { id: "yearly", label: "Yearly" },
+          ]}
+          value={cadence}
+          onChange={setCadence}
+        />
+      </SheetField>
+
+      {!editing && (
+        <SheetField label="Starts on">
+          <PickerField value={formatDay(startDate)} placeholder="Pick a date" onPress={() => setPicking("start")} accessibilityLabel="Starts on" />
+        </SheetField>
+      )}
+
+      <SheetField
+        label="Ends on"
+        hint="Last day a bill can post. The rule pauses itself once it passes."
+        right={endDate ? <ClearLink onPress={() => setEndDate("")} /> : undefined}
+      >
+        <PickerField value={endDate ? formatDay(endDate) : ""} placeholder="No end date" onPress={() => setPicking("end")} accessibilityLabel="Ends on" />
+      </SheetField>
+
+      {picking && (
+        <DateTimePicker
+          value={new Date(picking === "end" && endDate ? endDate : startDate)}
+          mode="date"
+          onChange={(_, d) => {
+            const field = picking;
+            setPicking(null);
+            if (!d) return;
+            if (field === "end") setEndDate(localISODate(d));
+            else setStartDate(localISODate(d));
+          }}
+        />
+      )}
+
+      <Glass radius={theme.radius.sm} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, minHeight: 56 }}>
+        <View style={{ flex: 1, paddingRight: 12 }}>
+          <Text style={{ color: theme.ink.primary, fontSize: 14, fontWeight: "600" }}>Post it for me</Text>
+          <Text style={{ color: theme.ink.muted, fontSize: 11, marginTop: 1 }}>Adds the entry automatically each period.</Text>
+        </View>
+        <Switch
+          accessibilityLabel="Auto-post each period"
+          value={autoPost}
+          onValueChange={setAutoPost}
+          trackColor={{ true: theme.accent.indigo }}
+        />
+      </Glass>
+
+      <GradientButton label={editing ? "Save changes" : "Add rule"} onPress={submit} loading={saving} />
+    </SheetFrame>
   );
 }

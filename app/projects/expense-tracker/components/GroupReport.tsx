@@ -9,6 +9,15 @@ import { formatMoney, currencySymbol } from "../../../../modules/expense-tracker
 import { getBaseCurrency } from "../prefs";
 import type { Summary } from "../types";
 import {
+  Avatar,
+  CategoryBadge,
+  EmptyState,
+  Skeleton,
+  SkeletonCard,
+  categoryIcon,
+  headlineMoney,
+} from "../ui";
+import {
   PieChart,
   Pie,
   Cell,
@@ -32,6 +41,8 @@ const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 // Module-scoped and set on each render, matching ReportsTab.
 let reportBase = "INR";
 const fmt = (n: number) => formatMoney(n, reportBase);
+// Headline cards drop the paise; the exact figure is in the tooltip.
+const big = (n: number) => (Math.abs(n) < 1 ? fmt(n) : headlineMoney(n, reportBase));
 
 function pct(part: number, total: number) {
   if (total <= 0) return "0%";
@@ -193,7 +204,7 @@ export function GroupReport({ groupId, groupName }: Props) {
             <h3 className="text-base font-semibold text-zinc-100">
               {groupName}
             </h3>
-            <p className="mt-1 text-xs text-zinc-500">
+            <p className="mt-1 text-xs text-zinc-400">
               {scopeLabel} · {dateRangeLabel}
             </p>
           </div>
@@ -216,7 +227,7 @@ export function GroupReport({ groupId, groupName }: Props) {
         </div>
 
         <div className="mb-4">
-          <div className="mb-2 text-[11px] uppercase tracking-wider text-zinc-500">
+          <div className="mb-2 text-[11px] uppercase tracking-wider text-zinc-400">
             Show
           </div>
           <div className="grid gap-2 sm:grid-cols-3">
@@ -225,8 +236,9 @@ export function GroupReport({ groupId, groupName }: Props) {
                 key={s.id}
                 type="button"
                 onClick={() => setScope(s.id)}
+                aria-pressed={scope === s.id}
                 className={cn(
-                  "rounded-lg border px-3 py-2 text-left transition-all",
+                  "min-h-[44px] rounded-xl border px-3 py-2 text-left transition-all",
                   scope === s.id
                     ? "border-brand-500/60 bg-brand-500/15 shadow-[0_0_20px_-5px_rgba(99,102,241,0.5)]"
                     : "border-zinc-800 bg-zinc-900/40 hover:-translate-y-0.5 hover:border-zinc-600"
@@ -240,7 +252,7 @@ export function GroupReport({ groupId, groupName }: Props) {
                 >
                   {s.label}
                 </div>
-                <div className="text-[11px] text-zinc-500">{s.hint}</div>
+                <div className="text-[11px] text-zinc-400">{s.hint}</div>
               </button>
             ))}
           </div>
@@ -248,7 +260,7 @@ export function GroupReport({ groupId, groupName }: Props) {
 
         <div className="flex flex-wrap items-end gap-4">
           <div>
-            <div className="mb-2 text-[11px] uppercase tracking-wider text-zinc-500">
+            <div className="mb-2 text-[11px] uppercase tracking-wider text-zinc-400">
               Whose
             </div>
             <div className="flex gap-2">
@@ -258,8 +270,9 @@ export function GroupReport({ groupId, groupName }: Props) {
                     key={label}
                     type="button"
                     onClick={() => setMine(val)}
+                    aria-pressed={mine === val}
                     className={cn(
-                      "rounded-lg border px-3 py-1.5 text-xs font-medium transition-all",
+                      "min-h-[44px] rounded-xl border px-3.5 py-1.5 text-xs font-medium transition-all",
                       mine === val
                         ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300"
                         : "border-zinc-800 bg-zinc-900/40 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200"
@@ -273,13 +286,14 @@ export function GroupReport({ groupId, groupName }: Props) {
           </div>
 
           <div>
-            <div className="mb-2 text-[11px] uppercase tracking-wider text-zinc-500">
+            <div className="mb-2 text-[11px] uppercase tracking-wider text-zinc-400">
               Category
             </div>
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              className="rounded-lg border border-zinc-800 bg-zinc-900/60 px-3 py-1.5 text-xs font-medium text-zinc-200 outline-none transition-colors hover:border-zinc-600 focus:border-brand-500/60"
+              aria-label="Category"
+              className="min-h-[44px] rounded-xl border border-zinc-800 bg-zinc-900/60 px-3 py-1.5 text-xs font-medium text-zinc-200 outline-none transition-colors hover:border-zinc-600 focus:border-brand-500/60"
             >
               <option value="">All categories</option>
               {CATEGORIES.map((c) => (
@@ -293,13 +307,14 @@ export function GroupReport({ groupId, groupName }: Props) {
 
         <div>
           <div className="mb-2 flex items-center justify-between">
-            <div className="text-[11px] uppercase tracking-wider text-zinc-500">
+            <div className="text-[11px] uppercase tracking-wider text-zinc-400">
               Time range
             </div>
             {(dateFrom || dateTo) && (
               <button
+                type="button"
                 onClick={clearDates}
-                className="text-[11px] text-zinc-500 transition-colors hover:text-zinc-300"
+                className="-mr-2 min-h-[44px] rounded-xl px-2 text-xs text-zinc-400 transition-colors hover:text-zinc-200"
               >
                 Clear
               </button>
@@ -311,8 +326,9 @@ export function GroupReport({ groupId, groupName }: Props) {
                 key={q.id}
                 type="button"
                 onClick={() => applyQuickRange(q.id)}
+                aria-pressed={quickRange === q.id}
                 className={cn(
-                  "rounded-lg border px-3 py-1.5 text-xs font-medium transition-all",
+                  "min-h-[44px] rounded-xl border px-3.5 py-1.5 text-xs font-medium transition-all",
                   quickRange === q.id
                     ? "border-fuchsia-500/60 bg-fuchsia-500/15 text-fuchsia-300 shadow-[0_0_15px_-5px_rgba(232,121,249,0.5)]"
                     : "border-zinc-800 bg-zinc-900/40 text-zinc-400 hover:-translate-y-0.5 hover:border-zinc-600 hover:text-zinc-200"
@@ -324,25 +340,27 @@ export function GroupReport({ groupId, groupName }: Props) {
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-[11px] uppercase tracking-wider text-zinc-500">
+              <label htmlFor="group-report-from" className="mb-1 block text-[11px] uppercase tracking-wider text-zinc-400">
                 From
               </label>
               <input
+                id="group-report-from"
                 type="date"
                 value={dateFrom}
                 onChange={(e) => onCustomFrom(e.target.value)}
-                className="w-full rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-200 transition-colors focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
+                className="min-h-[44px] w-full rounded-xl border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-200 transition-colors focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
               />
             </div>
             <div>
-              <label className="mb-1 block text-[11px] uppercase tracking-wider text-zinc-500">
+              <label htmlFor="group-report-to" className="mb-1 block text-[11px] uppercase tracking-wider text-zinc-400">
                 To
               </label>
               <input
+                id="group-report-to"
                 type="date"
                 value={dateTo}
                 onChange={(e) => onCustomTo(e.target.value)}
-                className="w-full rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-200 transition-colors focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
+                className="min-h-[44px] w-full rounded-xl border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-200 transition-colors focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
               />
             </div>
           </div>
@@ -350,44 +368,49 @@ export function GroupReport({ groupId, groupName }: Props) {
       </div>
 
       {loading ? (
-        <div className="grid gap-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            {Array.from({ length: 2 }).map((_, i) => (
-              <div
-                key={i}
-                className="h-24 animate-pulse rounded-xl border border-zinc-800/60 bg-zinc-900/30"
-              />
+        <div aria-busy="true" className="grid gap-4">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="glass rounded-2xl p-5" aria-hidden="true">
+                <Skeleton className="h-3 w-20" />
+                <Skeleton className="mt-3 h-7 w-28 rounded-xl" />
+                <Skeleton className="mt-2 h-3 w-16" />
+              </div>
             ))}
           </div>
-          <div className="h-72 animate-pulse rounded-xl border border-zinc-800/60 bg-zinc-900/30" />
+          <SkeletonCard lines={5} label="Loading report" className="h-72 rounded-3xl" />
         </div>
       ) : !summary || summary.totalCount === 0 ? (
-        <EmptyState scope={scope} groupName={groupName} />
+        <ReportEmpty scope={scope} groupName={groupName} />
       ) : (
         <>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <HeroStat
               label={`Total · ${scopeLabel}`}
-              value={fmt(summary.totalAmount)}
+              value={big(summary.totalAmount)}
+              exact={fmt(summary.totalAmount)}
               hint={`${summary.totalCount} entries`}
               accent="from-brand-500/40"
             />
             <HeroStat
               label="My Share"
-              value={fmt(summary.myShare)}
+              value={big(summary.myShare)}
+              exact={fmt(summary.myShare)}
               hint={`${pct(summary.myShare, summary.totalAmount)} of total`}
               accent="from-fuchsia-500/40"
               emphasized
             />
             <HeroStat
               label="Paid by Me"
-              value={fmt(summary.paidByMe)}
+              value={big(summary.paidByMe)}
+              exact={fmt(summary.paidByMe)}
               hint={`${pct(summary.paidByMe, summary.totalAmount)} of total`}
               accent="from-emerald-500/40"
             />
             <HeroStat
               label="Paid by Others"
-              value={fmt(summary.paidByOthers)}
+              value={big(summary.paidByOthers)}
+              exact={fmt(summary.paidByOthers)}
               hint={`${pct(summary.paidByOthers, summary.totalAmount)} of total`}
               accent="from-amber-500/40"
             />
@@ -424,7 +447,7 @@ export function GroupReport({ groupId, groupName }: Props) {
               <div className="overflow-x-auto">
                 <table className="w-full text-xs sm:text-sm">
                   <thead>
-                    <tr className="text-[10px] uppercase tracking-wider text-zinc-500 sm:text-[11px]">
+                    <tr className="text-[10px] uppercase tracking-wider text-zinc-400 sm:text-[11px]">
                       <th className="pb-2 text-left font-semibold">Member</th>
                       <th className="pb-2 text-right font-semibold">Entries</th>
                       <th className="pb-2 text-right font-semibold">Total Paid</th>
@@ -439,10 +462,15 @@ export function GroupReport({ groupId, groupName }: Props) {
                       return (
                         <tr
                           key={p.id}
-                          className="animate-fade-up border-t border-zinc-800/60"
+                          className="splitzy-fade-in border-t border-zinc-800/60"
                           style={{ animationDelay: `${i * 40}ms` }}
                         >
-                          <td className="py-2.5 text-zinc-200">{p.name}</td>
+                          <td className="py-2.5 text-zinc-200">
+                            <span className="flex min-w-0 items-center gap-2">
+                              <Avatar name={p.name} id={p.id} size="xs" decorative />
+                              <span className="truncate">{p.name}</span>
+                            </span>
+                          </td>
                           <td className="py-2.5 text-right tabular-nums text-zinc-400">
                             {p.count}
                           </td>
@@ -457,7 +485,7 @@ export function GroupReport({ groupId, groupName }: Props) {
                                   style={{ width: `${pctPaid}%` }}
                                 />
                               </div>
-                              <span className="text-[11px] tabular-nums text-zinc-500">
+                              <span className="text-[11px] tabular-nums text-zinc-400">
                                 {pctPaid.toFixed(0)}%
                               </span>
                             </div>
@@ -522,7 +550,7 @@ export function GroupReport({ groupId, groupName }: Props) {
                 </BarChart>
               </ResponsiveContainer>
             ) : (
-              <p className="text-xs text-zinc-500">No data</p>
+              <p className="text-xs text-zinc-400">No data</p>
             )}
           </ChartPanel>
 
@@ -574,7 +602,10 @@ export function GroupReport({ groupId, groupName }: Props) {
                               CHART_COLORS[i % CHART_COLORS.length],
                           }}
                         />
-                        <span className="text-zinc-400">{c.category}</span>
+                        <span className="text-zinc-300">
+                          <span aria-hidden="true">{categoryIcon(c.category)} </span>
+                          {c.category}
+                        </span>
                         <span className="font-mono tabular-nums text-zinc-300">
                           {fmt(c.total)}
                         </span>
@@ -583,7 +614,7 @@ export function GroupReport({ groupId, groupName }: Props) {
                   </div>
                 </div>
               ) : (
-                <p className="text-xs text-zinc-500">No data</p>
+                <p className="text-xs text-zinc-400">No data</p>
               )}
             </ChartPanel>
 
@@ -652,7 +683,7 @@ export function GroupReport({ groupId, groupName }: Props) {
                   </ComposedChart>
                 </ResponsiveContainer>
               ) : (
-                <p className="text-xs text-zinc-500">Not enough data</p>
+                <p className="text-xs text-zinc-400">Not enough data</p>
               )}
             </ChartPanel>
           </div>
@@ -661,7 +692,7 @@ export function GroupReport({ groupId, groupName }: Props) {
             <div className="overflow-x-auto">
               <table className="w-full text-xs sm:text-sm">
                 <thead>
-                  <tr className="text-[10px] uppercase tracking-wider text-zinc-500 sm:text-[11px]">
+                  <tr className="text-[10px] uppercase tracking-wider text-zinc-400 sm:text-[11px]">
                     <th className="pb-2 text-left font-semibold">Category</th>
                     <th className="pb-2 text-right font-semibold">Count</th>
                     <th className="pb-2 text-right font-semibold">Total</th>
@@ -678,10 +709,12 @@ export function GroupReport({ groupId, groupName }: Props) {
                     return (
                       <tr
                         key={c.category}
-                        className="animate-fade-up border-t border-zinc-800/60"
+                        className="splitzy-fade-in border-t border-zinc-800/60"
                         style={{ animationDelay: `${i * 40}ms` }}
                       >
-                        <td className="py-2.5 text-zinc-200">{c.category}</td>
+                        <td className="py-2.5">
+                          <CategoryBadge category={c.category} size="sm" label className="max-w-[11rem]" />
+                        </td>
                         <td className="py-2.5 text-right tabular-nums text-zinc-400">
                           {c.count}
                         </td>
@@ -719,7 +752,7 @@ export function GroupReport({ groupId, groupName }: Props) {
   );
 }
 
-function EmptyState({ scope, groupName }: { scope: Scope; groupName: string }) {
+function ReportEmpty({ scope, groupName }: { scope: Scope; groupName: string }) {
   const message =
     scope === "unsettled"
       ? `No unsettled expenses in ${groupName} for this range.`
@@ -727,16 +760,8 @@ function EmptyState({ scope, groupName }: { scope: Scope; groupName: string }) {
       ? `No settled expenses in ${groupName} for this range.`
       : `No expenses found for ${groupName} in this range.`;
   return (
-    <div className="relative overflow-hidden rounded-2xl border border-zinc-800/80 bg-gradient-to-b from-zinc-900/60 to-zinc-950/40 p-12 text-center backdrop-blur-sm">
-      <div className="pointer-events-none absolute left-1/2 top-1/2 h-48 w-48 -translate-x-1/2 -translate-y-1/2 rounded-full bg-fuchsia-500/10 blur-3xl" />
-      <div className="relative mx-auto mb-3 inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-zinc-800 bg-zinc-900/60">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-zinc-500">
-          <line x1="18" y1="20" x2="18" y2="10" />
-          <line x1="12" y1="20" x2="12" y2="4" />
-          <line x1="6" y1="20" x2="6" y2="14" />
-        </svg>
-      </div>
-      <p className="relative text-sm text-zinc-400">{message}</p>
+    <div className="glass rounded-3xl">
+      <EmptyState icon="📊" title="Nothing to chart yet" text={`${message} Try a wider range or another filter.`} />
     </div>
   );
 }
@@ -744,12 +769,15 @@ function EmptyState({ scope, groupName }: { scope: Scope; groupName: string }) {
 function HeroStat({
   label,
   value,
+  exact,
   hint,
   accent,
   emphasized,
 }: {
   label: string;
   value: string;
+  /** The figure with paise, for the tooltip. */
+  exact?: string;
   hint?: string;
   accent?: string;
   emphasized?: boolean;
@@ -769,18 +797,19 @@ function HeroStat({
           accent ?? "from-brand-500/40"
         )}
       />
-      <div className="text-[11px] uppercase tracking-wider text-zinc-500">
+      <div className="text-[11px] uppercase tracking-wider text-zinc-400">
         {label}
       </div>
       <div
         className={cn(
-          "mt-1 text-2xl font-bold tabular-nums",
+          "mt-1 text-2xl font-bold tabular-nums tracking-tight",
           emphasized ? "text-gradient-brand" : "text-zinc-100"
         )}
+        title={exact}
       >
         {value}
       </div>
-      {hint && <div className="mt-0.5 text-xs text-zinc-500">{hint}</div>}
+      {hint && <div className="mt-0.5 text-xs text-zinc-400">{hint}</div>}
     </div>
   );
 }
@@ -799,7 +828,7 @@ function MiniStat({
 }) {
   return (
     <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/40 p-4 backdrop-blur-sm">
-      <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+      <div className="text-[10px] uppercase tracking-wider text-zinc-400">
         {label}
       </div>
       <div className="mt-1 font-mono text-base font-semibold tabular-nums text-zinc-100">
@@ -811,11 +840,11 @@ function MiniStat({
           <span className="font-mono text-sm font-semibold tabular-nums text-emerald-300">
             {mine}
           </span>
-          <span className="text-[11px] text-zinc-500">mine</span>
+          <span className="text-[11px] text-zinc-400">mine</span>
         </div>
       )}
       {hint && (
-        <div className="mt-1 line-clamp-1 text-[11px] text-zinc-500">{hint}</div>
+        <div className="mt-1 line-clamp-1 text-[11px] text-zinc-400">{hint}</div>
       )}
     </div>
   );

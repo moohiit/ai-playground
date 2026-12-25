@@ -1,14 +1,84 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Modal, Text, View } from "react-native";
+import { StatusBar } from "expo-status-bar";
+import Animated, {
+  cancelAnimation,
+  Easing,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+} from "react-native-reanimated";
+import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import { useAuth } from "../lib/auth";
 import { isAppLockEnabled, unlock } from "../lib/appLock";
 import { haptic } from "../lib/haptics";
-import { theme } from "../lib/theme";
+import { useTheme } from "../lib/theme";
 import { AppBackground } from "./ui";
 import { Glass, GlassButton } from "./glass";
 
 /** Away this long, and the app asks again when it comes back. */
 const RELOCK_AFTER_MS = 30_000;
+
+const BADGE = 92;
+const GLOW = BADGE * 2;
+
+/** The padlock in a glass circle, with a glow that breathes slowly. */
+function LockBadge() {
+  const t = useTheme();
+  const reduce = useReducedMotion();
+  const breathe = useSharedValue(0);
+
+  useEffect(() => {
+    if (reduce) return;
+    breathe.value = withRepeat(
+      withTiming(1, { duration: 2400, easing: Easing.inOut(Easing.sin) }),
+      -1,
+      true
+    );
+    return () => cancelAnimation(breathe);
+  }, [reduce, breathe]);
+
+  const glowStyle = useAnimatedStyle(() => ({
+    opacity: 0.75 + 0.25 * breathe.value,
+    transform: [{ scale: 0.94 + 0.08 * breathe.value }],
+  }));
+
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={{
+        width: GLOW,
+        height: GLOW,
+        alignItems: "center",
+        justifyContent: "center",
+        marginVertical: -(GLOW - BADGE) / 2,
+      }}
+    >
+      <Animated.View style={[{ position: "absolute", width: GLOW, height: GLOW }, glowStyle]}>
+        <Svg width={GLOW} height={GLOW}>
+          <Defs>
+            <RadialGradient id={`lock-glow-${t.scheme}`} cx="50%" cy="50%" r="50%">
+              <Stop offset="0%" stopColor={t.accent.violet} stopOpacity={t.scheme === "light" ? 0.3 : 0.5} />
+              <Stop offset="55%" stopColor={t.accent.indigo} stopOpacity={0.12} />
+              <Stop offset="100%" stopColor={t.accent.indigo} stopOpacity={0} />
+            </RadialGradient>
+          </Defs>
+          <Rect x="0" y="0" width={GLOW} height={GLOW} fill={`url(#lock-glow-${t.scheme})`} />
+        </Svg>
+      </Animated.View>
+      <Glass
+        native
+        radius={BADGE / 2}
+        style={{ width: BADGE, height: BADGE, alignItems: "center", justifyContent: "center" }}
+      >
+        <Text style={{ fontSize: 40 }}>🔒</Text>
+      </Glass>
+    </View>
+  );
+}
 
 /**
  * Covers the app until Face ID / fingerprint succeeds — at launch, and after
@@ -18,6 +88,7 @@ const RELOCK_AFTER_MS = 30_000;
  */
 export function AppLock() {
   const { user } = useAuth();
+  const t = useTheme();
   const [locked, setLocked] = useState(false);
   const busy = useRef(false);
   const backgroundedAt = useRef<number | null>(null);
@@ -71,18 +142,41 @@ export function AppLock() {
   if (!locked) return null;
   return (
     <Modal visible animationType="fade" statusBarTranslucent onRequestClose={() => undefined}>
-      <View style={{ flex: 1 }}>
+      {/* The lock is its own page; its status bar follows the scheme. */}
+      <StatusBar style={t.statusBar} />
+      <View style={{ flex: 1 }} accessibilityViewIsModal>
         <AppBackground />
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 28 }}>
-          <Glass radius={theme.radius.xl} style={{ padding: 28, alignItems: "center", width: "100%", maxWidth: 360 }}>
-            <Text style={{ fontSize: 40 }}>🔒</Text>
-            <Text style={{ color: theme.ink.primary, fontSize: 20, fontWeight: "800", marginTop: 10 }}>
+          <Glass
+            radius={t.radius.xl}
+            style={{ paddingHorizontal: 28, paddingVertical: 32, alignItems: "center", width: "100%", maxWidth: 360 }}
+          >
+            <LockBadge />
+            <Text
+              accessibilityRole="header"
+              style={{
+                color: t.ink.primary,
+                fontSize: 22,
+                fontWeight: "800",
+                letterSpacing: -0.3,
+                marginTop: 18,
+                textAlign: "center",
+              }}
+            >
               Splitzy is locked
             </Text>
-            <Text style={{ color: theme.ink.secondary, fontSize: 13, marginTop: 6, textAlign: "center" }}>
+            <Text
+              style={{
+                color: t.ink.secondary,
+                fontSize: 15,
+                lineHeight: 21,
+                marginTop: 6,
+                textAlign: "center",
+              }}
+            >
               Unlock with Face ID, fingerprint or your passcode.
             </Text>
-            <View style={{ marginTop: 20, alignSelf: "stretch" }}>
+            <View style={{ marginTop: 24, alignSelf: "stretch" }}>
               <GlassButton prominent size="lg" label="Unlock" onPress={tryUnlock} />
             </View>
           </Glass>

@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { useFocusEffect } from "expo-router";
 import { useAuth } from "../lib/auth";
@@ -9,6 +9,8 @@ import { exportGroupReportPdf } from "../lib/pdf";
 import { ReportBody } from "./ReportBody";
 import { Chip, DateField, quickRangeToDates } from "./reportControls";
 import { getBaseCurrency } from "../lib/prefs";
+import { EmptyState } from "./EmptyState";
+import { SkeletonCard } from "./Skeleton";
 
 import { Glass } from "./glass";
 type Show = "false" | "true" | "all";
@@ -153,7 +155,10 @@ export function GroupReportView({
             <Pressable
               onPress={handleExport}
               disabled={exporting}
-              className="rounded-lg border border-brand-500/50 bg-brand-500/10 px-3 py-1.5"
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Export report as PDF"
+              className="rounded-full border border-brand-500/50 bg-brand-500/10 px-3.5 py-2"
             >
               <Text className="text-xs font-semibold text-brand-400">
                 {exporting ? "Exporting…" : "Export PDF"}
@@ -262,12 +267,18 @@ export function GroupReportView({
       )}
 
       {loading && !summary ? (
-        <View className="items-center py-12">
-          <ActivityIndicator color="#6366f1" />
+        <View style={{ gap: 12 }}>
+          <SkeletonCard lines={2} />
+          <SkeletonCard lines={4} />
         </View>
       ) : !summary || summary.totalCount === 0 ? (
-        <Glass className="items-center py-12">
-          <Text className="text-sm text-zinc-400">No data for this filter.</Text>
+        <Glass>
+          <EmptyState
+            compact
+            emoji="📊"
+            title="No data for this filter"
+            text="Try a wider time range, another category or Everyone."
+          />
         </Glass>
       ) : (
         <ReportBody summary={summary} baseCurrency={baseCurrency} />
