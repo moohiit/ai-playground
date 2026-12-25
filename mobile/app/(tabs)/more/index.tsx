@@ -17,6 +17,7 @@ import { IconTile } from "../../../components/screens/IconTile";
 import { ScreenHeader, SectionLabel } from "../../../components/screens/ScreenHeader";
 import { haptic } from "../../../lib/haptics";
 import { theme, useTheme } from "../../../lib/theme";
+import { Tap } from "../../../components/Tap";
 // ── SVG icons ──────────────────────────────────────────────────────────────
 
 function CoachIcon({ c }: { c: string }) {
@@ -181,7 +182,7 @@ export default function MoreScreen() {
 
       <ScrollView contentContainerStyle={{ padding: 16, paddingTop: 4, paddingBottom: 40, gap: 10 }}>
         {user ? (
-          <Pressable
+          <Tap
             accessibilityRole="button"
             accessibilityLabel={`Signed in as ${user.name}, ${user.email}`}
             accessibilityHint="Opens settings"
@@ -200,7 +201,7 @@ export default function MoreScreen() {
               </View>
               <Text style={{ color: theme.ink.muted, fontSize: 20 }}>›</Text>
             </Glass>
-          </Pressable>
+          </Tap>
         ) : null}
 
         {SECTIONS.map((section) => (
@@ -208,7 +209,7 @@ export default function MoreScreen() {
             <SectionLabel>{section.title}</SectionLabel>
             <Glass radius={theme.radius.lg}>
               {section.items.map((it, i) => (
-                <Pressable
+                <Tap
                   key={it.route}
                   accessibilityRole="button"
                   accessibilityLabel={`${it.label}. ${it.sub}`}
@@ -235,7 +236,7 @@ export default function MoreScreen() {
                     </Text>
                   </View>
                   <Text style={{ color: theme.ink.muted, fontSize: 20 }}>›</Text>
-                </Pressable>
+                </Tap>
               ))}
             </Glass>
           </View>

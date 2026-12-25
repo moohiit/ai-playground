@@ -21,6 +21,7 @@ import { useTheme } from "../lib/theme";
 import { apiUrl } from "../lib/api";
 import { homeAfterSignIn } from "./onboarding";
 
+import { Tap } from "../components/Tap";
 type Mode = "login" | "register";
 type VerificationPrompt = { email: string; message: string };
 
@@ -381,13 +382,13 @@ export function Notice({ tone, text }: { tone: "error" | "info"; text: string })
 export function TextLink({ label, onPress }: { label: string; onPress: () => void }) {
   const t = useTheme();
   return (
-    <Pressable
+    <Tap
       onPress={onPress}
       accessibilityRole="button"
       style={({ pressed }) => [styles.textLink, { opacity: pressed ? 0.6 : 1 }]}
     >
       <Text style={{ color: t.ink.secondary, fontSize: 14, fontWeight: "600" }}>{label}</Text>
-    </Pressable>
+    </Tap>
   );
 }
 

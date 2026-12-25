@@ -22,6 +22,7 @@ import {
   SheetField,
   SheetFrame,
 } from "../../../components/screens/SheetFrame";
+import { Tap } from "../../../components/Tap";
 type WarrantyEntry = {
   _id: string;
   label: string;
@@ -343,7 +344,7 @@ export default function WarrantyScreen() {
         onClose={() => setShowImport(false)}
       >
         {receipts.map((r) => (
-          <Pressable
+          <Tap
             key={r._id}
             accessibilityRole="button"
             accessibilityLabel={`${r.description}, ${formatDay(r.date)}, ${r.itemCount} item${r.itemCount !== 1 ? "s" : ""}`}
@@ -365,7 +366,7 @@ export default function WarrantyScreen() {
               </View>
               <Text style={{ color: theme.ink.muted, fontSize: 18 }}>›</Text>
             </Glass>
-          </Pressable>
+          </Tap>
         ))}
       </SheetFrame>
     </SafeAreaView>

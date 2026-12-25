@@ -12,6 +12,7 @@ import { haptic } from "../lib/haptics";
 import { useTheme, type Theme } from "../lib/theme";
 import { Glass } from "./glass";
 
+import { Tap } from "./Tap";
 /** The card settles in from slightly small, like a system alert. */
 const ENTER = new Keyframe({
   0: { opacity: 0, transform: [{ scale: 0.94 }] },
@@ -59,7 +60,7 @@ function DialogAction({
   const t = useTheme();
   const colors = tone === "primary" ? null : toneColors(t, tone);
   return (
-    <Pressable
+    <Tap
       onPress={() => {
         haptic.press();
         onPress();
@@ -92,7 +93,7 @@ function DialogAction({
       >
         {button.text}
       </Text>
-    </Pressable>
+    </Tap>
   );
 }
 

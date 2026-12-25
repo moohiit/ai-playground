@@ -25,6 +25,7 @@ import { ChoiceChip } from "../../components/screens/ChoiceChip";
 import { ProgressBar } from "../../components/screens/ProgressBar";
 import { celebrateOnce, readMoment, writeMoment } from "../../components/screens/celebrateOnce";
 
+import { Tap } from "../../components/Tap";
 type BudgetItem = {
   _id: string;
   scope: "overall" | "category";
@@ -365,7 +366,7 @@ function OverallHero({ b, base, current, onPress, onLongPress }: {
   const theme = useTheme();
   const over = b.remaining < 0;
   return (
-    <Pressable
+    <Tap
       accessibilityRole="button"
       accessibilityLabel={budgetLabel(b, base)}
       accessibilityHint="Opens the limit editor"
@@ -398,7 +399,7 @@ function OverallHero({ b, base, current, onPress, onLongPress }: {
           {paceLine(b.remaining, b.status, current, base)}
         </Text>
       </Glass>
-    </Pressable>
+    </Tap>
   );
 }
 

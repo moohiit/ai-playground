@@ -31,6 +31,7 @@ import { ForecastCard, type Forecast } from "../../components/home/ForecastCard"
 import { NetFlowCard } from "../../components/home/NetFlowCard";
 import { theme, useTheme } from "../../lib/theme";
 
+import { Tap } from "../../components/Tap";
 const shortDate = (iso: string) =>
   new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 
@@ -285,7 +286,7 @@ export default function Dashboard() {
             </Text>
           </View>
         </View>
-        <Pressable
+        <Tap
           onPress={logout}
           accessibilityRole="button"
           accessibilityLabel="Log out"
@@ -302,7 +303,7 @@ export default function Dashboard() {
           })}
         >
           <Text style={{ color: theme.ink.secondary, fontSize: 12, fontWeight: "600" }}>Log out</Text>
-        </Pressable>
+        </Tap>
       </View>
 
       <ScrollView

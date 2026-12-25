@@ -39,6 +39,7 @@ import { EmptyState } from "../../components/EmptyState";
 import { Skeleton, SkeletonList } from "../../components/Skeleton";
 import { SwipeRow, type SwipeAction } from "../../components/SwipeRow";
 
+import { Tap } from "../../components/Tap";
 type ViewMode = "all" | "personal" | "group";
 type DirectionFilter = "expense" | "income" | "all";
 type RangeKey = "all" | "month" | "30d" | "7d";
@@ -555,7 +556,7 @@ export default function ExpensesScreen() {
         >
           Expenses
         </Text>
-        <Pressable
+        <Tap
           onPress={handleExportCsv}
           disabled={exporting || total === 0}
           accessibilityRole="button"
@@ -576,7 +577,7 @@ export default function ExpensesScreen() {
           <Text style={{ color: theme.ink.secondary, fontSize: 12, fontWeight: "700" }}>
             {exporting ? "Exporting…" : "⬇︎ CSV"}
           </Text>
-        </Pressable>
+        </Tap>
       </View>
 
       <SectionList<Expense, DaySection<Expense>>
@@ -721,7 +722,7 @@ function Chip({
 }) {
   const theme = useTheme();
   return (
-    <Pressable
+    <Tap
       onPress={() => {
         haptic.select();
         onPress();
@@ -757,7 +758,7 @@ function Chip({
       >
         {label}
       </Text>
-    </Pressable>
+    </Tap>
   );
 }
 
@@ -774,7 +775,7 @@ function PageBtn({
 }) {
   const theme = useTheme();
   return (
-    <Pressable
+    <Tap
       onPress={() => {
         haptic.select();
         onPress();
@@ -793,7 +794,7 @@ function PageBtn({
       })}
     >
       <Text style={{ color: theme.ink.primary, fontSize: 13, fontWeight: "600" }}>{label}</Text>
-    </Pressable>
+    </Tap>
   );
 }
 

@@ -5,6 +5,7 @@ import { theme, useTheme } from "../../lib/theme";
 import { CategoryBadge } from "../CategoryBadge";
 import { Glass } from "../glass";
 
+import { Tap } from "../Tap";
 /**
  * A selectable glass chip for filters and pickers. With `category` it leads
  * with that category's icon tile and lights up in the category's colour.
@@ -38,7 +39,7 @@ export function ChoiceChip({
   const theme = useTheme();
   const color = tone ?? (category ? categoryColor(category) : theme.accent.violet);
   return (
-    <Pressable
+    <Tap
       accessibilityRole="button"
       accessibilityLabel={sublabel ? `${label}, ${sublabel}` : label}
       accessibilityState={{ selected: active, disabled: !!disabled }}
@@ -91,6 +92,6 @@ export function ChoiceChip({
           ) : null}
         </View>
       </Glass>
-    </Pressable>
+    </Tap>
   );
 }

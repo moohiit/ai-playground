@@ -1,5 +1,5 @@
 import { Redirect, usePathname, useRouter } from "expo-router";
-import { NativeTabs } from "expo-router/unstable-native-tabs";
+import { NativeTabs } from "expo-router/native-tabs";
 import { ActivityIndicator, Platform, View } from "react-native";
 import { AddFab } from "../../components/AddFab";
 import { useAuth } from "../../lib/auth";

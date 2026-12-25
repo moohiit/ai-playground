@@ -69,6 +69,7 @@ import { CategoryBadge } from "../components/CategoryBadge";
 import { Avatar, AvatarStack } from "../components/Avatar";
 import { NumberPad } from "../components/NumberPad";
 
+import { Tap } from "../components/Tap";
 const todayISO = () => localISODate();
 const yesterdayISO = () => {
   const now = new Date();
@@ -815,7 +816,7 @@ export default function AddExpenseScreen() {
                 </Text>
               )}
               {direction === "expense" && (
-                <Pressable
+                <Tap
                   onPress={onScanPress}
                   disabled={scanning}
                   accessibilityRole="button"
@@ -838,7 +839,7 @@ export default function AddExpenseScreen() {
                   <Text style={{ color: t.ink.muted, fontSize: 12, marginLeft: "auto" }}>
                     Gemini Vision
                   </Text>
-                </Pressable>
+                </Tap>
               )}
             </Glass>
           </Animated.View>
@@ -855,7 +856,7 @@ export default function AddExpenseScreen() {
               contentContainerStyle={{ gap: 8, paddingHorizontal: 16 }}
             >
               {recents.map((e) => (
-                <Pressable
+                <Tap
                   key={e._id}
                   onPress={() => applyRecent(e)}
                   accessibilityRole="button"
@@ -877,7 +878,7 @@ export default function AddExpenseScreen() {
                   <Text style={{ color: t.ink.secondary, fontSize: 13, fontVariant: ["tabular-nums"] }}>
                     {chipMoney(e.amount, e.currency)}
                   </Text>
-                </Pressable>
+                </Tap>
               ))}
             </ScrollView>
           </Animated.View>
@@ -1009,23 +1010,24 @@ export default function AddExpenseScreen() {
 
         <View style={{ gap: 10 }}>
           <Label t={t}>Category</Label>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+          {/* An even 4-column grid: icon above a two-line name in equal
+              tiles, so 25 categories read as a tidy palette. */}
+          <View style={{ flexDirection: "row", flexWrap: "wrap", marginHorizontal: -4 }}>
             {visibleCategories.map((c) => (
-              <Chip
+              <CategoryTile
                 key={c}
                 t={t}
+                category={c}
                 active={category === c}
-                tone={categoryColor(c)}
-                label={c}
-                leading={<CategoryBadge category={c} size="sm" />}
                 onPress={() => pickCategory(c)}
               />
             ))}
             {allCategories.length > CATEGORY_PREVIEW + 2 && (
-              <Chip
+              <CategoryTile
                 t={t}
+                category={showAllCategories ? "Fewer" : `All ${allCategories.length}`}
+                glyph={showAllCategories ? "▴" : "⋯"}
                 active={false}
-                label={showAllCategories ? "Fewer" : `All ${allCategories.length}`}
                 accessibilityLabel={showAllCategories ? "Show fewer categories" : "Show all categories"}
                 onPress={() => setShowAllCategories((v) => !v)}
               />
@@ -1116,6 +1118,7 @@ export default function AddExpenseScreen() {
                           active={present.has(m.userId)}
                           label={m.userId === user?.userId ? "You" : m.name}
                           leading={<Avatar name={m.name} seed={m.userId} size="xs" guest={m.isGuest} decorative />}
+                          trailing={present.has(m.userId) ? "✓" : undefined}
                           onPress={() => toggleMember(m.userId)}
                         />
                       ))}
@@ -1419,6 +1422,7 @@ function Chip({
   onPress,
   tone,
   leading,
+  trailing,
   accessibilityLabel,
 }: {
   t: Theme;
@@ -1428,11 +1432,13 @@ function Chip({
   /** Accent when selected. */
   tone?: string;
   leading?: ReactNode;
+  /** A small mark after the label, e.g. ✓ on an included member. */
+  trailing?: string;
   accessibilityLabel?: string;
 }) {
   const color = tone ?? t.accent.violet;
   return (
-    <Pressable
+    <Tap
       onPress={() => {
         haptic.select();
         onPress();
@@ -1458,11 +1464,92 @@ function Chip({
           color: active ? t.ink.primary : t.ink.secondary,
           fontSize: 13,
           fontWeight: active ? "700" : "500",
+          maxWidth: 150,
         }}
       >
         {label}
       </Text>
-    </Pressable>
+      {trailing ? (
+        <Text style={{ color: color, fontSize: 13, fontWeight: "800" }}>{trailing}</Text>
+      ) : null}
+    </Tap>
+  );
+}
+
+/** One tile of the category grid: icon above a two-line name, a quarter row wide. */
+function CategoryTile({
+  t,
+  category,
+  active,
+  onPress,
+  glyph,
+  accessibilityLabel,
+}: {
+  t: Theme;
+  category: string;
+  active: boolean;
+  onPress: () => void;
+  /** Shown instead of the category icon (the "All 25" tile). */
+  glyph?: string;
+  accessibilityLabel?: string;
+}) {
+  const color = glyph ? t.accent.violet : categoryColor(category);
+  return (
+    <View style={{ width: "25%", padding: 4 }}>
+      <Tap
+        onPress={() => {
+          haptic.select();
+          onPress();
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel ?? category}
+        accessibilityState={{ selected: active }}
+        style={({ pressed }) => ({
+          alignItems: "center",
+          gap: 6,
+          paddingTop: 10,
+          paddingBottom: 8,
+          paddingHorizontal: 4,
+          minHeight: 92,
+          borderRadius: 18,
+          borderWidth: StyleSheet.hairlineWidth * 2,
+          backgroundColor: active ? `${color}2e` : t.glass.fill,
+          borderColor: active ? `${color}aa` : t.glass.stroke,
+          borderTopColor: active ? color : t.glass.rim,
+          opacity: pressed ? 0.75 : 1,
+          transform: [{ scale: pressed ? 0.96 : 1 }],
+        })}
+      >
+        {glyph ? (
+          <View
+            style={{
+              width: 40,
+              height: 40,
+              borderRadius: 13,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: `${color}26`,
+            }}
+          >
+            <Text style={{ color, fontSize: 20, fontWeight: "800" }}>{glyph}</Text>
+          </View>
+        ) : (
+          <CategoryBadge category={category} size="md" />
+        )}
+        <Text
+          numberOfLines={2}
+          style={{
+            textAlign: "center",
+            color: active ? t.ink.primary : t.ink.secondary,
+            fontSize: 11,
+            lineHeight: 14,
+            fontWeight: active ? "700" : "500",
+          }}
+        >
+          {category}
+        </Text>
+      </Tap>
+    </View>
   );
 }
 

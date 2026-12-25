@@ -33,6 +33,7 @@ import { Glass } from "../../../components/glass";
 import { EmptyState } from "../../../components/EmptyState";
 import { HeaderButton, ScreenHeader } from "../../../components/screens/ScreenHeader";
 
+import { Tap } from "../../../components/Tap";
 type Msg = { role: "user" | "assistant"; content: string };
 
 const STARTERS: { icon: string; text: string }[] = [
@@ -124,7 +125,7 @@ export default function CoachScreen() {
                 Try one of these
               </Text>
               {STARTERS.map((s) => (
-                <Pressable
+                <Tap
                   key={s.text}
                   accessibilityRole="button"
                   accessibilityLabel={`Ask: ${s.text}`}
@@ -139,7 +140,7 @@ export default function CoachScreen() {
                     <Text style={{ flex: 1, color: theme.ink.primary, fontSize: 14 }}>{s.text}</Text>
                     <Text style={{ color: theme.ink.muted, fontSize: 18 }}>›</Text>
                   </Glass>
-                </Pressable>
+                </Tap>
               ))}
             </View>
           ) : (

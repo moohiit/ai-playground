@@ -20,6 +20,7 @@ import { FIELD_CLASS, SheetField, SheetFrame } from "../../../components/screens
 import { ChoiceChip } from "../../../components/screens/ChoiceChip";
 import { IconTile } from "../../../components/screens/IconTile";
 
+import { Tap } from "../../../components/Tap";
 const KINDS: { id: AccountKind; label: string; icon: string; tone: string }[] = [
   { id: "bank", label: "Bank", icon: "🏦", tone: "#60a5fa" },
   { id: "cash", label: "Cash", icon: "💵", tone: "#5cf2b5" },
@@ -253,7 +254,7 @@ export default function AccountsScreen() {
                 {list.map((a, i) => {
                   const meta = kindMeta(a.kind);
                   return (
-                    <Pressable
+                    <Tap
                       key={a._id}
                       accessibilityRole="button"
                       accessibilityLabel={`${a.name}, ${meta.label}${a.archived ? ", archived" : ""}, balance ${formatMoney(a.balance, base)}`}
@@ -291,7 +292,7 @@ export default function AccountsScreen() {
                       <Text style={{ color: a.balance < 0 ? theme.money.owe : theme.ink.primary, fontSize: 16, fontWeight: "700" }}>
                         {formatMoney(a.balance, base)}
                       </Text>
-                    </Pressable>
+                    </Tap>
                   );
                 })}
               </Glass>
@@ -321,7 +322,7 @@ export default function AccountsScreen() {
             ) : (
               <Glass radius={theme.radius.lg}>
                 {transfers.map((t, i) => (
-                  <Pressable
+                  <Tap
                     key={t._id}
                     accessibilityRole="button"
                     accessibilityLabel={`${formatMoney(t.amount, base)} from ${t.fromName} to ${t.toName}, ${formatDay(t.date)}${t.note ? `, ${t.note}` : ""}`}
@@ -352,7 +353,7 @@ export default function AccountsScreen() {
                       </Text>
                     </View>
                     <Text style={{ color: theme.ink.primary, fontSize: 14, fontWeight: "700" }}>{formatMoney(t.amount, base)}</Text>
-                  </Pressable>
+                  </Tap>
                 ))}
               </Glass>
             )}

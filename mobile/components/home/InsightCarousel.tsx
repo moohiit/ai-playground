@@ -8,6 +8,7 @@ import { headlineMoney } from "../../lib/format";
 import { haptic } from "../../lib/haptics";
 import { theme, useTheme, darkTheme, lightTheme, type Theme } from "../../lib/theme";
 
+import { Tap } from "../Tap";
 export type Subscription = {
   key: string;
   description: string;
@@ -201,7 +202,7 @@ function InsightCard({
       >
         {body}
       </Text>
-      <Pressable
+      <Tap
         accessibilityRole="button"
         accessibilityLabel={action.label}
         accessibilityState={{ disabled: !!action.disabled, busy: !!action.disabled }}
@@ -224,7 +225,7 @@ function InsightCard({
         })}
       >
         <Text style={{ color: theme.ink.primary, fontSize: 13, fontWeight: "700" }}>{action.label}</Text>
-      </Pressable>
+      </Tap>
     </Glass>
   );
 }

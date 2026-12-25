@@ -9,6 +9,7 @@ import { theme, useTheme, darkTheme, lightTheme, type Theme } from "../../lib/th
 import { useCountUp } from "../../lib/useCountUp";
 import type { MyBalances } from "../../lib/types";
 
+import { Tap } from "../Tap";
 const MONTHS = [
   "January", "February", "March", "April", "May", "June",
   "July", "August", "September", "October", "November", "December",
@@ -106,7 +107,7 @@ export function HomeHero({
               <Text style={{ marginTop: 4, fontSize: 13, color: theme.ink.secondary }}>
                 No monthly budget yet
               </Text>
-              <Pressable
+              <Tap
                 accessibilityRole="button"
                 accessibilityLabel="Set a monthly budget"
                 onPress={() => {
@@ -119,7 +120,7 @@ export function HomeHero({
                 <Text style={{ color: theme.accent.violet, fontSize: 13, fontWeight: "700" }}>
                   Set one ›
                 </Text>
-              </Pressable>
+              </Tap>
             </>
           )}
           {groupShareOutside ? (
@@ -155,7 +156,7 @@ function OweRow({
     : `You owe ${formatMoney(owed.iOwe, base)}, you're owed ${formatMoney(owed.owedToMe, base)}${where ? ` ${where}` : ""}. Open groups`;
 
   return (
-    <Pressable
+    <Tap
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={() => {
@@ -214,7 +215,7 @@ function OweRow({
       {!square && where ? (
         <Text style={{ marginTop: 4, color: theme.ink.muted, fontSize: 11 }}>{where}</Text>
       ) : null}
-    </Pressable>
+    </Tap>
   );
 }
 

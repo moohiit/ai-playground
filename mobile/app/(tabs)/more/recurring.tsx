@@ -33,6 +33,7 @@ import {
 } from "../../../components/screens/SheetFrame";
 import { ChoiceChip } from "../../../components/screens/ChoiceChip";
 
+import { Tap } from "../../../components/Tap";
 // The shared RecurringRule type has no template.accountId, but the API returns
 // one and every posted occurrence moves that account's balance — edit mode has
 // to be able to name it.
@@ -265,7 +266,7 @@ function RuleCard({ r, busy, anyBusy, onOpen, onMenu, onPost, onToggle, onDelete
       tint={due ? "rgba(255,196,107,0.08)" : undefined}
       style={{ opacity: r.active ? 1 : 0.6 }}
     >
-      <Pressable
+      <Tap
         accessibilityRole="button"
         accessibilityLabel={`${r.template.description}, ${amount}, ${CADENCE_LABEL[r.cadence]}, ${r.template.category}, ${when}${due ? ", due now" : ""}${r.autoPost ? ", posts automatically" : ""}`}
         accessibilityHint="Opens the rule editor"
@@ -292,7 +293,7 @@ function RuleCard({ r, busy, anyBusy, onOpen, onMenu, onPost, onToggle, onDelete
         <Text style={{ color: income ? theme.money.owed : theme.ink.primary, fontSize: 15, fontWeight: "700" }}>
           {amount}
         </Text>
-      </Pressable>
+      </Tap>
       <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8, paddingHorizontal: 14, paddingBottom: 12 }}>
         {due && !r.autoPost && (
           <HeaderButton

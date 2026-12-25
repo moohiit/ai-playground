@@ -7,11 +7,12 @@ import { theme, useTheme } from "../../lib/theme";
 import { Glass } from "../glass";
 import { BRAND_GRADIENT } from "../ui";
 
+import { Tap } from "../Tap";
 /** A round glass back button with a full 44px target. */
 export function BackButton({ onPress }: { onPress: () => void }) {
   const theme = useTheme();
   return (
-    <Pressable
+    <Tap
       accessibilityRole="button"
       accessibilityLabel="Back"
       onPress={() => {
@@ -33,7 +34,7 @@ export function BackButton({ onPress }: { onPress: () => void }) {
           ‹
         </Text>
       </Glass>
-    </Pressable>
+    </Tap>
   );
 }
 
@@ -123,7 +124,7 @@ export function HeaderButton({
   const height = compact ? 34 : 44;
   const slop = (44 - height) / 2;
   return (
-    <Pressable
+    <Tap
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: !!disabled }}
@@ -186,7 +187,7 @@ export function HeaderButton({
           </Text>
         </Glass>
       </View>
-    </Pressable>
+    </Tap>
   );
 }
 

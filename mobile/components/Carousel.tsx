@@ -27,7 +27,9 @@ function Dot({ active }: { active: boolean }) {
       width: reduce ? width : withSpring(width, theme.spring),
       opacity: reduce ? opacity : withSpring(opacity, theme.spring),
     };
-  }, [active, reduce]);
+    // No dependency list: on native Reanimated tracks the closure itself
+    // and warns that a list is ignored.
+  });
   return (
     <Animated.View
       style={[{ height: 6, borderRadius: 3, backgroundColor: theme.ink.primary }, style]}

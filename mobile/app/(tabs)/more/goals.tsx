@@ -28,6 +28,7 @@ import {
 } from "../../../components/screens/SheetFrame";
 import { ChoiceChip } from "../../../components/screens/ChoiceChip";
 
+import { Tap } from "../../../components/Tap";
 // The list route can return archived goals (?archived=true); the shared Goal
 // type predates the flag, so widen it here.
 type GoalRow = Goal & { archived: boolean };
@@ -247,7 +248,7 @@ function GoalCard({ g, base, onOpen, onMenu, onContribute }: {
       tint={g.complete ? `${theme.money.owed}14` : undefined}
       style={{ opacity: g.archived ? 0.65 : 1 }}
     >
-      <Pressable
+      <Tap
         accessibilityRole="button"
         accessibilityLabel={label}
         accessibilityHint="Opens the goal editor"
@@ -284,7 +285,7 @@ function GoalCard({ g, base, onOpen, onMenu, onContribute }: {
             <Text style={{ color: theme.ink.muted, fontSize: 11, marginTop: 3 }}>Grows with its linked account balance.</Text>
           ) : null}
         </View>
-      </Pressable>
+      </Tap>
       {/* Tapping the card opens the edit sheet, so contributing needs its own target. */}
       {onContribute ? (
         <View style={{ paddingHorizontal: 16, paddingBottom: 14, marginTop: -4, flexDirection: "row" }}>

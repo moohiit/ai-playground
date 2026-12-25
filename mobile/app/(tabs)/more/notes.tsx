@@ -31,6 +31,7 @@ import {
   SheetField,
   SheetFrame,
 } from "../../../components/screens/SheetFrame";
+import { Tap } from "../../../components/Tap";
 type TodoItem = {
   _id: string;
   text: string;
@@ -742,7 +743,7 @@ export default function NotesScreen() {
                   }
                   return (
                     <View key={t._id} style={[{ flexDirection: "row", alignItems: "center", paddingRight: 6 }, divider]}>
-                      <Pressable
+                      <Tap
                         accessibilityRole="checkbox"
                         accessibilityState={{ checked: t.done, busy: busyId === t._id }}
                         accessibilityLabel={`${t.text}${t.dueDate ? `, due ${shortDate(t.dueDate)}` : ""}${overdue ? ", overdue" : ""}`}
@@ -795,7 +796,7 @@ export default function NotesScreen() {
                             </Text>
                           )}
                         </View>
-                      </Pressable>
+                      </Tap>
                       <HeaderButton compact label="Edit" onPress={() => startEditTodo(t)} accessibilityLabel={`Edit ${t.text}`} />
                     </View>
                   );
@@ -1020,7 +1021,7 @@ function NoteCard({
           {info}
         </View>
       ) : (
-        <Pressable
+        <Tap
           accessibilityRole="button"
           accessibilityLabel={`${n.personName}, ${amountText}${n.overdue ? ", overdue" : ""}, ${meta}`}
           accessibilityHint="Opens the note editor"
@@ -1029,7 +1030,7 @@ function NoteCard({
           style={({ pressed }) => ({ padding: 14, opacity: pressed ? 0.85 : 1 })}
         >
           {info}
-        </Pressable>
+        </Tap>
       )}
       <View style={{ flexDirection: "row", justifyContent: "flex-end", flexWrap: "wrap", gap: 8, paddingHorizontal: 14, paddingBottom: 12 }}>
         {mirrored ? (
