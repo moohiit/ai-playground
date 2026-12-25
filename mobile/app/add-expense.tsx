@@ -10,6 +10,7 @@ import {
   Text,
   TextInput,
   View,
+  type ScrollViewInstance,
   type StyleProp,
   type TextInputProps,
   type ViewStyle,
@@ -101,7 +102,9 @@ const chipMoney = (n: number, currency?: string) =>
   formatMoney(n, currency ?? "INR").replace(/\.00$/, "");
 
 // The collapsed category grid shows this many before "All categories".
-const CATEGORY_PREVIEW = 8;
+// Category tiles in the sideways row: width, and the gap between them.
+const TILE_W = 84;
+const TILE_GAP = 8;
 const FOOTER_HEIGHT = 84;
 
 export default function AddExpenseScreen() {
@@ -180,7 +183,17 @@ export default function AddExpenseScreen() {
   // draft opens on the whole form, with the keypad a tap on the amount away.
   const [padOpen, setPadOpen] = useState(!editExpense && pre?.amount == null);
   const [showCurrencies, setShowCurrencies] = useState(false);
-  const [showAllCategories, setShowAllCategories] = useState(false);
+  // The category row scrolls itself to the selected tile — handy when the
+  // history pick or a receipt lands on one further along.
+  const categoryRowRef = useRef<ScrollViewInstance>(null);
+  useEffect(() => {
+    const i = (categoryList as readonly string[]).indexOf(category);
+    const idx = i < 0 ? categoryList.length : i;
+    categoryRowRef.current?.scrollTo({
+      x: Math.max(0, idx * (TILE_W + TILE_GAP) - TILE_W),
+      animated: true,
+    });
+  }, [category, categoryList]);
 
   // Smarter categories: as the description is typed, pick the category it
   // has always had in this person's history — until they choose one
@@ -701,13 +714,6 @@ export default function AddExpenseScreen() {
   const allCategories = categoryList.includes(category)
     ? categoryList
     : [...categoryList, category]; // e.g. the retired "Other" on an old entry
-  const visibleCategories =
-    showAllCategories || allCategories.length <= CATEGORY_PREVIEW + 2
-      ? allCategories
-      : (() => {
-          const head = allCategories.slice(0, CATEGORY_PREVIEW);
-          return head.includes(category) ? head : [...head, category];
-        })();
 
   const amountNumber = parseAmount(amount);
   const amountSpoken = amount
@@ -1010,10 +1016,17 @@ export default function AddExpenseScreen() {
 
         <View style={{ gap: 10 }}>
           <Label t={t}>Category</Label>
-          {/* An even 4-column grid: icon above a two-line name in equal
-              tiles, so 25 categories read as a tidy palette. */}
-          <View style={{ flexDirection: "row", flexWrap: "wrap", marginHorizontal: -4 }}>
-            {visibleCategories.map((c) => (
+          {/* One sideways row of equal tiles (icon above a two-line name),
+              edge to edge; swipe for the rest of the 25. */}
+          <ScrollView
+            ref={categoryRowRef}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            style={{ marginHorizontal: -16 }}
+            contentContainerStyle={{ gap: TILE_GAP, paddingHorizontal: 16 }}
+          >
+            {allCategories.map((c) => (
               <CategoryTile
                 key={c}
                 t={t}
@@ -1022,17 +1035,7 @@ export default function AddExpenseScreen() {
                 onPress={() => pickCategory(c)}
               />
             ))}
-            {allCategories.length > CATEGORY_PREVIEW + 2 && (
-              <CategoryTile
-                t={t}
-                category={showAllCategories ? "Fewer" : `All ${allCategories.length}`}
-                glyph={showAllCategories ? "▴" : "⋯"}
-                active={false}
-                accessibilityLabel={showAllCategories ? "Show fewer categories" : "Show all categories"}
-                onPress={() => setShowAllCategories((v) => !v)}
-              />
-            )}
-          </View>
+          </ScrollView>
           {autoCategory && (
             // The chip may be folded away, so name it here too.
             <Text style={{ color: t.accent.violet, fontSize: 12 }}>
@@ -1082,7 +1085,13 @@ export default function AddExpenseScreen() {
               <>
                 <View style={{ gap: 10 }}>
                   <Label t={t}>Paid by</Label>
-                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    keyboardShouldPersistTaps="handled"
+                    style={{ marginHorizontal: -16 }}
+                    contentContainerStyle={{ gap: 8, paddingHorizontal: 16 }}
+                  >
                     {selectedGroup.members
                       // Members who left can't pay NEW expenses, but keep the
                       // current payer visible when editing an old one.
@@ -1103,7 +1112,7 @@ export default function AddExpenseScreen() {
                           }}
                         />
                       ))}
-                  </View>
+                  </ScrollView>
                 </View>
 
                 <View style={{ gap: 10 }}>
@@ -1127,7 +1136,13 @@ export default function AddExpenseScreen() {
 
                 <View style={{ gap: 10 }}>
                   <Label t={t}>How to divide it</Label>
-                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    keyboardShouldPersistTaps="handled"
+                    style={{ marginHorizontal: -16 }}
+                    contentContainerStyle={{ gap: 8, paddingHorizontal: 16 }}
+                  >
                     {SPLIT_MODES.filter(
                       (m) => m.id !== "items" || items.length > 0
                     ).map((m) => (
@@ -1139,7 +1154,7 @@ export default function AddExpenseScreen() {
                         onPress={() => setSplitMode(m.id)}
                       />
                     ))}
-                  </View>
+                  </ScrollView>
                 </View>
 
                 {splitMode === "items" && (
@@ -1476,7 +1491,7 @@ function Chip({
   );
 }
 
-/** One tile of the category grid: icon above a two-line name, a quarter row wide. */
+/** One tile of the category row: icon above a two-line name, fixed width. */
 function CategoryTile({
   t,
   category,
@@ -1495,7 +1510,7 @@ function CategoryTile({
 }) {
   const color = glyph ? t.accent.violet : categoryColor(category);
   return (
-    <View style={{ width: "25%", padding: 4 }}>
+    <View style={{ width: TILE_W }}>
       <Tap
         onPress={() => {
           haptic.select();
