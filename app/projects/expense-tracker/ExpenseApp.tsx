@@ -337,7 +337,7 @@ export function ExpenseApp() {
             role="dialog"
             aria-label="More sections"
             onClick={(e) => e.stopPropagation()}
-            className="splitzy-sheet glass-strong absolute inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+72px)] animate-fade-up rounded-[28px] p-3"
+            className="splitzy-sheet glass-strong absolute inset-x-3 bottom-[calc(max(calc(env(safe-area-inset-bottom)-16px),6px)+60px)] animate-fade-up rounded-[28px] p-3"
           >
             <div className="grid grid-cols-3 gap-2">
               {TABS.filter((t) => !PHONE_TABS.includes(t.id as (typeof PHONE_TABS)[number])).map(

@@ -1,3 +1,5 @@
+import * as I from "./icons";
+import type { LucideIcon } from "./icons";
 // Deterministic colors per expense category, used to color-code chips,
 // charts and accents across the app.
 const CATEGORY_COLORS: Record<string, string> = {
@@ -67,67 +69,83 @@ export function personalVsGroupSlices(summary: {
   ].filter((d) => d.value > 0);
 }
 
-// One emoji per category so lists, chips and charts can be scanned by
-// shape as well as colour. The web client uses the same map — keep the two
+// One Lucide icon per category so lists, chips and charts can be scanned by
+// shape as well as colour. The web client maps the same names — keep the two
 // in step.
-const CATEGORY_ICONS: Record<string, string> = {
-  "Food & Groceries": "🛒",
-  "Dining Out & Delivery": "🍔",
-  "Rent & Housing": "🏠",
-  "Home & Household": "🧹",
-  Utilities: "💡",
-  "Mobile & Internet": "📶",
-  Transport: "🚕",
-  Fuel: "⛽",
-  "Travel & Trips": "✈️",
-  Shopping: "🛍️",
-  "Clothing & Footwear": "👕",
-  "Electronics & Gadgets": "📱",
-  "Cosmetics & Personal Care": "💄",
-  Health: "💊",
-  "Fitness & Sports": "🏋️",
-  Insurance: "🛡️",
-  Education: "🎓",
-  "Kids & Family": "👨‍👩‍👧",
-  Pets: "🐾",
-  Entertainment: "🎬",
-  Subscriptions: "🔁",
-  "EMI & Loans": "🏦",
-  "Taxes & Fees": "🧾",
-  "Gifts & Donations": "🎁",
-  Miscellaneous: "✨",
+const CATEGORY_ICONS: Record<string, LucideIcon> = {
+  "Food & Groceries": I.ShoppingCart,
+  "Dining Out & Delivery": I.UtensilsCrossed,
+  "Rent & Housing": I.House,
+  "Home & Household": I.Sofa,
+  Utilities: I.Lightbulb,
+  "Mobile & Internet": I.Wifi,
+  Transport: I.Car,
+  Fuel: I.Fuel,
+  "Travel & Trips": I.Plane,
+  Shopping: I.ShoppingBag,
+  "Clothing & Footwear": I.Shirt,
+  "Electronics & Gadgets": I.Smartphone,
+  "Cosmetics & Personal Care": I.SprayCan,
+  Health: I.HeartPulse,
+  "Fitness & Sports": I.Dumbbell,
+  Insurance: I.ShieldCheck,
+  Education: I.GraduationCap,
+  "Kids & Family": I.Baby,
+  Pets: I.PawPrint,
+  Entertainment: I.Clapperboard,
+  Subscriptions: I.Repeat,
+  "EMI & Loans": I.Landmark,
+  "Taxes & Fees": I.ReceiptText,
+  "Gifts & Donations": I.Gift,
+  Miscellaneous: I.Shapes,
   // Legacy expense rows and the income "Other" share this one.
-  Other: "✨",
-  Settlement: "🤝",
+  Other: I.Shapes,
+  Settlement: I.Handshake,
   // Income
-  Salary: "💼",
-  Business: "🏢",
-  Investments: "📈",
-  Freelance: "💻",
-  Gifts: "🎁",
-  Refunds: "↩️",
+  Salary: I.Briefcase,
+  Business: I.Building2,
+  Investments: I.TrendingUp,
+  Freelance: I.Laptop,
+  Gifts: I.Gift,
+  Refunds: I.Undo2,
 };
 
-export function categoryIcon(category: string): string {
-  return CATEGORY_ICONS[category] ?? "🏷️";
+/** The Lucide icon component for a category (a tag for unknown names). */
+export function categoryIcon(category: string): LucideIcon {
+  return CATEGORY_ICONS[category] ?? I.Tag;
 }
 
 // Group activity timeline kinds (see GroupActivity in the backend models).
-const ACTIVITY_ICONS: Record<string, string> = {
-  "expense-added": "➕",
-  "expense-edited": "✏️",
-  "expense-removed": "🗑️",
-  payment: "💸",
-  settled: "✅",
-  reopened: "↩️",
-  "member-joined": "👋",
-  "member-left": "🚪",
-  "member-removed": "🚫",
-  "guest-added": "🙋",
+const ACTIVITY_ICONS: Record<string, LucideIcon> = {
+  "expense-added": I.CirclePlus,
+  "expense-edited": I.Pencil,
+  "expense-removed": I.Trash2,
+  payment: I.Banknote,
+  settled: I.CircleCheck,
+  reopened: I.RotateCcw,
+  "member-joined": I.UserPlus,
+  "member-left": I.LogOut,
+  "member-removed": I.UserMinus,
+  "guest-added": I.UserRoundPlus,
 };
 
-export function activityIcon(kind: string): string {
-  return ACTIVITY_ICONS[kind] ?? "•";
+/** The Lucide icon component for a group activity kind. */
+export function activityIcon(kind: string): LucideIcon {
+  return ACTIVITY_ICONS[kind] ?? I.Dot;
+}
+
+/**
+ * A category colour that holds up as a thin icon stroke: unchanged on dark,
+ * darkened on light glass, where pale shades such as yellow would vanish.
+ */
+export function iconInk(color: string, scheme: "dark" | "light"): string {
+  if (scheme === "dark" || !/^#[0-9a-f]{6}$/i.test(color)) return color;
+  const k = 0.62;
+  const ch = (i: number) =>
+    Math.round(parseInt(color.slice(i, i + 2), 16) * k)
+      .toString(16)
+      .padStart(2, "0");
+  return `#${ch(1)}${ch(3)}${ch(5)}`;
 }
 
 // Deep two-stop gradients for initial avatars: dark enough that white

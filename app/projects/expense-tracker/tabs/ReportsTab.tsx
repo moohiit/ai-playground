@@ -422,7 +422,7 @@ function FilterBar({
           <option value="">All categories</option>
           {CATEGORIES.map((c) => (
             <option key={c} value={c}>
-              {categoryIcon(c)} {c}
+              {c}
             </option>
           ))}
         </select>

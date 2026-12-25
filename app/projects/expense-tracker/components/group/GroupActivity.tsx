@@ -84,7 +84,10 @@ export function GroupActivityView({
                       aria-hidden="true"
                       className="absolute -bottom-1 -right-1 grid h-5 w-5 place-items-center rounded-full bg-[#191a2e] text-[11px] leading-none ring-2 ring-[#0b0c18]"
                     >
-                      {activityIcon(r.kind)}
+                      {(() => {
+                        const Icon = activityIcon(r.kind);
+                        return <Icon className="h-3 w-3" strokeWidth={2.4} />;
+                      })()}
                     </span>
                   </span>
                   <span className="min-w-0 flex-1 pt-1.5 leading-snug text-zinc-300">

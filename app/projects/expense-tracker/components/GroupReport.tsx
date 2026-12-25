@@ -603,7 +603,10 @@ export function GroupReport({ groupId, groupName }: Props) {
                           }}
                         />
                         <span className="text-zinc-300">
-                          <span aria-hidden="true">{categoryIcon(c.category)} </span>
+                          {(() => {
+                            const Icon = categoryIcon(c.category);
+                            return <Icon aria-hidden="true" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />;
+                          })()}
                           {c.category}
                         </span>
                         <span className="font-mono tabular-nums text-zinc-300">

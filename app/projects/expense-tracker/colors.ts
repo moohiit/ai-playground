@@ -1,3 +1,11 @@
+import {
+  Baby, Banknote, Briefcase, Building2, Car, CircleCheck, CirclePlus, Clapperboard,
+  Dot, Dumbbell, Fuel, Gift, GraduationCap, Handshake, HeartPulse, House, Landmark,
+  Laptop, Lightbulb, LogOut, PawPrint, Pencil, Plane, ReceiptText, Repeat, RotateCcw,
+  Shapes, ShieldCheck, Shirt, ShoppingBag, ShoppingCart, Smartphone, Sofa, SprayCan,
+  Tag, Trash2, TrendingUp, Undo2, UserMinus, UserPlus, UserRoundPlus, UtensilsCrossed,
+  Wifi, type LucideIcon,
+} from "lucide-react";
 // Deterministic colors per expense category — color-codes chips, charts and
 // accents across the web expense-tracker UI. Mirrors mobile/lib/colors.ts.
 const CATEGORY_COLORS: Record<string, string> = {
@@ -62,64 +70,67 @@ export function personalVsGroupSlices(summary: {
     },
   ].filter((d) => d.value > 0);
 }
-
-// One emoji per category, shared with the app (mobile/lib/colors.ts) so a
-// category reads the same on both. Income categories are listed too: an
-// income row is shown with the same badge.
-const CATEGORY_ICONS: Record<string, string> = {
-  "Food & Groceries": "🛒",
-  "Dining Out & Delivery": "🍔",
-  "Rent & Housing": "🏠",
-  "Home & Household": "🧹",
-  Utilities: "💡",
-  "Mobile & Internet": "📶",
-  Transport: "🚕",
-  Fuel: "⛽",
-  "Travel & Trips": "✈️",
-  Shopping: "🛍️",
-  "Clothing & Footwear": "👕",
-  "Electronics & Gadgets": "📱",
-  "Cosmetics & Personal Care": "💄",
-  Health: "💊",
-  "Fitness & Sports": "🏋️",
-  Insurance: "🛡️",
-  Education: "🎓",
-  "Kids & Family": "👨‍👩‍👧",
-  Pets: "🐾",
-  Entertainment: "🎬",
-  Subscriptions: "🔁",
-  "EMI & Loans": "🏦",
-  "Taxes & Fees": "🧾",
-  "Gifts & Donations": "🎁",
-  Miscellaneous: "✨",
-  Other: "✨",
-  Settlement: "🤝",
-  Salary: "💼",
-  Business: "🏢",
-  Investments: "📈",
-  Freelance: "💻",
-  Gifts: "🎁",
-  Refunds: "↩️",
+// One Lucide icon per category (lucide-react) so lists, chips and charts can
+// be scanned by shape as well as colour. Mirrors mobile/lib/colors.ts — keep
+// the two in step.
+const CATEGORY_ICONS: Record<string, LucideIcon> = {
+  "Food & Groceries": ShoppingCart,
+  "Dining Out & Delivery": UtensilsCrossed,
+  "Rent & Housing": House,
+  "Home & Household": Sofa,
+  Utilities: Lightbulb,
+  "Mobile & Internet": Wifi,
+  Transport: Car,
+  Fuel,
+  "Travel & Trips": Plane,
+  Shopping: ShoppingBag,
+  "Clothing & Footwear": Shirt,
+  "Electronics & Gadgets": Smartphone,
+  "Cosmetics & Personal Care": SprayCan,
+  Health: HeartPulse,
+  "Fitness & Sports": Dumbbell,
+  Insurance: ShieldCheck,
+  Education: GraduationCap,
+  "Kids & Family": Baby,
+  Pets: PawPrint,
+  Entertainment: Clapperboard,
+  Subscriptions: Repeat,
+  "EMI & Loans": Landmark,
+  "Taxes & Fees": ReceiptText,
+  "Gifts & Donations": Gift,
+  Miscellaneous: Shapes,
+  // Legacy expense rows and the income "Other" share this one.
+  Other: Shapes,
+  Settlement: Handshake,
+  // Income
+  Salary: Briefcase,
+  Business: Building2,
+  Investments: TrendingUp,
+  Freelance: Laptop,
+  Gifts: Gift,
+  Refunds: Undo2,
 };
 
-export function categoryIcon(category: string): string {
-  return CATEGORY_ICONS[category] ?? "🏷️";
+/** The Lucide icon component for a category (a tag for unknown names). */
+export function categoryIcon(category: string): LucideIcon {
+  return CATEGORY_ICONS[category] ?? Tag;
 }
 
-// Group activity timeline: GroupActivityDoc.kind in modules/expense-tracker/models.ts.
-const ACTIVITY_ICONS: Record<string, string> = {
-  "expense-added": "➕",
-  "expense-edited": "✏️",
-  "expense-removed": "🗑️",
-  payment: "💸",
-  settled: "✅",
-  reopened: "↩️",
-  "member-joined": "👋",
-  "member-left": "🚪",
-  "member-removed": "🚫",
-  "guest-added": "🙋",
+// Group activity timeline kinds (see GroupActivity in the backend models).
+const ACTIVITY_ICONS: Record<string, LucideIcon> = {
+  "expense-added": CirclePlus,
+  "expense-edited": Pencil,
+  "expense-removed": Trash2,
+  payment: Banknote,
+  settled: CircleCheck,
+  reopened: RotateCcw,
+  "member-joined": UserPlus,
+  "member-left": LogOut,
+  "member-removed": UserMinus,
+  "guest-added": UserRoundPlus,
 };
 
-export function activityIcon(kind: string): string {
-  return ACTIVITY_ICONS[kind] ?? "•";
+/** The Lucide icon component for a group activity kind. */
+export function activityIcon(kind: string): LucideIcon {
+  return ACTIVITY_ICONS[kind] ?? Dot;
 }

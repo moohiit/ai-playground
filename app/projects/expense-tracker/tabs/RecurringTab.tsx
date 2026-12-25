@@ -519,7 +519,7 @@ function RuleForm({
             <div className="flex items-center gap-2">
               <CategoryBadge category={category} size="md" decorative />
               <select id={ids.category} value={category} onChange={(e) => setCategory(e.target.value)} className={input}>
-                {categoryList.map((c) => <option key={c} value={c}>{categoryIcon(c)} {c}</option>)}
+                {categoryList.map((c) => <option key={c} value={c}>{c}</option>)}
               </select>
             </div>
           </div>

@@ -305,16 +305,18 @@ body {
   bottom: 0;
   border-width: 1px 0 0;
   border-radius: 0;
-  padding-bottom: calc(env(safe-area-inset-bottom) + 6px);
+  /* Labels sit just above the home-indicator line rather than above the
+     whole inset, so there is no empty strip under them. */
+  padding-bottom: max(calc(env(safe-area-inset-bottom) - 16px), 6px);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.16),
     0 -14px 36px -18px rgba(0, 0, 0, 0.75);
 }
-.splitzy-sheet { padding-bottom: calc(env(safe-area-inset-bottom) + 16px); }
-.splitzy-fab { bottom: calc(env(safe-area-inset-bottom) + 80px); }
+.splitzy-sheet { padding-bottom: 12px; }
+.splitzy-fab { bottom: calc(max(calc(env(safe-area-inset-bottom) - 16px), 6px) + 66px); }
 @media (max-width: 639px) {
   /* The page container only — portalled sheets also carry .splitzy. */
-  .splitzy-app { padding-bottom: calc(env(safe-area-inset-bottom) + 92px); }
+  .splitzy-app { padding-bottom: calc(max(calc(env(safe-area-inset-bottom) - 16px), 6px) + 76px); }
   /* Safari zooms into any field under 16px when it is focused. */
   .splitzy input,
   .splitzy select,
@@ -1048,4 +1050,10 @@ html:has(.splitzy-aurora)::-webkit-scrollbar,
 @media (prefers-reduced-motion: reduce) {
   .splitzy .animate-fade-up,
   .splitzy-hero.animate-fade-up { animation: none; }
+}
+
+/* Category icons are drawn in their category colour; on light glass the
+   paler ones (yellow, sky, mint) need to be darker to read as strokes. */
+@media (prefers-color-scheme: light) {
+  .splitzy .cat-icon { filter: brightness(0.62) saturate(1.2); }
 }

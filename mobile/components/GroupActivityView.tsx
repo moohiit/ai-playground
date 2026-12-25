@@ -41,6 +41,7 @@ function kindTone(kind: string, t: Theme): string {
 function ActorBadge({ row }: { row: ActivityRow }) {
   const t = useTheme();
   const tone = kindTone(row.kind, t);
+  const KindIcon = activityIcon(row.kind);
   return (
     <View style={{ width: 36, height: 36, marginRight: 4 }}>
       <Avatar name={row.actorName} seed={row.actorId} size="md" decorative />
@@ -59,9 +60,7 @@ function ActorBadge({ row }: { row: ActivityRow }) {
           borderColor: tone,
         }}
       >
-        <Text allowFontScaling={false} style={{ fontSize: 11, lineHeight: 14 }}>
-          {activityIcon(row.kind)}
-        </Text>
+        <KindIcon size={12} color={tone} strokeWidth={2.4} />
       </View>
     </View>
   );

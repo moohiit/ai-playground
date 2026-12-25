@@ -40,6 +40,7 @@ import { Skeleton, SkeletonList } from "../../components/Skeleton";
 import { SwipeRow, type SwipeAction } from "../../components/SwipeRow";
 
 import { Tap } from "../../components/Tap";
+import { ChevronDown, ChevronUp, type LucideIcon } from "../../lib/icons";
 type ViewMode = "all" | "personal" | "group";
 type DirectionFilter = "expense" | "income" | "all";
 type RangeKey = "all" | "month" | "30d" | "7d";
@@ -440,7 +441,7 @@ export default function ExpensesScreen() {
       >
         <Chip
           label={panelFilterCount > 0 ? `Filters · ${panelFilterCount}` : "Filters"}
-          icon={showFilters ? "▴" : "▾"}
+          icon={showFilters ? ChevronUp : ChevronDown}
           active={showFilters || panelFilterCount > 0}
           expanded={showFilters}
           onPress={() => setShowFilters((s) => !s)}
@@ -715,7 +716,7 @@ function Chip({
   onPress,
 }: {
   label: string;
-  icon?: string;
+  icon?: LucideIcon;
   active: boolean;
   expanded?: boolean;
   onPress: () => void;
@@ -744,11 +745,12 @@ function Chip({
         opacity: pressed ? 0.7 : 1,
       })}
     >
-      {icon ? (
-        <Text allowFontScaling={false} style={{ fontSize: 13, color: theme.ink.secondary }}>
-          {icon}
-        </Text>
-      ) : null}
+      {icon
+        ? (() => {
+            const Icon = icon;
+            return <Icon size={14} color={active ? theme.ink.primary : theme.ink.secondary} />;
+          })()
+        : null}
       <Text
         style={{
           color: active ? theme.ink.primary : theme.ink.secondary,

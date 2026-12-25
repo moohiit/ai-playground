@@ -4,6 +4,8 @@ import { categoryColor, categoryIcon } from "../colors";
 
 export type CategoryBadgeSize = "sm" | "md" | "lg";
 
+const ICON: Record<CategoryBadgeSize, number> = { sm: 14, md: 18, lg: 24 };
+
 const TILE: Record<CategoryBadgeSize, string> = {
   sm: "h-7 w-7 rounded-lg text-[14px]",
   md: "h-9 w-9 rounded-[12px] text-[18px]",
@@ -45,6 +47,7 @@ export function CategoryBadge({
   className?: string;
 }) {
   const color = categoryColor(category);
+  const Icon = categoryIcon(category);
   const text = label === true ? category : label || null;
   const tile = (
     <span
@@ -62,7 +65,8 @@ export function CategoryBadge({
         ? { "aria-hidden": true }
         : { role: "img", "aria-label": category })}
     >
-      {categoryIcon(category)}
+      {/* currentColor: tinted per category; light mode darkens it (globals.css). */}
+      <Icon className="cat-icon" style={{ width: ICON[size], height: ICON[size] }} strokeWidth={2} />
     </span>
   );
   if (!text) return tile;

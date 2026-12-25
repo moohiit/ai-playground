@@ -60,7 +60,7 @@ export function HomeScreenTip({ suppressed }: { suppressed: boolean }) {
   return createPortal(
     <div
       className="splitzy fixed inset-x-3 z-40 sm:hidden"
-      style={{ bottom: "calc(env(safe-area-inset-bottom) + 148px)" }}
+      style={{ bottom: "calc(max(calc(env(safe-area-inset-bottom) - 16px), 6px) + 134px)" }}
     >
       <div
         role="status"

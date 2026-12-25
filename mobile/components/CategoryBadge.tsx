@@ -1,5 +1,5 @@
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
-import { categoryColor, categoryIcon } from "../lib/colors";
+import { categoryColor, categoryIcon, iconInk } from "../lib/colors";
 import { theme, useTheme } from "../lib/theme";
 
 const SIZES = {
@@ -9,7 +9,7 @@ const SIZES = {
 } as const;
 
 /**
- * A category's emoji in a rounded tile tinted with its colour. The tile is
+ * A category's Lucide icon in a rounded tile tinted with its colour. The tile is
  * decorative (screen readers skip it); pass `label` to show the name beside
  * it — `true` for the category itself, or any string.
  */
@@ -27,6 +27,7 @@ export function CategoryBadge({
   const theme = useTheme();
   const s = SIZES[size];
   const color = categoryColor(category);
+  const Icon = categoryIcon(category);
   const text = label === true ? category : label || null;
 
   const tile = (
@@ -48,10 +49,7 @@ export function CategoryBadge({
         text ? null : style,
       ]}
     >
-      {/* Icons, not text: scaling them would spill out of the fixed tile. */}
-      <Text allowFontScaling={false} style={{ fontSize: s.glyph, lineHeight: s.glyph * 1.25 }}>
-        {categoryIcon(category)}
-      </Text>
+      <Icon size={s.glyph} color={iconInk(color, theme.scheme)} strokeWidth={2} />
     </View>
   );
 

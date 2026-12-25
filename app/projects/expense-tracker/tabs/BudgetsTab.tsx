@@ -597,7 +597,7 @@ function BudgetForm({
                 ) : (
                   availableCategories.map((c) => (
                     <option key={c} value={c}>
-                      {categoryIcon(c)} {c}
+                      {c}
                     </option>
                   ))
                 )}
