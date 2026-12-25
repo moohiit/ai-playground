@@ -4,6 +4,7 @@ import type { Settlement } from "../../lib/types";
 import { headlineMoney } from "../../lib/format";
 import { haptic } from "../../lib/haptics";
 import { theme, useTheme } from "../../lib/theme";
+import { PartyPopper } from "../../lib/icons";
 import { Avatar, AvatarStack } from "../Avatar";
 import { Glass } from "../glass";
 
@@ -187,9 +188,12 @@ export function MyPosition({
   } else {
     body = (
       <View style={{ gap: 4 }}>
-        <Text maxFontSizeMultiplier={1.4} style={[big, { color: t.ink.primary }]}>
-          All square 🎉
-        </Text>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <Text maxFontSizeMultiplier={1.4} style={[big, { color: t.ink.primary }]}>
+            All square
+          </Text>
+          <PartyPopper size={24} color={t.money.owed} strokeWidth={2} />
+        </View>
         <Text style={{ color: t.ink.secondary, fontSize: 13 }}>
           {hasSpend
             ? "You don't owe anyone here, and nobody owes you."

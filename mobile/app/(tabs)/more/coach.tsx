@@ -29,6 +29,16 @@ import { useAuth } from "../../../lib/auth";
 import { AppBackground, BRAND_GRADIENT, Input } from "../../../components/ui";
 import { haptic } from "../../../lib/haptics";
 import { theme, useTheme } from "../../../lib/theme";
+import {
+  ArrowUp,
+  ChevronRight,
+  Compass,
+  Repeat,
+  Scissors,
+  Sparkles,
+  Target,
+  type LucideIcon,
+} from "../../../lib/icons";
 import { Glass } from "../../../components/glass";
 import { EmptyState } from "../../../components/EmptyState";
 import { HeaderButton, ScreenHeader } from "../../../components/screens/ScreenHeader";
@@ -36,11 +46,11 @@ import { HeaderButton, ScreenHeader } from "../../../components/screens/ScreenHe
 import { Tap } from "../../../components/Tap";
 type Msg = { role: "user" | "assistant"; content: string };
 
-const STARTERS: { icon: string; text: string }[] = [
-  { icon: "🧭", text: "Where is most of my money going?" },
-  { icon: "✂️", text: "Where can I cut spending?" },
-  { icon: "🎯", text: "Am I on track for my budget?" },
-  { icon: "🔁", text: "Which subscriptions should I review?" },
+const STARTERS: { icon: LucideIcon; text: string }[] = [
+  { icon: Compass, text: "Where is most of my money going?" },
+  { icon: Scissors, text: "Where can I cut spending?" },
+  { icon: Target, text: "Am I on track for my budget?" },
+  { icon: Repeat, text: "Which subscriptions should I review?" },
 ];
 
 export default function CoachScreen() {
@@ -88,7 +98,8 @@ export default function CoachScreen() {
     <SafeAreaView className="flex-1" edges={["top"]}>
       <AppBackground />
       <ScreenHeader
-        title="✨ Coach"
+        title="Coach"
+        icon={Sparkles}
         subtitle="Answers from your own numbers"
         onBack={() => router.back()}
         right={
@@ -107,7 +118,7 @@ export default function CoachScreen() {
           {messages.length === 0 ? (
             <View style={{ gap: 10 }}>
               <EmptyState
-                emoji="✨"
+                icon={Sparkles}
                 title="Ask your money coach"
                 text="Ask about your spending, budgets or where to save. I only look at your own data."
                 tone={theme.accent.violet}
@@ -136,9 +147,9 @@ export default function CoachScreen() {
                   style={({ pressed }) => ({ transform: [{ scale: pressed && !reduce ? 0.98 : 1 }] })}
                 >
                   <Glass radius={theme.radius.md} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14, minHeight: 52 }}>
-                    <Text allowFontScaling={false} style={{ fontSize: 18 }}>{s.icon}</Text>
+                    <s.icon size={18} color={theme.accent.violet} strokeWidth={2} />
                     <Text style={{ flex: 1, color: theme.ink.primary, fontSize: 14 }}>{s.text}</Text>
-                    <Text style={{ color: theme.ink.muted, fontSize: 18 }}>›</Text>
+                    <ChevronRight size={18} color={theme.ink.muted} strokeWidth={2} />
                   </Glass>
                 </Tap>
               ))}
@@ -217,7 +228,7 @@ export default function CoachScreen() {
               end={{ x: 1, y: 1 }}
               style={[StyleSheet.absoluteFill, { alignItems: "center", justifyContent: "center" }]}
             >
-              <Text allowFontScaling={false} style={{ color: "#fff", fontSize: 20, fontWeight: "800", marginTop: -2 }}>↑</Text>
+              <ArrowUp size={20} color={theme.ink.onAccent} strokeWidth={2.75} />
             </LinearGradient>
           </Pressable>
         </View>

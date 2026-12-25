@@ -3,7 +3,8 @@ import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } fro
 import { LinearGradient } from "expo-linear-gradient";
 import { useReducedMotion } from "react-native-reanimated";
 import { haptic } from "../../lib/haptics";
-import { theme, useTheme } from "../../lib/theme";
+import { ChevronLeft, type LucideIcon } from "../../lib/icons";
+import { useTheme } from "../../lib/theme";
 import { Glass } from "../glass";
 import { BRAND_GRADIENT } from "../ui";
 
@@ -27,12 +28,7 @@ export function BackButton({ onPress }: { onPress: () => void }) {
         radius={22}
         style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
       >
-        <Text
-          allowFontScaling={false}
-          style={{ color: theme.ink.primary, fontSize: 26, lineHeight: 30, marginTop: -2, marginLeft: -2 }}
-        >
-          ‹
-        </Text>
+        <ChevronLeft size={24} color={theme.ink.primary} strokeWidth={2.25} style={{ marginLeft: -2 }} />
       </Glass>
     </Tap>
   );
@@ -40,20 +36,28 @@ export function BackButton({ onPress }: { onPress: () => void }) {
 
 /**
  * The top of a screen: an optional back button, a large title with a line
- * of context under it, and room for one or two header buttons.
+ * of context under it, and room for one or two header buttons. `icon` puts
+ * a small accent glyph before the title.
  */
 export function ScreenHeader({
   title,
   subtitle,
   onBack,
   right,
+  icon: Icon,
+  iconColor,
 }: {
   title: string;
   subtitle?: string;
   onBack?: () => void;
   right?: ReactNode;
+  /** A decorative Lucide icon before the title. */
+  icon?: LucideIcon;
+  /** Defaults to the violet accent. */
+  iconColor?: string;
 }) {
   const theme = useTheme();
+  const titleSize = onBack ? 24 : 30;
   return (
     <View
       style={{
@@ -67,18 +71,30 @@ export function ScreenHeader({
     >
       {onBack ? <BackButton onPress={onBack} /> : null}
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text
-          accessibilityRole="header"
-          numberOfLines={1}
-          style={{
-            color: theme.ink.primary,
-            fontSize: onBack ? 24 : 30,
-            fontWeight: "800",
-            letterSpacing: -0.5,
-          }}
-        >
-          {title}
-        </Text>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          {Icon ? (
+            <Icon
+              size={Math.round(titleSize * 0.8)}
+              color={iconColor ?? theme.accent.violet}
+              strokeWidth={2.25}
+              accessibilityElementsHidden
+              importantForAccessibility="no"
+            />
+          ) : null}
+          <Text
+            accessibilityRole="header"
+            numberOfLines={1}
+            style={{
+              flexShrink: 1,
+              color: theme.ink.primary,
+              fontSize: titleSize,
+              fontWeight: "800",
+              letterSpacing: -0.5,
+            }}
+          >
+            {title}
+          </Text>
+        </View>
         {subtitle ? (
           <Text numberOfLines={1} style={{ color: theme.ink.secondary, fontSize: 12, marginTop: 1 }}>
             {subtitle}
@@ -97,7 +113,7 @@ export function ScreenHeader({
  */
 export function HeaderButton({
   label,
-  icon,
+  icon: Icon,
   onPress,
   prominent,
   disabled,
@@ -107,8 +123,8 @@ export function HeaderButton({
   style,
 }: {
   label: string;
-  /** An emoji or glyph before the label. */
-  icon?: string;
+  /** A Lucide icon before the label (decorative; the label is read out). */
+  icon?: LucideIcon;
   onPress: () => void;
   prominent?: boolean;
   disabled?: boolean;
@@ -167,13 +183,12 @@ export function HeaderButton({
             gap: 6,
           }}
         >
-          {icon ? (
-            <Text
-              allowFontScaling={false}
-              style={{ color: !prominent && tone ? tone : theme.ink.primary, fontSize: compact ? 12 : 14, fontWeight: "700" }}
-            >
-              {icon}
-            </Text>
+          {Icon ? (
+            <Icon
+              size={compact ? 13 : 15}
+              color={!prominent && tone ? tone : theme.ink.primary}
+              strokeWidth={2.5}
+            />
           ) : null}
           <Text
             numberOfLines={1}

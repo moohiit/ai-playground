@@ -64,6 +64,16 @@ import { dayLabel } from "../lib/format";
 import { haptic } from "../lib/haptics";
 import { showActions } from "../lib/actions";
 import { useTheme, type Theme } from "../lib/theme";
+import {
+  ArrowUp,
+  CalendarDays,
+  Camera,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Sparkles,
+  type LucideIcon,
+} from "../lib/icons";
 import { AppBackground, GradientButton, KeyboardAwareScreen } from "../components/ui";
 import { Glass, GlassSegmented } from "../components/glass";
 import { CategoryBadge } from "../components/CategoryBadge";
@@ -771,13 +781,13 @@ export default function AddExpenseScreen() {
               style={{ padding: 12, gap: 10 }}
             >
               <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-                <Text
+                <View
                   accessibilityElementsHidden
-                  importantForAccessibility="no"
-                  style={{ fontSize: 18, marginLeft: 4 }}
+                  importantForAccessibility="no-hide-descendants"
+                  style={{ marginLeft: 4 }}
                 >
-                  ✨
-                </Text>
+                  <Sparkles size={18} color={t.accent.violet} strokeWidth={2} />
+                </View>
                 <GlassField
                   t={t}
                   value={nlText}
@@ -811,7 +821,7 @@ export default function AddExpenseScreen() {
                     {nlBusy ? (
                       <ActivityIndicator color="#fff" />
                     ) : (
-                      <Text style={{ color: "#fff", fontSize: 20, fontWeight: "800" }}>↑</Text>
+                      <ArrowUp size={20} color={t.ink.onAccent} strokeWidth={2.75} />
                     )}
                   </View>
                 </Pressable>
@@ -837,7 +847,7 @@ export default function AddExpenseScreen() {
                   {scanning ? (
                     <ActivityIndicator color={t.accent.violet} />
                   ) : (
-                    <Text style={{ fontSize: 16 }}>📷</Text>
+                    <Camera size={18} color={t.accent.violet} strokeWidth={2} />
                   )}
                   <Text style={{ color: t.ink.primary, fontSize: 14, fontWeight: "600" }}>
                     {scanning ? "Reading your receipt…" : "Scan a receipt"}
@@ -970,9 +980,14 @@ export default function AddExpenseScreen() {
             accessibilityState={{ expanded: showCurrencies }}
             style={[styles.currencyPill, { backgroundColor: t.glass.fill, borderColor: t.glass.stroke }]}
           >
-            <Text style={{ color: t.ink.secondary, fontSize: 13, fontWeight: "700" }}>
-              {currency} {showCurrencies ? "▴" : "▾"}
-            </Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+              <Text style={{ color: t.ink.secondary, fontSize: 13, fontWeight: "700" }}>{currency}</Text>
+              {showCurrencies ? (
+                <ChevronUp size={14} color={t.ink.secondary} strokeWidth={2.5} />
+              ) : (
+                <ChevronDown size={14} color={t.ink.secondary} strokeWidth={2.5} />
+              )}
+            </View>
           </Pressable>
           {showCurrencies && (
             <ScrollView
@@ -1038,9 +1053,12 @@ export default function AddExpenseScreen() {
           </ScrollView>
           {autoCategory && (
             // The chip may be folded away, so name it here too.
-            <Text style={{ color: t.accent.violet, fontSize: 12 }}>
-              ✨ {category} — picked from your history
-            </Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+              <Sparkles size={12} color={t.accent.violet} strokeWidth={2.25} />
+              <Text style={{ flexShrink: 1, color: t.accent.violet, fontSize: 12 }}>
+                {category} — picked from your history
+              </Text>
+            </View>
           )}
         </View>
 
@@ -1127,7 +1145,7 @@ export default function AddExpenseScreen() {
                           active={present.has(m.userId)}
                           label={m.userId === user?.userId ? "You" : m.name}
                           leading={<Avatar name={m.name} seed={m.userId} size="xs" guest={m.isGuest} decorative />}
-                          trailing={present.has(m.userId) ? "✓" : undefined}
+                          trailing={present.has(m.userId) ? Check : undefined}
                           onPress={() => toggleMember(m.userId)}
                         />
                       ))}
@@ -1251,7 +1269,8 @@ export default function AddExpenseScreen() {
               <Chip
                 t={t}
                 active={otherDay}
-                label={otherDay ? `📅  ${dayLabel(date)}` : "📅  Pick a day"}
+                icon={CalendarDays}
+                label={otherDay ? dayLabel(date) : "Pick a day"}
                 accessibilityLabel={otherDay ? `Date, ${dayLabel(date)}. Change` : "Pick a day"}
                 onPress={() => {
                   Keyboard.dismiss();
@@ -1437,7 +1456,8 @@ function Chip({
   onPress,
   tone,
   leading,
-  trailing,
+  trailing: Trailing,
+  icon: Icon,
   accessibilityLabel,
 }: {
   t: Theme;
@@ -1447,8 +1467,10 @@ function Chip({
   /** Accent when selected. */
   tone?: string;
   leading?: ReactNode;
-  /** A small mark after the label, e.g. ✓ on an included member. */
-  trailing?: string;
+  /** A small Lucide mark after the label, e.g. a check on an included member. */
+  trailing?: LucideIcon;
+  /** A small Lucide icon before the label, e.g. a calendar. */
+  icon?: LucideIcon;
   accessibilityLabel?: string;
 }) {
   const color = tone ?? t.accent.violet;
@@ -1468,11 +1490,12 @@ function Chip({
           borderColor: active ? `${color}aa` : t.glass.stroke,
           borderTopColor: active ? color : t.glass.rim,
           opacity: pressed ? 0.75 : 1,
-          paddingLeft: leading ? 8 : 14,
+          paddingLeft: leading ? 8 : Icon ? 12 : 14,
         },
       ]}
     >
       {leading}
+      {Icon ? <Icon size={15} color={active ? color : t.ink.secondary} strokeWidth={2.25} /> : null}
       <Text
         numberOfLines={1}
         style={{
@@ -1484,9 +1507,7 @@ function Chip({
       >
         {label}
       </Text>
-      {trailing ? (
-        <Text style={{ color: color, fontSize: 13, fontWeight: "800" }}>{trailing}</Text>
-      ) : null}
+      {Trailing ? <Trailing size={14} color={color} strokeWidth={3} /> : null}
     </Tap>
   );
 }
@@ -1497,18 +1518,18 @@ function CategoryTile({
   category,
   active,
   onPress,
-  glyph,
+  glyph: Glyph,
   accessibilityLabel,
 }: {
   t: Theme;
   category: string;
   active: boolean;
   onPress: () => void;
-  /** Shown instead of the category icon (the "All 25" tile). */
-  glyph?: string;
+  /** A Lucide icon shown instead of the category icon (the "All 25" tile). */
+  glyph?: LucideIcon;
   accessibilityLabel?: string;
 }) {
-  const color = glyph ? t.accent.violet : categoryColor(category);
+  const color = Glyph ? t.accent.violet : categoryColor(category);
   return (
     <View style={{ width: TILE_W }}>
       <Tap
@@ -1535,7 +1556,7 @@ function CategoryTile({
           transform: [{ scale: pressed ? 0.96 : 1 }],
         })}
       >
-        {glyph ? (
+        {Glyph ? (
           <View
             style={{
               width: 40,
@@ -1546,7 +1567,7 @@ function CategoryTile({
               backgroundColor: `${color}26`,
             }}
           >
-            <Text style={{ color, fontSize: 20, fontWeight: "800" }}>{glyph}</Text>
+            <Glyph size={20} color={color} strokeWidth={2.25} />
           </View>
         ) : (
           <CategoryBadge category={category} size="md" />

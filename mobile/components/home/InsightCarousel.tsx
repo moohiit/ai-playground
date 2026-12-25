@@ -7,6 +7,7 @@ import { formatMoney } from "../../lib/currency";
 import { headlineMoney } from "../../lib/format";
 import { haptic } from "../../lib/haptics";
 import { theme, useTheme, darkTheme, lightTheme, type Theme } from "../../lib/theme";
+import { Target, type LucideIcon } from "../../lib/icons";
 
 import { Tap } from "../Tap";
 export type Subscription = {
@@ -94,7 +95,7 @@ export function InsightCarousel({
             return (
               <InsightCard
                 tone={theme.accent.violet}
-                icon={<EmojiTile emoji="🎯" tone={theme.accent.violet} />}
+                icon={<IconBadge icon={Target} tone={theme.accent.violet} />}
                 eyebrow="A small tip"
                 title="Give your month a budget"
                 body={
@@ -145,7 +146,8 @@ export function InsightCarousel({
   );
 }
 
-function EmojiTile({ emoji, tone }: { emoji: string; tone: string }) {
+/** A Lucide icon in a rounded tile tinted with `tone`, sized like CategoryBadge "md". */
+function IconBadge({ icon: Icon, tone }: { icon: LucideIcon; tone: string }) {
   return (
     <View
       accessibilityElementsHidden
@@ -161,9 +163,7 @@ function EmojiTile({ emoji, tone }: { emoji: string; tone: string }) {
         borderColor: `${tone}55`,
       }}
     >
-      <Text allowFontScaling={false} style={{ fontSize: 20, lineHeight: 25 }}>
-        {emoji}
-      </Text>
+      <Icon size={20} color={tone} strokeWidth={2} />
     </View>
   );
 }

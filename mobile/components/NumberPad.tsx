@@ -9,6 +9,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { haptic } from "../lib/haptics";
 import { theme, useTheme } from "../lib/theme";
+import { Delete } from "../lib/icons";
 
 export type PadKey = "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "." | "0" | "back";
 
@@ -117,17 +118,17 @@ const PadButton = memo(function PadButton({
           pointerEvents="none"
           style={[StyleSheet.absoluteFill, { backgroundColor: t.glass.selected }, glow]}
         />
-        <Text
-          // The pad is a fixed grid; scaling the glyphs would spill them out.
-          allowFontScaling={false}
-          style={[
-            styles.keyText,
-            { color: k === "back" ? t.ink.secondary : t.ink.primary },
-            k === "back" && styles.backText,
-          ]}
-        >
-          {k === "back" ? "⌫" : k}
-        </Text>
+        {k === "back" ? (
+          <Delete size={24} color={t.ink.secondary} strokeWidth={2} />
+        ) : (
+          <Text
+            // The pad is a fixed grid; scaling the glyphs would spill them out.
+            allowFontScaling={false}
+            style={[styles.keyText, { color: t.ink.primary }]}
+          >
+            {k}
+          </Text>
+        )}
       </Animated.View>
     </Pressable>
   );
@@ -185,5 +186,4 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth * 2,
   },
   keyText: { fontSize: 26, fontWeight: "500", fontVariant: ["tabular-nums"] },
-  backText: { fontSize: 22 },
 });

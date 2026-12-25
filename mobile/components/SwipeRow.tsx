@@ -16,12 +16,13 @@ import Animated, {
   type SharedValue,
 } from "react-native-reanimated";
 import { haptic } from "../lib/haptics";
+import type { LucideIcon } from "../lib/icons";
 import { theme, useTheme } from "../lib/theme";
 
 export type SwipeAction = {
   label: string;
-  /** An emoji or short glyph shown in the coloured bubble. */
-  icon?: string;
+  /** A Lucide icon drawn in white in the coloured bubble. */
+  icon?: LucideIcon;
   /** Bubble colour, e.g. theme.money.owe for delete. */
   color: string;
   onPress: () => void;
@@ -43,6 +44,7 @@ function ActionButton({
 }) {
   const theme = useTheme();
   const reduce = useReducedMotion();
+  const Icon = action.icon;
   // The row above is translucent glass, so the actions stay invisible until
   // the row starts to move, then grow in with it.
   const reveal = useAnimatedStyle(() => {
@@ -61,7 +63,7 @@ function ActionButton({
       style={{ width: ACTION_WIDTH, alignItems: "center", justifyContent: "center" }}
     >
       <Animated.View style={[{ alignItems: "center", gap: 5 }, reveal]}>
-        {action.icon ? (
+        {Icon ? (
           <View
             style={{
               width: 44,
@@ -72,16 +74,14 @@ function ActionButton({
               backgroundColor: action.color,
             }}
           >
-            <Text allowFontScaling={false} style={{ fontSize: 19 }}>
-              {action.icon}
-            </Text>
+            <Icon size={20} color={theme.ink.onAccent} strokeWidth={2.25} />
           </View>
         ) : null}
         <Text
           numberOfLines={1}
           maxFontSizeMultiplier={1.3}
           style={
-            action.icon
+            Icon
               ? { color: theme.ink.primary, fontSize: 11, fontWeight: "600" }
               : {
                   color: "#ffffff",

@@ -6,6 +6,7 @@ import { useAuth } from "../lib/auth";
 import { apiUrl } from "../lib/api";
 import { haptic } from "../lib/haptics";
 import { useTheme } from "../lib/theme";
+import { ArrowLeft, KeyRound } from "../lib/icons";
 import { AppBackground, GradientButton, KeyboardAwareScreen } from "../components/ui";
 import { Glass } from "../components/glass";
 import { AuthBrand, AuthField, Notice, TextLink } from "./login";
@@ -94,7 +95,7 @@ export default function ForgotPasswordScreen() {
       >
         <Animated.View entering={reduceMotion ? undefined : FadeIn.duration(500)}>
           <AuthBrand
-            emoji="🔑"
+            icon={KeyRound}
             subtitle={
               stage === "email"
                 ? "Enter your email to get a reset code"
@@ -171,7 +172,7 @@ export default function ForgotPasswordScreen() {
               </>
             )}
 
-            <TextLink label="← Back to sign in" onPress={() => router.replace("/login")} />
+            <TextLink icon={ArrowLeft} label="Back to sign in" onPress={() => router.replace("/login")} />
           </Glass>
         </Animated.View>
       </KeyboardAwareScreen>

@@ -18,6 +18,7 @@ import { headlineMoney } from "../../../lib/format";
 import { haptic } from "../../../lib/haptics";
 import { showActions } from "../../../lib/actions";
 import { theme, useTheme } from "../../../lib/theme";
+import { Bell, CalendarDays, Check, CircleCheckBig, Handshake, PartyPopper, Plus } from "../../../lib/icons";
 import { Glass, GlassSegmented } from "../../../components/glass";
 import { Avatar } from "../../../components/Avatar";
 import { celebrate } from "../../../components/Celebrate";
@@ -243,7 +244,7 @@ export default function NotesScreen() {
           kind: "glow",
           message:
             n.direction === "lent"
-              ? `${n.personName} paid you back 🎉`
+              ? `${n.personName} paid you back`
               : `Paid back ${n.personName}. Debt cleared!`,
         });
       }
@@ -448,7 +449,7 @@ export default function NotesScreen() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ done: !t.done }),
       });
-      if (res.ok && clearsList) celebrate({ kind: "glow", message: "All done. Nice work! ✨" });
+      if (res.ok && clearsList) celebrate({ kind: "glow", message: "All done. Nice work!" });
       else if (res.ok && !t.done) haptic.success();
       await load();
     } catch {
@@ -548,7 +549,7 @@ export default function NotesScreen() {
         onBack={() => router.back()}
         right={
           view === "notes" ? (
-            <HeaderButton label="Note" icon="＋" prominent onPress={openAdd} accessibilityLabel="Add money note" />
+            <HeaderButton label="Note" icon={Plus} prominent onPress={openAdd} accessibilityLabel="Add money note" />
           ) : undefined
         }
       />
@@ -607,7 +608,7 @@ export default function NotesScreen() {
             {/* Money notes */}
             {openNotes.length === 0 && settledNotes.length === 0 ? (
               <EmptyState
-                emoji="🤝"
+                icon={Handshake}
                 title="No money notes yet"
                 text="Lent cash to a friend or borrowed some? Note it with a return date, and remind them in one tap."
                 action={{ label: "Add a note", onPress: openAdd }}
@@ -620,7 +621,7 @@ export default function NotesScreen() {
                 {openNotes.length === 0 && (
                   <EmptyState
                     compact
-                    emoji="🎉"
+                    icon={PartyPopper}
                     title="All square"
                     text="Nobody owes anybody right now."
                     action={{ label: "Add a note", onPress: openAdd }}
@@ -661,7 +662,8 @@ export default function NotesScreen() {
                 <View style={{ flex: 1 }}>
                   <PickerField
                     value={todoDue ? `Due ${formatDay(todoDue)}` : ""}
-                    placeholder="📅  Due date (optional)"
+                    icon={CalendarDays}
+                    placeholder="Due date (optional)"
                     onPress={() => setNewTodoPicker(true)}
                     accessibilityLabel="Due date for the new to-do"
                   />
@@ -683,7 +685,7 @@ export default function NotesScreen() {
             {todos.length === 0 ? (
               <EmptyState
                 compact
-                emoji="✅"
+                icon={CircleCheckBig}
                 title="Nothing to do. Nice."
                 text="Jot down money chores like paying a bill or collecting ₹500 from a friend, with a due date if it helps."
                 tone={theme.money.owed}
@@ -710,7 +712,8 @@ export default function NotesScreen() {
                           <View style={{ flex: 1 }}>
                             <PickerField
                               value={editTodoDue ? `Due ${formatDay(editTodoDue)}` : ""}
-                              placeholder="📅  Due date (optional)"
+                              icon={CalendarDays}
+                              placeholder="Due date (optional)"
                               onPress={() => setTodoPicker(true)}
                               accessibilityLabel="Due date"
                             />
@@ -778,7 +781,7 @@ export default function NotesScreen() {
                             backgroundColor: t.done ? `${theme.money.owed}33` : "transparent",
                           }}
                         >
-                          {t.done && <Text style={{ color: theme.money.owed, fontSize: 13, fontWeight: "800" }}>✓</Text>}
+                          {t.done && <Check size={14} color={theme.money.owed} strokeWidth={3} />}
                         </View>
                         <View style={{ flex: 1, minWidth: 0 }}>
                           <Text
@@ -1058,7 +1061,7 @@ function NoteCard({
               <HeaderButton
                 compact
                 label={reminding ? "…" : reminded ? "Reminded" : "Remind"}
-                icon={reminded ? undefined : "🔔"}
+                icon={reminded ? undefined : Bell}
                 tone={theme.accent.amber}
                 disabled={reminding || reminded}
                 onPress={onRemind}

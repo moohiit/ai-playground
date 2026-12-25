@@ -9,6 +9,7 @@ import type { Group, KnownPerson } from "../../lib/types";
 import { AppBackground, GradientButton, Input } from "../../components/ui";
 import { getBaseCurrency } from "../../lib/prefs";
 import { theme } from "../../lib/theme";
+import { Users } from "../../lib/icons";
 import { Glass, GlassButton } from "../../components/glass";
 import { Avatar } from "../../components/Avatar";
 import { EmptyState } from "../../components/EmptyState";
@@ -337,7 +338,7 @@ export default function GroupsTab() {
             <GroupCardSkeleton />
           ) : (
             <EmptyState
-              emoji="👥"
+              icon={Users}
               title="No groups yet"
               text="Split bills with friends and flatmates and see who owes whom."
               action={

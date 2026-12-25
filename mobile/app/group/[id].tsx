@@ -13,7 +13,6 @@ import {
 } from "react-native";
 import { showAlert } from "../../lib/dialog";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import Svg, { Circle, Line, Path } from "react-native-svg";
 import {
   Redirect,
   useFocusEffect,
@@ -47,6 +46,25 @@ import { getBaseCurrency } from "../../lib/prefs";
 import { headlineMoney, toDaySections } from "../../lib/format";
 import { haptic } from "../../lib/haptics";
 import { theme, useTheme } from "../../lib/theme";
+import {
+  ArrowRight,
+  Bell,
+  BellOff,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronUp,
+  CircleCheckBig,
+  Handshake,
+  History,
+  Pencil,
+  Plus,
+  ReceiptText,
+  Search,
+  Settings,
+  UserRound,
+  WifiOff,
+} from "../../lib/icons";
 
 import { Glass, GlassButton, GlassSegmented } from "../../components/glass";
 import { Avatar } from "../../components/Avatar";
@@ -77,93 +95,6 @@ function dominantCurrency(expenses: { currency?: string }[]): string {
   return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "INR";
 }
 
-// Outline bell / bell-off (Feather's paths). The app has no icon font, and
-// react-native-svg is already a dependency, so the two glyphs are drawn inline.
-function BellIcon({ off, color }: { off: boolean; color: string }) {
-  return (
-    <Svg
-      width={20}
-      height={20}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke={color}
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      {off ? (
-        <>
-          <Path d="M13.73 21a2 2 0 0 1-3.46 0" />
-          <Path d="M18.63 13A17.89 17.89 0 0 1 18 8" />
-          <Path d="M6.26 6.26A5.86 5.86 0 0 0 6 8c0 7-3 9-3 9h14" />
-          <Path d="M18 8a6 6 0 0 0-9.33-5" />
-          <Line x1={1} y1={1} x2={23} y2={23} />
-        </>
-      ) : (
-        <>
-          <Path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-          <Path d="M13.73 21a2 2 0 0 1-3.46 0" />
-        </>
-      )}
-    </Svg>
-  );
-}
-
-// Gear, plus and chevron — same approach as the bell (Feather's paths).
-function GearIcon({ color }: { color: string }) {
-  return (
-    <Svg
-      width={20}
-      height={20}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke={color}
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <Circle cx={12} cy={12} r={3} />
-      <Path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
-    </Svg>
-  );
-}
-
-function PlusIcon({ color }: { color: string }) {
-  return (
-    <Svg
-      width={22}
-      height={22}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke={color}
-      strokeWidth={2.5}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <Line x1={12} y1={5} x2={12} y2={19} />
-      <Line x1={5} y1={12} x2={19} y2={12} />
-    </Svg>
-  );
-}
-
-/** Points down when collapsed, flips up when expanded. */
-function ChevronIcon({ up, color }: { up: boolean; color: string }) {
-  return (
-    <Svg
-      width={18}
-      height={18}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke={color}
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <Path d={up ? "M18 15l-6-6-6 6" : "M6 9l6 6 6-6"} />
-    </Svg>
-  );
-}
-
 export default function GroupDetailScreen() {
   // `tab` comes from a tapped notification (lib/notificationRoute.ts).
   const { id, tab: initialTab } = useLocalSearchParams<{ id: string; tab?: string }>();
@@ -172,6 +103,8 @@ export default function GroupDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const th = useTheme();
+  // Settle-up amber: Tailwind's amber-300 on dark, the darker theme amber on light.
+  const settleInk = th.scheme === "dark" ? "#fcd34d" : th.accent.amber;
 
   const [group, setGroup] = useState<Group | null>(null);
   const [balances, setBalances] = useState<Balance[]>([]);
@@ -563,7 +496,7 @@ export default function GroupDetailScreen() {
     // With debts still open, settling writes them off. Say which, so nobody
     // closes the books thinking it records the payments.
     const open = settlements
-      .map((s) => `• ${s.from.name} → ${s.to.name}: ${baseMoney(s.amount)}`)
+      .map((s) => `• ${s.from.name} pays ${s.to.name}: ${baseMoney(s.amount)}`)
       .join("\n");
     showAlert(
       "Settle up",
@@ -583,7 +516,7 @@ export default function GroupDetailScreen() {
               );
               const data = await res.json();
               if (!res.ok) throw new Error(data.error ?? "Settlement failed");
-              celebrate({ kind: "confetti", message: "All square! 🎉" });
+              celebrate({ kind: "confetti", message: "All square!" });
               fetchAll();
             } catch (err) {
               showAlert(
@@ -743,7 +676,7 @@ export default function GroupDetailScreen() {
               }
               if (data.autoSettled) {
                 // The last payment closed the round: everything moved to Settled.
-                celebrate({ kind: "confetti", message: "All square! 🎉" });
+                celebrate({ kind: "confetti", message: "All square!" });
               } else {
                 haptic.success();
               }
@@ -1082,12 +1015,15 @@ export default function GroupDetailScreen() {
             accessibilityRole="button"
             accessibilityLabel="Back to Groups"
           >
-            <Text className="text-sm text-zinc-300">← Groups</Text>
+            <View className="flex-row items-center gap-1">
+              <ChevronLeft size={16} color={th.ink.secondary} strokeWidth={2.25} />
+              <Text className="text-sm text-zinc-300">Groups</Text>
+            </View>
           </Pressable>
         </View>
         <View className="flex-1 justify-center px-4 pb-16">
           <EmptyState
-            emoji="🔍"
+            icon={Search}
             title="Group not found"
             text="It may have been deleted, or you're no longer a member."
             action={{ label: "Back to Groups", onPress: goBack }}
@@ -1155,8 +1091,13 @@ export default function GroupDetailScreen() {
               accessibilityState={{ expanded: settleExpanded }}
               accessibilityLabel={settleExpanded ? "Collapse Settle Up" : "Expand Settle Up"}
             >
-              <Text className="text-sm font-semibold text-amber-300">🤝 Settle Up</Text>
-              <ChevronIcon up={settleExpanded} color="#fcd34d" />
+              <Handshake size={16} color={settleInk} strokeWidth={2.25} />
+              <Text className="text-sm font-semibold text-amber-300">Settle Up</Text>
+              {settleExpanded ? (
+                <ChevronUp size={18} color={settleInk} strokeWidth={2} />
+              ) : (
+                <ChevronDown size={18} color={settleInk} strokeWidth={2} />
+              )}
             </Pressable>
             {canMarkSettled && (
               <Pressable
@@ -1212,7 +1153,7 @@ export default function GroupDetailScreen() {
                         <Text className="text-sm font-semibold" style={{ color: th.money.owe }}>
                           {s.from.name}
                         </Text>
-                        <Text className="text-zinc-400">→</Text>
+                        <ArrowRight size={14} color={th.ink.muted} strokeWidth={2.25} />
                         <Avatar name={s.to.name} seed={s.to.id} size="xs" decorative />
                         <Text className="text-sm font-semibold" style={{ color: th.money.owed }}>
                           {s.to.name}
@@ -1290,8 +1231,8 @@ export default function GroupDetailScreen() {
                   />
                 ))}
                 <Text className="mt-2 text-[12px] leading-4 text-zinc-400">
-                  Net = Paid − Share. Positive → owed to them; negative → they
-                  owe. The plan above settles everyone with the fewest transfers.
+                  Net = Paid − Share. Positive means they're owed; negative means
+                  they owe. The plan above settles everyone with the fewest transfers.
                 </Text>
               </View>
             </>
@@ -1361,13 +1302,16 @@ export default function GroupDetailScreen() {
             }`}
             style={{ minHeight: 32 }}
           >
-            <Text
-              className={`text-[12px] font-medium ${
-                onlyMine ? "text-emerald-300" : "text-zinc-300"
-              }`}
-            >
-              {onlyMine ? "✓ Only mine" : "Only mine"}
-            </Text>
+            <View className="flex-row items-center gap-1">
+              {onlyMine ? <Check size={12} color={th.money.owed} strokeWidth={3} /> : null}
+              <Text
+                className={`text-[12px] font-medium ${
+                  onlyMine ? "text-emerald-300" : "text-zinc-300"
+                }`}
+              >
+                Only mine
+              </Text>
+            </View>
           </Pressable>
         </View>
         <View className="items-end">
@@ -1408,21 +1352,21 @@ export default function GroupDetailScreen() {
           {pair ? (
             <EmptyState
               compact
-              emoji="🤝"
+              icon={Handshake}
               title="Nothing between them"
               text="These two don't share any active expenses."
             />
           ) : onlyMine ? (
             <EmptyState
               compact
-              emoji="🙌"
+              icon={UserRound}
               title="Nothing of yours here"
               text="No active expenses include you."
             />
           ) : history.length > 0 ? (
             <EmptyState
               compact
-              emoji="✅"
+              icon={CircleCheckBig}
               title="All cleared!"
               text="No unsettled expenses. Earlier rounds are under Settled."
               action={{ label: "Add an expense", onPress: addExpense }}
@@ -1430,7 +1374,7 @@ export default function GroupDetailScreen() {
           ) : (
             <EmptyState
               compact
-              emoji="🧾"
+              icon={ReceiptText}
               title="No expenses yet"
               text="Add the first bill and Splitzy works out who owes whom."
               action={{ label: "Add an expense", onPress: addExpense }}
@@ -1498,7 +1442,10 @@ export default function GroupDetailScreen() {
           accessibilityRole="button"
           accessibilityLabel="Back to Groups"
         >
-          <Text className="text-sm text-zinc-300">← Groups</Text>
+          <View className="flex-row items-center gap-1">
+            <ChevronLeft size={16} color={th.ink.secondary} strokeWidth={2.25} />
+            <Text className="text-sm text-zinc-300">Groups</Text>
+          </View>
         </Pressable>
         <Pressable
           className="flex-1 flex-row items-center justify-center gap-1.5 px-3"
@@ -1511,7 +1458,7 @@ export default function GroupDetailScreen() {
           <Text className="text-center text-base font-semibold text-zinc-50" numberOfLines={1}>
             {group?.name ?? "Group"}
           </Text>
-          {me === group?.createdBy && <Text className="text-xs text-zinc-400">✎</Text>}
+          {me === group?.createdBy && <Pencil size={12} color={th.ink.muted} strokeWidth={2.25} />}
         </Pressable>
         <Pressable
           onPress={toggleMute}
@@ -1523,7 +1470,11 @@ export default function GroupDetailScreen() {
         >
           {/* Theme ink rather than hex: SVG props take colours, not classes,
               and a fixed light grey vanished in light mode. */}
-          <BellIcon off={muted} color={muted ? th.ink.muted : th.ink.secondary} />
+          {muted ? (
+            <BellOff size={20} color={th.ink.muted} strokeWidth={2} />
+          ) : (
+            <Bell size={20} color={th.ink.secondary} strokeWidth={2} />
+          )}
         </Pressable>
         <Pressable
           onPress={() => setSettingsVisible(true)}
@@ -1532,7 +1483,7 @@ export default function GroupDetailScreen() {
           accessibilityRole="button"
           accessibilityLabel="Group settings"
         >
-          <GearIcon color={th.ink.secondary} />
+          <Settings size={20} color={th.ink.secondary} strokeWidth={2} />
         </Pressable>
       </View>
 
@@ -1570,7 +1521,7 @@ export default function GroupDetailScreen() {
             <Glass>
               <EmptyState
                 compact
-                emoji="📡"
+                icon={WifiOff}
                 title="Couldn't load this group"
                 text="Check your connection, then try again."
                 action={{ label: "Try again", onPress: () => void onRefresh() }}
@@ -1582,7 +1533,7 @@ export default function GroupDetailScreen() {
             <Glass>
               <EmptyState
                 compact
-                emoji="📜"
+                icon={History}
                 title="No settlement history yet"
                 text="When the group settles up, each round is kept here with who paid whom."
               />
@@ -1637,7 +1588,7 @@ export default function GroupDetailScreen() {
           <GlassButton
             prominent
             size="lg"
-            icon={<PlusIcon color="#ffffff" />}
+            icon={<Plus size={22} color={th.ink.onAccent} strokeWidth={2.5} />}
             label="Add expense"
             accessibilityLabel="Add expense"
             onPress={addExpense}
@@ -1922,12 +1873,18 @@ function SettlementCard({
               key={`${p.from}→${p.to}-${i}`}
               className="flex-row items-center justify-between gap-2 rounded-lg border border-amber-500/20 bg-zinc-950/40 px-3 py-2"
             >
-              <View className="flex-1 flex-row items-center gap-1.5">
+              <View
+                accessible
+                accessibilityLabel={`${p.from} paid ${p.to}`}
+                className="flex-1 flex-row items-center gap-1.5"
+              >
                 <Avatar name={p.from} seed={p.fromId} size="xs" decorative />
-                <Text className="shrink text-xs" numberOfLines={1}>
-                  <Text style={{ color: th.money.owe }}>{p.from}</Text>
-                  <Text className="text-zinc-500"> → </Text>
-                  <Text style={{ color: th.money.owed }}>{p.to}</Text>
+                <Text className="shrink text-xs" numberOfLines={1} style={{ color: th.money.owe }}>
+                  {p.from}
+                </Text>
+                <ArrowRight size={12} color={th.ink.muted} strokeWidth={2.25} />
+                <Text className="shrink text-xs" numberOfLines={1} style={{ color: th.money.owed }}>
+                  {p.to}
                 </Text>
                 <Avatar name={p.to} seed={p.toId} size="xs" decorative />
               </View>

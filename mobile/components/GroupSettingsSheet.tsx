@@ -12,6 +12,8 @@ import {
 import type { Group, KnownPerson, Member } from "../lib/types";
 import { Input } from "./ui";
 import { Avatar } from "./Avatar";
+import { Link, X } from "../lib/icons";
+import { useTheme } from "../lib/theme";
 
 /** "A", "A and B", "A, B and C". */
 function joinNames(names: string[]): string {
@@ -103,6 +105,7 @@ export function GroupSettingsSheet({
   onWithdrawDeleteRequest: () => void;
   onDismissDeleteRequests: () => void;
 }) {
+  const theme = useTheme();
   // The guest row whose "Invite to Splitzy" is open, and the email typed.
   const [claimFor, setClaimFor] = useState<string | null>(null);
   const [claimEmail, setClaimEmail] = useState("");
@@ -222,9 +225,11 @@ export function GroupSettingsSheet({
                             accessibilityRole="button"
                             accessibilityLabel={`Remove ${m.name}`}
                           >
-                            <Text className="text-sm text-zinc-500">
-                              {removingMemberId === m.userId ? "…" : "✕"}
-                            </Text>
+                            {removingMemberId === m.userId ? (
+                              <Text className="text-sm text-zinc-500">…</Text>
+                            ) : (
+                              <X size={16} color={theme.ink.muted} strokeWidth={2.25} />
+                            )}
                           </Pressable>
                         )}
                         {m.isGuest && m.isActive && !claiming && (
@@ -403,10 +408,11 @@ export function GroupSettingsSheet({
                   <Pressable
                     onPress={onShare}
                     disabled={sharing}
-                    className="items-center rounded-xl border border-brand-500/30 bg-brand-500/10 py-3"
+                    className="flex-row items-center justify-center gap-2 rounded-xl border border-brand-500/30 bg-brand-500/10 py-3"
                   >
+                    {shareId ? <Link size={15} color={theme.ink.primary} strokeWidth={2.25} /> : null}
                     <Text className="text-sm font-medium text-white">
-                      {shareId ? "🔗 Share split link" : "Share split (create link)"}
+                      {shareId ? "Share split link" : "Share split (create link)"}
                     </Text>
                   </Pressable>
                   {shareId && isCreator && (

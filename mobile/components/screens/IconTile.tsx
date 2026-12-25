@@ -1,25 +1,29 @@
 import type { ReactNode } from "react";
-import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
+import { iconInk } from "../../lib/colors";
+import type { LucideIcon } from "../../lib/icons";
+import { useTheme } from "../../lib/theme";
 
 /**
  * A glass icon tile tinted with an accent, in the same family as
- * CategoryBadge: the colour at low alpha, a brighter top rim. Give it an
- * emoji or an SVG icon. Decorative.
+ * CategoryBadge: the colour at low alpha, a brighter top rim. Give it a
+ * Lucide icon (drawn in the accent) or any other children. Decorative.
  */
 export function IconTile({
   color,
   size = 44,
-  emoji,
+  icon: Icon,
   children,
   style,
 }: {
   color: string;
   size?: number;
-  emoji?: string;
+  icon?: LucideIcon;
   children?: ReactNode;
   style?: StyleProp<ViewStyle>;
 }) {
+  const theme = useTheme();
   const radius = Math.round(size * 0.32);
   return (
     <View
@@ -46,10 +50,8 @@ export function IconTile({
         locations={[0, 0.6]}
         style={StyleSheet.absoluteFill}
       />
-      {emoji ? (
-        <Text allowFontScaling={false} style={{ color: "#fff", fontSize: size * 0.48, lineHeight: size * 0.6 }}>
-          {emoji}
-        </Text>
+      {Icon ? (
+        <Icon size={Math.round(size * 0.48)} color={iconInk(color, theme.scheme)} strokeWidth={2} />
       ) : (
         children
       )}

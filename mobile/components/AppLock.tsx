@@ -15,6 +15,7 @@ import { useAuth } from "../lib/auth";
 import { isAppLockEnabled, unlock } from "../lib/appLock";
 import { haptic } from "../lib/haptics";
 import { useTheme } from "../lib/theme";
+import { Lock } from "../lib/icons";
 import { AppBackground } from "./ui";
 import { Glass, GlassButton } from "./glass";
 
@@ -74,7 +75,7 @@ function LockBadge() {
         radius={BADGE / 2}
         style={{ width: BADGE, height: BADGE, alignItems: "center", justifyContent: "center" }}
       >
-        <Text style={{ fontSize: 40 }}>🔒</Text>
+        <Lock size={38} color={t.accent.violet} strokeWidth={1.75} />
       </Glass>
     </View>
   );

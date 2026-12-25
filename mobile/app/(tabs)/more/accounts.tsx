@@ -12,6 +12,16 @@ import { headlineMoney } from "../../../lib/format";
 import { haptic } from "../../../lib/haptics";
 import { showActions } from "../../../lib/actions";
 import { theme, useTheme } from "../../../lib/theme";
+import {
+  ArrowLeftRight,
+  ArrowRight,
+  Banknote,
+  CreditCard,
+  Landmark,
+  Plus,
+  Wallet,
+  type LucideIcon,
+} from "../../../lib/icons";
 import { Glass, GlassSegmented } from "../../../components/glass";
 import { EmptyState } from "../../../components/EmptyState";
 import { SkeletonCard, SkeletonList } from "../../../components/Skeleton";
@@ -21,11 +31,11 @@ import { ChoiceChip } from "../../../components/screens/ChoiceChip";
 import { IconTile } from "../../../components/screens/IconTile";
 
 import { Tap } from "../../../components/Tap";
-const KINDS: { id: AccountKind; label: string; icon: string; tone: string }[] = [
-  { id: "bank", label: "Bank", icon: "🏦", tone: "#60a5fa" },
-  { id: "cash", label: "Cash", icon: "💵", tone: "#5cf2b5" },
-  { id: "card", label: "Card", icon: "💳", tone: "#ff6bd6" },
-  { id: "wallet", label: "Wallet", icon: "👛", tone: "#ffc46b" },
+const KINDS: { id: AccountKind; label: string; icon: LucideIcon; tone: string }[] = [
+  { id: "bank", label: "Bank", icon: Landmark, tone: "#60a5fa" },
+  { id: "cash", label: "Cash", icon: Banknote, tone: "#5cf2b5" },
+  { id: "card", label: "Card", icon: CreditCard, tone: "#ff6bd6" },
+  { id: "wallet", label: "Wallet", icon: Wallet, tone: "#ffc46b" },
 ];
 const kindMeta = (k: string) => KINDS.find((x) => x.id === k) ?? KINDS[0];
 
@@ -185,12 +195,12 @@ export default function AccountsScreen() {
           <>
             <HeaderButton
               label="Move"
-              icon="⇄"
+              icon={ArrowLeftRight}
               disabled={!canTransfer}
               onPress={() => setShowTransfer(true)}
               accessibilityLabel={canTransfer ? "Transfer between accounts" : "Transfer needs two active accounts"}
             />
-            <HeaderButton label="Add" icon="＋" prominent onPress={openAdd} accessibilityLabel="Add account" />
+            <HeaderButton label="Add" icon={Plus} prominent onPress={openAdd} accessibilityLabel="Add account" />
           </>
         }
       />
@@ -243,7 +253,7 @@ export default function AccountsScreen() {
             {list.length === 0 ? (
               <EmptyState
                 compact
-                emoji="🏦"
+                icon={Landmark}
                 title="No accounts yet"
                 text="Add your bank, cash, cards or UPI wallet to see balances and net worth in one place."
                 action={{ label: "Add an account", onPress: openAdd }}
@@ -273,7 +283,7 @@ export default function AccountsScreen() {
                         borderTopColor: theme.glass.stroke,
                       })}
                     >
-                      <IconTile color={meta.tone} emoji={meta.icon} />
+                      <IconTile color={meta.tone} icon={meta.icon} />
                       <View style={{ flex: 1, minWidth: 0 }}>
                         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                           <Text numberOfLines={1} style={{ flexShrink: 1, color: theme.ink.primary, fontSize: 15, fontWeight: "600" }}>
@@ -309,7 +319,7 @@ export default function AccountsScreen() {
             {transfers.length === 0 ? (
               <EmptyState
                 compact
-                emoji="💸"
+                icon={ArrowLeftRight}
                 title="No transfers yet"
                 text={
                   canTransfer
@@ -327,7 +337,7 @@ export default function AccountsScreen() {
                     accessibilityRole="button"
                     accessibilityLabel={`${formatMoney(t.amount, base)} from ${t.fromName} to ${t.toName}, ${formatDay(t.date)}${t.note ? `, ${t.note}` : ""}`}
                     accessibilityHint="Opens options to undo this transfer"
-                    onPress={() => showActions(`${t.fromName} → ${t.toName}`, [
+                    onPress={() => showActions(`${t.fromName} to ${t.toName}`, [
                       { label: "Undo transfer", destructive: true, onPress: () => confirmDeleteTransfer(t) },
                     ])}
                     onLongPress={() => confirmDeleteTransfer(t)}
@@ -342,11 +352,17 @@ export default function AccountsScreen() {
                       borderTopColor: theme.glass.stroke,
                     })}
                   >
-                    <IconTile color={theme.accent.cyan} size={36} emoji="⇄" />
+                    <IconTile color={theme.accent.cyan} size={36} icon={ArrowLeftRight} />
                     <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text numberOfLines={1} style={{ color: theme.ink.primary, fontSize: 14, fontWeight: "600" }}>
-                        {t.fromName} → {t.toName}
-                      </Text>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                        <Text numberOfLines={1} style={{ flexShrink: 1, color: theme.ink.primary, fontSize: 14, fontWeight: "600" }}>
+                          {t.fromName}
+                        </Text>
+                        <ArrowRight size={13} color={theme.ink.muted} strokeWidth={2.25} />
+                        <Text numberOfLines={1} style={{ flexShrink: 1, color: theme.ink.primary, fontSize: 14, fontWeight: "600" }}>
+                          {t.toName}
+                        </Text>
+                      </View>
                       <Text numberOfLines={1} style={{ color: theme.ink.muted, fontSize: 12, marginTop: 1 }}>
                         {formatDay(t.date)}
                         {t.note ? ` · ${t.note}` : ""}
@@ -531,7 +547,7 @@ function TransferModal({ visible, accounts, base, onClose, onSaved }: {
     <SheetFrame
       visible={visible}
       title="Move money"
-      subtitle={fromAcc && toAcc && from !== to ? `${fromAcc.name} → ${toAcc.name} · ${base}` : `Between your accounts · ${base}`}
+      subtitle={fromAcc && toAcc && from !== to ? `${fromAcc.name} to ${toAcc.name} · ${base}` : `Between your accounts · ${base}`}
       onClose={onClose}
     >
       <SheetField label="From">

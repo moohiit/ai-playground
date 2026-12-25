@@ -1,7 +1,8 @@
 import { Pressable, Text, View } from "react-native";
-import { categoryColor } from "../../lib/colors";
+import { categoryColor, iconInk } from "../../lib/colors";
 import { haptic } from "../../lib/haptics";
-import { theme, useTheme } from "../../lib/theme";
+import type { LucideIcon } from "../../lib/icons";
+import { useTheme } from "../../lib/theme";
 import { CategoryBadge } from "../CategoryBadge";
 import { Glass } from "../glass";
 
@@ -16,7 +17,7 @@ export function ChoiceChip({
   active,
   onPress,
   category,
-  icon,
+  icon: Icon,
   tone,
   disabled,
   capitalize,
@@ -27,8 +28,8 @@ export function ChoiceChip({
   onPress: () => void;
   /** Shows the category's icon and uses its colour when selected. */
   category?: string;
-  /** An emoji before the label, for chips that aren't categories. */
-  icon?: string;
+  /** A Lucide icon before the label, for chips that aren't categories. */
+  icon?: LucideIcon;
   /** Accent when selected; defaults to the category colour or violet. */
   tone?: string;
   disabled?: boolean;
@@ -68,10 +69,8 @@ export function ChoiceChip({
         }}
       >
         {category ? <CategoryBadge category={category} size="sm" style={{ borderRadius: 14 }} /> : null}
-        {icon ? (
-          <Text allowFontScaling={false} style={{ color: theme.ink.primary, fontSize: 14 }}>
-            {icon}
-          </Text>
+        {Icon ? (
+          <Icon size={15} color={iconInk(color, theme.scheme)} strokeWidth={2.25} />
         ) : null}
         <View>
           <Text

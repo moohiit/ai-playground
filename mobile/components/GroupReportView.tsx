@@ -10,6 +10,7 @@ import { ReportBody } from "./ReportBody";
 import { Chip, DateField, quickRangeToDates } from "./reportControls";
 import { getBaseCurrency } from "../lib/prefs";
 import { EmptyState } from "./EmptyState";
+import { ChartColumn } from "../lib/icons";
 import { SkeletonCard } from "./Skeleton";
 
 import { Glass } from "./glass";
@@ -275,7 +276,7 @@ export function GroupReportView({
         <Glass>
           <EmptyState
             compact
-            emoji="📊"
+            icon={ChartColumn}
             title="No data for this filter"
             text="Try a wider time range, another category or Everyone."
           />

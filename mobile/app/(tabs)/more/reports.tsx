@@ -24,6 +24,7 @@ import { HeaderButton, ScreenHeader, SectionLabel } from "../../../components/sc
 import { headlineMoney } from "../../../lib/format";
 import { haptic } from "../../../lib/haptics";
 import { theme, useTheme } from "../../../lib/theme";
+import { ChartColumn, ChevronDown, ChevronUp, FileText, Search, X } from "../../../lib/icons";
 type Scope = "all" | "personal" | "group";
 type Settled = "all" | "false" | "true";
 
@@ -209,7 +210,7 @@ export default function ReportsTab() {
           summary && summary.totalCount > 0 ? (
             <HeaderButton
               label={exporting ? "Preparing…" : "PDF"}
-              icon="📄"
+              icon={FileText}
               disabled={exporting}
               onPress={exportPdf}
               accessibilityLabel="Export this report as PDF"
@@ -225,7 +226,9 @@ export default function ReportsTab() {
         }
       >
         <Glass radius={theme.radius.pill} style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 16, paddingRight: 6, minHeight: 46 }}>
-          <Text allowFontScaling={false} style={{ fontSize: 14 }} accessibilityElementsHidden importantForAccessibility="no">🔍</Text>
+          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <Search size={16} color={theme.ink.muted} strokeWidth={2.25} />
+          </View>
           <Input
             value={search}
             onChangeText={setSearch}
@@ -243,7 +246,7 @@ export default function ReportsTab() {
               onPress={() => setSearch("")}
               style={{ width: 40, height: 40, alignItems: "center", justifyContent: "center" }}
             >
-              <Text style={{ color: theme.ink.muted, fontSize: 15 }}>✕</Text>
+              <X size={16} color={theme.ink.muted} strokeWidth={2.5} />
             </Pressable>
           )}
         </Glass>
@@ -280,7 +283,11 @@ export default function ReportsTab() {
                 <Text style={{ color: theme.accent.violet }}>{`  · ${hiddenActive} on`}</Text>
               ) : null}
             </Text>
-            <Text style={{ color: theme.ink.muted, fontSize: 16 }}>{moreFilters ? "▴" : "▾"}</Text>
+            {moreFilters ? (
+              <ChevronUp size={18} color={theme.ink.muted} strokeWidth={2.25} />
+            ) : (
+              <ChevronDown size={18} color={theme.ink.muted} strokeWidth={2.25} />
+            )}
           </Glass>
         </Pressable>
 
@@ -360,7 +367,7 @@ export default function ReportsTab() {
           hasFilters ? (
             <EmptyState
               compact
-              emoji="🔍"
+              icon={Search}
               title="Nothing matches"
               text="Try a wider date range or fewer filters."
               action={{ label: "Clear filters", onPress: clearFilters }}
@@ -368,7 +375,7 @@ export default function ReportsTab() {
             />
           ) : (
             <EmptyState
-              emoji="📊"
+              icon={ChartColumn}
               title="No spending to chart yet"
               text="Add a few expenses and your charts, trends and top categories show up here."
               action={{ label: "Add an expense", onPress: () => router.push("/expenses" as never) }}

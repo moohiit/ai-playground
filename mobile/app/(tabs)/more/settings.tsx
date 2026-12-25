@@ -19,6 +19,20 @@ import { IconTile } from "../../../components/screens/IconTile";
 import { FIELD_CLASS } from "../../../components/screens/SheetFrame";
 import { haptic } from "../../../lib/haptics";
 import { theme, useTheme } from "../../../lib/theme";
+import {
+  BadgeCheck,
+  CalendarDays,
+  Camera,
+  Coins,
+  ExternalLink,
+  Globe,
+  KeyRound,
+  Lock,
+  Smartphone,
+  UserRound,
+  WifiOff,
+  type LucideIcon,
+} from "../../../lib/icons";
 import { biometricLabel, isAppLockEnabled, setAppLockEnabled, unlock } from "../../../lib/appLock";
 const WEB_APP_URL = `${WEB_BASE_URL}/projects/expense-tracker`;
 
@@ -326,7 +340,7 @@ export default function SettingsScreen() {
           </View>
         ) : (
           <EmptyState
-            emoji="📡"
+            icon={WifiOff}
             title="Couldn't load your settings"
             text="Check your connection and try again."
             action={{ label: "Try again", onPress: load }}
@@ -356,16 +370,20 @@ export default function SettingsScreen() {
                   {profile?.email ?? user?.email}
                 </Text>
                 {profile && (
-                  <Text
-                    style={{
-                      marginTop: 3,
-                      fontSize: 11,
-                      fontWeight: "700",
-                      color: profile.emailVerified ? theme.money.owed : theme.accent.amber,
-                    }}
-                  >
-                    {profile.emailVerified ? "✓ Email verified" : "Email not verified yet"}
-                  </Text>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 3 }}>
+                    {profile.emailVerified ? (
+                      <BadgeCheck size={12} color={theme.money.owed} strokeWidth={2.5} />
+                    ) : null}
+                    <Text
+                      style={{
+                        fontSize: 11,
+                        fontWeight: "700",
+                        color: profile.emailVerified ? theme.money.owed : theme.accent.amber,
+                      }}
+                    >
+                      {profile.emailVerified ? "Email verified" : "Email not verified yet"}
+                    </Text>
+                  </View>
                 )}
               </View>
             </View>
@@ -373,7 +391,7 @@ export default function SettingsScreen() {
               <HeaderButton
                 compact
                 label={photoBusy ? "Working…" : profile?.profilePhotoUrl ? "Change photo" : "Add photo"}
-                icon="📷"
+                icon={Camera}
                 disabled={photoBusy}
                 onPress={pickPhoto}
               />
@@ -404,7 +422,7 @@ export default function SettingsScreen() {
           </Glass>
 
           <Card
-            icon="💱"
+            icon={Coins}
             tone={theme.accent.cyan}
             title="Base currency"
             description="Every total and report is shown in this currency. Changing it re-converts all your existing entries at current rates."
@@ -432,7 +450,7 @@ export default function SettingsScreen() {
             )}
           </Card>
 
-          <Card icon="📅" tone={theme.accent.violet} title="Week starts on" description="Used by weekly views and reports.">
+          <Card icon={CalendarDays} tone={theme.accent.violet} title="Week starts on" description="Used by weekly views and reports.">
             <View style={{ opacity: savingWeek ? 0.5 : 1 }} pointerEvents={savingWeek ? "none" : "auto"}>
               <GlassSegmented
                 options={[
@@ -446,7 +464,7 @@ export default function SettingsScreen() {
           </Card>
 
           <Card
-            icon="🔒"
+            icon={Lock}
             tone={theme.money.owed}
             title="App lock"
             description={
@@ -469,7 +487,7 @@ export default function SettingsScreen() {
           </Card>
 
           <Card
-            icon="📲"
+            icon={Smartphone}
             tone={theme.accent.amber}
             title="UPI ID (optional)"
             description="Only people who owe you in a rupee group see it, on their Settle Up row, so they can pay you in one tap."
@@ -497,7 +515,7 @@ export default function SettingsScreen() {
           </Card>
 
           <Card
-            icon="🔑"
+            icon={KeyRound}
             tone={theme.accent.pink}
             title="Change password"
             description="Enter your current password and a new one (at least 6 characters)."
@@ -538,17 +556,17 @@ export default function SettingsScreen() {
           </Card>
 
           <Card
-            icon="🌐"
+            icon={Globe}
             tone={theme.accent.indigo}
             title="Open on the web"
             description="Use the full Splitzy AI in your browser: same account, same data."
           >
             <View style={{ flexDirection: "row" }}>
-              <HeaderButton label="Open web app ↗" onPress={() => Linking.openURL(WEB_APP_URL)} />
+              <HeaderButton label="Open web app" icon={ExternalLink} onPress={() => Linking.openURL(WEB_APP_URL)} />
             </View>
           </Card>
 
-          <Card icon="👤" tone={theme.ink.muted} title="Account" description={user?.email ?? ""}>
+          <Card icon={UserRound} tone={theme.ink.muted} title="Account" description={user?.email ?? ""}>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
               <HeaderButton label="Log out" onPress={logout} />
               <HeaderButton label="Delete account" tone={theme.money.owe} onPress={confirmDeleteAccount} />
@@ -572,7 +590,7 @@ function Card({
   description,
   children,
 }: {
-  icon: string;
+  icon: LucideIcon;
   tone: string;
   title: string;
   description: string;
@@ -582,7 +600,7 @@ function Card({
   return (
     <Glass radius={theme.radius.lg} style={{ padding: 16 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-        <IconTile color={tone} size={36} emoji={icon} />
+        <IconTile color={tone} size={36} icon={icon} />
         <Text accessibilityRole="header" style={{ flex: 1, color: theme.ink.primary, fontSize: 16, fontWeight: "700" }}>
           {title}
         </Text>

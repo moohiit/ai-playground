@@ -40,7 +40,21 @@ import { Skeleton, SkeletonList } from "../../components/Skeleton";
 import { SwipeRow, type SwipeAction } from "../../components/SwipeRow";
 
 import { Tap } from "../../components/Tap";
-import { ChevronDown, ChevronUp, type LucideIcon } from "../../lib/icons";
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Download,
+  Lock,
+  Pencil,
+  ReceiptText,
+  Repeat,
+  Search,
+  Trash2,
+  X,
+  type LucideIcon,
+} from "../../lib/icons";
 type ViewMode = "all" | "personal" | "group";
 type DirectionFilter = "expense" | "income" | "all";
 type RangeKey = "all" | "month" | "30d" | "7d";
@@ -406,9 +420,9 @@ export default function ExpensesScreen() {
       {/* Search */}
       <Glass radius={theme.radius.md} style={{ paddingHorizontal: 14 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 46 }}>
-          <Text accessibilityElementsHidden importantForAccessibility="no" style={{ fontSize: 14 }}>
-            🔍
-          </Text>
+          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <Search size={16} color={theme.ink.muted} strokeWidth={2.25} />
+          </View>
           <Input
             value={search}
             onChangeText={setSearch}
@@ -426,7 +440,7 @@ export default function ExpensesScreen() {
               accessibilityLabel="Clear search"
               hitSlop={12}
             >
-              <Text style={{ color: theme.ink.secondary, fontSize: 16 }}>✕</Text>
+              <X size={16} color={theme.ink.secondary} strokeWidth={2.5} />
             </Pressable>
           )}
         </View>
@@ -566,7 +580,10 @@ export default function ExpensesScreen() {
           hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
           style={({ pressed }) => ({
             minHeight: 32,
+            flexDirection: "row",
+            alignItems: "center",
             justifyContent: "center",
+            gap: 5,
             paddingHorizontal: 14,
             borderRadius: theme.radius.pill,
             borderWidth: 1,
@@ -575,8 +592,9 @@ export default function ExpensesScreen() {
             opacity: exporting || total === 0 ? 0.4 : pressed ? 0.6 : 1,
           })}
         >
+          {exporting ? null : <Download size={13} color={theme.ink.secondary} strokeWidth={2.5} />}
           <Text style={{ color: theme.ink.secondary, fontSize: 12, fontWeight: "700" }}>
-            {exporting ? "Exporting…" : "⬇︎ CSV"}
+            {exporting ? "Exporting…" : "CSV"}
           </Text>
         </Tap>
       </View>
@@ -620,15 +638,15 @@ export default function ExpensesScreen() {
               locked={isLocked(item)}
               leftActions={
                 canRepeat(item)
-                  ? [{ label: "Repeat", icon: "🔁", color: theme.accent.indigo, onPress: () => handleRepeat(item) }]
+                  ? [{ label: "Repeat", icon: Repeat, color: theme.accent.indigo, onPress: () => handleRepeat(item) }]
                   : undefined
               }
               rightActions={
                 isLocked(item)
                   ? undefined
                   : [
-                      { label: "Edit", icon: "✏️", color: "#3b82f6", onPress: () => handleEdit(item) },
-                      { label: "Delete", icon: "🗑️", color: theme.money.owe, onPress: () => handleDelete(item) },
+                      { label: "Edit", icon: Pencil, color: "#3b82f6", onPress: () => handleEdit(item) },
+                      { label: "Delete", icon: Trash2, color: theme.money.owe, onPress: () => handleDelete(item) },
                     ]
               }
               onPress={() => (isLocked(item) ? openMenu(item) : handleEdit(item))}
@@ -642,7 +660,7 @@ export default function ExpensesScreen() {
           ) : hasFilters ? (
             <Glass radius={theme.radius.lg}>
               <EmptyState
-                emoji="🔍"
+                icon={Search}
                 title="Nothing matches"
                 text="Try a different search, range or filter."
                 action={{ label: "Clear filters", onPress: clearFilters }}
@@ -652,7 +670,7 @@ export default function ExpensesScreen() {
           ) : (
             <Glass radius={theme.radius.lg}>
               <EmptyState
-                emoji="🧾"
+                icon={ReceiptText}
                 title="No expenses yet"
                 text="Add one and it shows up here, grouped by day. Settled entries live under Filters › Status."
                 action={{ label: "Add your first expense", onPress: () => router.push("/add-expense") }}
@@ -674,7 +692,8 @@ export default function ExpensesScreen() {
                 }}
               >
                 <PageBtn
-                  label="‹ Prev"
+                  label="Prev"
+                  leading={ChevronLeft}
                   accessibilityLabel="Previous page"
                   disabled={page <= 1}
                   onPress={() => setPage((p) => Math.max(1, p - 1))}
@@ -683,7 +702,8 @@ export default function ExpensesScreen() {
                   Page {page} of {totalPages}
                 </Text>
                 <PageBtn
-                  label="Next ›"
+                  label="Next"
+                  trailing={ChevronRight}
                   accessibilityLabel="Next page"
                   disabled={page >= totalPages}
                   onPress={() => setPage((p) => Math.min(totalPages, p + 1))}
@@ -766,11 +786,16 @@ function Chip({
 
 function PageBtn({
   label,
+  leading: Leading,
+  trailing: Trailing,
   accessibilityLabel,
   disabled,
   onPress,
 }: {
   label: string;
+  /** Decorative Lucide icons either side of the label, e.g. chevrons. */
+  leading?: LucideIcon;
+  trailing?: LucideIcon;
   accessibilityLabel: string;
   disabled: boolean;
   onPress: () => void;
@@ -789,13 +814,17 @@ function PageBtn({
       style={({ pressed }) => ({
         minHeight: 44,
         minWidth: 72,
+        flexDirection: "row",
         alignItems: "center",
         justifyContent: "center",
+        gap: 2,
         borderRadius: theme.radius.pill,
         opacity: disabled ? 0.35 : pressed ? 0.6 : 1,
       })}
     >
+      {Leading ? <Leading size={16} color={theme.ink.primary} strokeWidth={2.25} /> : null}
       <Text style={{ color: theme.ink.primary, fontSize: 13, fontWeight: "600" }}>{label}</Text>
+      {Trailing ? <Trailing size={16} color={theme.ink.primary} strokeWidth={2.25} /> : null}
     </Tap>
   );
 }
@@ -987,7 +1016,10 @@ function ExpenseRow({
                     </View>
                   ) : null}
                   {locked ? (
-                    <Text style={{ fontSize: 11, color: theme.ink.muted }}>🔒 Settled</Text>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
+                      <Lock size={10} color={theme.ink.muted} strokeWidth={2.5} />
+                      <Text style={{ fontSize: 11, color: theme.ink.muted }}>Settled</Text>
+                    </View>
                   ) : null}
                 </View>
               </View>

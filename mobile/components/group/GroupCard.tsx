@@ -9,6 +9,7 @@ import type { Group } from "../../lib/types";
 import { relativeTime } from "../../lib/dates";
 import { headlineMoney } from "../../lib/format";
 import { theme, useTheme } from "../../lib/theme";
+import { ChevronRight } from "../../lib/icons";
 import { AvatarStack } from "../Avatar";
 import { Glass } from "../glass";
 import { Skeleton } from "../Skeleton";
@@ -84,7 +85,7 @@ export function GroupCard({
                 </Text>
               ) : null}
             </View>
-            <Text style={{ color: t.ink.muted, fontSize: 22 }}>›</Text>
+            <ChevronRight size={22} color={t.ink.muted} strokeWidth={2} />
           </View>
 
           <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>

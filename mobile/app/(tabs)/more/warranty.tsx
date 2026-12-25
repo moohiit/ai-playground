@@ -10,6 +10,7 @@ import { AppBackground, GradientButton, Input } from "../../../components/ui";
 import { haptic } from "../../../lib/haptics";
 import { showActions } from "../../../lib/actions";
 import { theme, useTheme } from "../../../lib/theme";
+import { ChevronRight, Plus, ReceiptText, ScanLine, ShieldCheck, X } from "../../../lib/icons";
 import { Glass } from "../../../components/glass";
 import { EmptyState } from "../../../components/EmptyState";
 import { SkeletonList } from "../../../components/Skeleton";
@@ -218,9 +219,9 @@ export default function WarrantyScreen() {
         right={
           <>
             {receipts.length > 0 && (
-              <HeaderButton label="Receipt" icon="📥" onPress={() => setShowImport(true)} accessibilityLabel="Import from a receipt" />
+              <HeaderButton label="Receipt" icon={ScanLine} onPress={() => setShowImport(true)} accessibilityLabel="Import from a receipt" />
             )}
-            <HeaderButton label="Add" icon="＋" prominent onPress={() => setShowAdd(true)} accessibilityLabel="Add warranty item" />
+            <HeaderButton label="Add" icon={Plus} prominent onPress={() => setShowAdd(true)} accessibilityLabel="Add warranty item" />
           </>
         }
       />
@@ -235,7 +236,7 @@ export default function WarrantyScreen() {
           <SkeletonList rows={3} header={false} />
         ) : list.length === 0 ? (
           <EmptyState
-            emoji="🛡️"
+            icon={ShieldCheck}
             title="No warranties tracked yet"
             text={
               receipts.length > 0
@@ -354,7 +355,7 @@ export default function WarrantyScreen() {
             style={({ pressed }) => ({ opacity: saving ? 0.5 : pressed ? 0.8 : 1 })}
           >
             <Glass radius={theme.radius.md} style={{ padding: 14, flexDirection: "row", alignItems: "center", gap: 12 }}>
-              <IconTile color={theme.accent.cyan} size={40} emoji="🧾" />
+              <IconTile color={theme.accent.cyan} size={40} icon={ReceiptText} />
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text numberOfLines={1} style={{ color: theme.ink.primary, fontSize: 15, fontWeight: "600" }}>
                   {r.description}
@@ -364,7 +365,7 @@ export default function WarrantyScreen() {
                   {r.itemNames.length > 3 ? "…" : ""}
                 </Text>
               </View>
-              <Text style={{ color: theme.ink.muted, fontSize: 18 }}>›</Text>
+              <ChevronRight size={18} color={theme.ink.muted} strokeWidth={2} />
             </Glass>
           </Tap>
         ))}
@@ -397,7 +398,7 @@ function WarrantyCard({
           }
           style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 12 }}
         >
-          <IconTile color={tone} size={40} emoji="🛡️" />
+          <IconTile color={tone} size={40} icon={ShieldCheck} />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text numberOfLines={1} style={{ color: theme.ink.primary, fontSize: 15, fontWeight: "600" }}>
               {w.label}
@@ -414,7 +415,7 @@ function WarrantyCard({
           onPress={onDelete}
           style={{ width: 44, height: 44, marginTop: -6, marginRight: -8, alignItems: "center", justifyContent: "center" }}
         >
-          <Text style={{ color: theme.ink.muted, fontSize: 14 }}>✕</Text>
+          <X size={16} color={theme.ink.muted} strokeWidth={2.25} />
         </Pressable>
       </View>
 

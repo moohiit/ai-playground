@@ -19,6 +19,7 @@ import { headlineMoney } from "../../../lib/format";
 import { haptic } from "../../../lib/haptics";
 import { showActions } from "../../../lib/actions";
 import { theme, useTheme } from "../../../lib/theme";
+import { AlarmClock, Plus, Repeat } from "../../../lib/icons";
 import { Glass, GlassSegmented } from "../../../components/glass";
 import { CategoryBadge } from "../../../components/CategoryBadge";
 import { EmptyState } from "../../../components/EmptyState";
@@ -177,7 +178,7 @@ export default function RecurringScreen() {
         title="Recurring"
         subtitle="Bills and income that repeat"
         onBack={() => router.back()}
-        right={<HeaderButton label="Add" icon="＋" prominent onPress={openAdd} accessibilityLabel="Add recurring rule" />}
+        right={<HeaderButton label="Add" icon={Plus} prominent onPress={openAdd} accessibilityLabel="Add recurring rule" />}
       />
 
       <ScrollView
@@ -188,7 +189,7 @@ export default function RecurringScreen() {
           <SkeletonList rows={4} header={false} />
         ) : list.length === 0 ? (
           <EmptyState
-            emoji="🔁"
+            icon={Repeat}
             title="Nothing repeating yet"
             text="Add rent, a subscription or your salary once. Splitzy reminds you when it's due, or posts it for you."
             action={{ label: "Add a recurring bill", onPress: openAdd }}
@@ -212,9 +213,12 @@ export default function RecurringScreen() {
                   </>
                 ) : null}
                 {dueCount > 0 ? (
-                  <Text style={{ color: theme.accent.amber, fontSize: 13, fontWeight: "700", marginTop: monthly ? 10 : 0 }}>
-                    ⏰ {dueCount} {dueCount === 1 ? "bill is" : "bills are"} due. Post when paid.
-                  </Text>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: monthly ? 10 : 0 }}>
+                    <AlarmClock size={14} color={theme.accent.amber} strokeWidth={2.25} />
+                    <Text style={{ flexShrink: 1, color: theme.accent.amber, fontSize: 13, fontWeight: "700" }}>
+                      {dueCount} {dueCount === 1 ? "bill is" : "bills are"} due. Post when paid.
+                    </Text>
+                  </View>
                 ) : null}
               </Glass>
             ) : null}

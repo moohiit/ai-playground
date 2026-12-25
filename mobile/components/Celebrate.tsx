@@ -23,6 +23,7 @@ import { FullWindowOverlay } from "react-native-screens";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import { haptic } from "../lib/haptics";
+import { PartyPopper, Sparkles, type LucideIcon } from "../lib/icons";
 import { theme, useTheme } from "../lib/theme";
 import { Glass } from "./glass";
 
@@ -36,16 +37,23 @@ export type CelebrateOptions = {
   kind?: "confetti" | "glow";
   /** Shown in a glass toast and announced to screen readers. */
   message?: string;
+  /** The toast's icon; a party popper for confetti, sparkles for glow. */
+  icon?: LucideIcon;
 };
 
-type Burst = { id: number; kind: "confetti" | "glow"; message?: string };
+type Burst = { id: number; kind: "confetti" | "glow"; message?: string; icon?: LucideIcon };
 
 let seq = 0;
 const listeners = new Set<(burst: Burst) => void>();
 
 export function celebrate(options: CelebrateOptions = {}) {
   haptic.success();
-  const burst: Burst = { id: ++seq, kind: options.kind ?? "confetti", message: options.message };
+  const burst: Burst = {
+    id: ++seq,
+    kind: options.kind ?? "confetti",
+    message: options.message,
+    icon: options.icon,
+  };
   for (const listener of listeners) listener(burst);
 }
 
@@ -198,8 +206,9 @@ function Glow() {
   );
 }
 
-function Toast({ message, kind }: { message: string; kind: Burst["kind"] }) {
+function Toast({ message, kind, icon }: { message: string; kind: Burst["kind"]; icon?: LucideIcon }) {
   const theme = useTheme();
+  const Icon = icon ?? (kind === "confetti" ? PartyPopper : Sparkles);
   const reduce = useReducedMotion();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -230,13 +239,20 @@ function Toast({ message, kind }: { message: string; kind: Burst["kind"] }) {
         native
         radius={theme.radius.pill}
         tint="rgba(92,242,181,0.14)"
-        style={{ maxWidth: width - 32, paddingHorizontal: 18, paddingVertical: 12 }}
+        style={{
+          maxWidth: width - 32,
+          paddingHorizontal: 18,
+          paddingVertical: 12,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 8,
+        }}
       >
+        <Icon size={18} color={theme.money.owed} strokeWidth={2.25} />
         <Text
           numberOfLines={2}
-          style={{ color: theme.ink.primary, fontSize: 15, fontWeight: "700", textAlign: "center" }}
+          style={{ flexShrink: 1, color: theme.ink.primary, fontSize: 15, fontWeight: "700", textAlign: "center" }}
         >
-          {kind === "confetti" ? "🎉 " : "✨ "}
           {message}
         </Text>
       </Glass>
@@ -281,7 +297,7 @@ export function CelebrateHost() {
     >
       {!reduce && burst.kind === "glow" ? <Glow /> : null}
       {!reduce && burst.kind === "confetti" ? <Confetti /> : null}
-      {burst.message ? <Toast message={burst.message} kind={burst.kind} /> : null}
+      {burst.message ? <Toast message={burst.message} kind={burst.kind} icon={burst.icon} /> : null}
     </View>
   );
 

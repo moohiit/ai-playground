@@ -18,6 +18,7 @@ import { AppBackground, GradientButton, KeyboardAwareScreen } from "../component
 import { Glass, GlassSegmented } from "../components/glass";
 import { haptic } from "../lib/haptics";
 import { useTheme } from "../lib/theme";
+import { ArrowLeft, HandCoins, MailCheck, type LucideIcon } from "../lib/icons";
 import { apiUrl } from "../lib/api";
 import { homeAfterSignIn } from "./onboarding";
 
@@ -162,9 +163,12 @@ export default function LoginScreen() {
             {prompt ? (
               <>
                 <View style={{ alignItems: "center", gap: 6 }}>
-                  <Text accessibilityRole="header" style={[styles.cardTitle, { color: t.ink.primary }]}>
-                    ✉️  Verify your email
-                  </Text>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                    <MailCheck size={20} color={t.accent.violet} strokeWidth={2.25} />
+                    <Text accessibilityRole="header" style={[styles.cardTitle, { color: t.ink.primary }]}>
+                      Verify your email
+                    </Text>
+                  </View>
                   <Text style={{ color: t.ink.secondary, fontSize: 14, textAlign: "center" }}>
                     {prompt.message}
                   </Text>
@@ -192,7 +196,8 @@ export default function LoginScreen() {
 
                 <TextLink label="Resend code" onPress={handleResend} />
                 <TextLink
-                  label="← Back to sign in"
+                  icon={ArrowLeft}
+                  label="Back to sign in"
                   onPress={() => {
                     setPrompt(null);
                     setError(null);
@@ -277,7 +282,7 @@ export default function LoginScreen() {
 }
 
 /** The brand mark over the auth card: a lit gradient tile, the name, a line. */
-export function AuthBrand({ subtitle, emoji = "💸" }: { subtitle: string; emoji?: string }) {
+export function AuthBrand({ subtitle, icon: Icon = HandCoins }: { subtitle: string; icon?: LucideIcon }) {
   const t = useTheme();
   return (
     <View style={{ alignItems: "center", gap: 10 }}>
@@ -294,9 +299,9 @@ export function AuthBrand({ subtitle, emoji = "💸" }: { subtitle: string; emoj
             locations={[0, 0.55]}
             style={StyleSheet.absoluteFill}
           />
-          <Text accessibilityElementsHidden importantForAccessibility="no" style={{ fontSize: 30 }}>
-            {emoji}
-          </Text>
+          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <Icon size={32} color={t.ink.onAccent} strokeWidth={2} />
+          </View>
         </View>
       </View>
       <Text accessibilityRole="header" style={{ color: t.ink.primary, fontSize: 30, fontWeight: "800", letterSpacing: -0.5 }}>
@@ -379,15 +384,28 @@ export function Notice({ tone, text }: { tone: "error" | "info"; text: string })
 }
 
 /** A quiet text button with a full 44pt target. */
-export function TextLink({ label, onPress }: { label: string; onPress: () => void }) {
+export function TextLink({
+  label,
+  onPress,
+  icon: Icon,
+}: {
+  label: string;
+  onPress: () => void;
+  /** A decorative Lucide icon before the label, e.g. a back arrow. */
+  icon?: LucideIcon;
+}) {
   const t = useTheme();
   return (
     <Tap
       onPress={onPress}
       accessibilityRole="button"
+      accessibilityLabel={label}
       style={({ pressed }) => [styles.textLink, { opacity: pressed ? 0.6 : 1 }]}
     >
-      <Text style={{ color: t.ink.secondary, fontSize: 14, fontWeight: "600" }}>{label}</Text>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        {Icon ? <Icon size={15} color={t.ink.secondary} strokeWidth={2.25} /> : null}
+        <Text style={{ color: t.ink.secondary, fontSize: 14, fontWeight: "600" }}>{label}</Text>
+      </View>
     </Tap>
   );
 }

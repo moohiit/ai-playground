@@ -2,6 +2,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { Glass } from "../glass";
 import { headlineMoney } from "../../lib/format";
 import { theme, useTheme } from "../../lib/theme";
+import { TrendingUp } from "../../lib/icons";
 
 export type Forecast = {
   projectedTotal: number;
@@ -66,9 +67,7 @@ export function ForecastCard({ forecast, base }: { forecast: Forecast; base: str
             borderColor: over ? "rgba(255,107,138,0.4)" : "rgba(139,124,255,0.4)",
           }}
         >
-          <Text allowFontScaling={false} style={{ fontSize: 18, lineHeight: 23 }}>
-            🔮
-          </Text>
+          <TrendingUp size={18} color={over ? theme.money.owe : theme.accent.violet} strokeWidth={2.25} />
         </View>
         <View style={{ flex: 1 }}>
           <Text style={{ color: theme.ink.primary, fontSize: 14, fontWeight: "600" }}>

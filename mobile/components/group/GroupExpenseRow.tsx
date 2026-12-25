@@ -4,6 +4,7 @@ import type { Expense } from "../../lib/types";
 import { SPLIT_LABEL } from "../../lib/splits";
 import { showActions } from "../../lib/actions";
 import { theme, useTheme } from "../../lib/theme";
+import { Pencil, Repeat, Trash2, Undo2 } from "../../lib/icons";
 import { Avatar } from "../Avatar";
 import { CategoryBadge } from "../CategoryBadge";
 import { Glass } from "../glass";
@@ -97,14 +98,14 @@ export function GroupExpenseRow({
 
   const repeat: SwipeAction = {
     label: "Repeat",
-    icon: "🔁",
+    icon: Repeat,
     color: t.accent.indigo,
     onPress: () => onRepeat(e),
   };
-  const edit: SwipeAction = { label: "Edit", icon: "✏️", color: EDIT_BLUE, onPress: () => onEdit(e) };
+  const edit: SwipeAction = { label: "Edit", icon: Pencil, color: EDIT_BLUE, onPress: () => onEdit(e) };
   const del: SwipeAction = settlement
-    ? { label: "Undo", icon: "↩️", color: t.money.owe, onPress: () => onDelete(e) }
-    : { label: "Delete", icon: "🗑️", color: t.money.owe, onPress: () => onDelete(e) };
+    ? { label: "Undo", icon: Undo2, color: t.money.owe, onPress: () => onDelete(e) }
+    : { label: "Delete", icon: Trash2, color: t.money.owe, onPress: () => onDelete(e) };
 
   function openMenu() {
     showActions(

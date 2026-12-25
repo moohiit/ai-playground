@@ -30,6 +30,7 @@ import {
 import { ForecastCard, type Forecast } from "../../components/home/ForecastCard";
 import { NetFlowCard } from "../../components/home/NetFlowCard";
 import { theme, useTheme } from "../../lib/theme";
+import { ArrowRight, WifiOff } from "../../lib/icons";
 
 import { Tap } from "../../components/Tap";
 const shortDate = (iso: string) =>
@@ -322,7 +323,7 @@ export default function Dashboard() {
         ) : !summary ? (
           <Glass>
             <EmptyState
-              emoji="📡"
+              icon={WifiOff}
               title="Couldn’t load your dashboard"
               text="Check your connection and give it another go."
               action={{ label: "Try again", onPress: retry }}
@@ -613,11 +614,10 @@ export default function Dashboard() {
                   onPress={() => router.push("/more/reports")}
                   accessibilityRole="link"
                   hitSlop={{ top: 12, bottom: 12 }}
-                  className="mt-3 self-start"
+                  className="mt-3 flex-row items-center gap-1 self-start"
                 >
-                  <Text className="text-xs font-medium text-brand-400">
-                    Full reports →
-                  </Text>
+                  <Text className="text-xs font-medium text-brand-400">Full reports</Text>
+                  <ArrowRight size={12} color={theme.scheme === "dark" ? "#818cf8" : "#4338ca"} strokeWidth={2.5} />
                 </Pressable>
               </Panel>
             )}

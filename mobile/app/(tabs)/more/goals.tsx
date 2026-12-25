@@ -13,6 +13,7 @@ import { headlineMoney } from "../../../lib/format";
 import { haptic } from "../../../lib/haptics";
 import { showActions } from "../../../lib/actions";
 import { theme, useTheme } from "../../../lib/theme";
+import { Flag, PartyPopper, PenLine, Plus, Sprout } from "../../../lib/icons";
 import { Glass, GlassSegmented } from "../../../components/glass";
 import { Ring } from "../../../components/Ring";
 import { EmptyState } from "../../../components/EmptyState";
@@ -36,7 +37,7 @@ type GoalRow = Goal & { archived: boolean };
 const MINT: readonly [string, string] = [theme.money.owed, "#34d399"];
 
 function reached(name: string) {
-  celebrate({ message: `${name}: goal reached! 🎉` });
+  celebrate({ message: `${name}: goal reached!` });
 }
 
 export default function GoalsScreen() {
@@ -129,7 +130,7 @@ export default function GoalsScreen() {
         title="Goals"
         subtitle="Save for the things that matter"
         onBack={() => router.back()}
-        right={<HeaderButton label="Add" icon="＋" prominent onPress={openAdd} accessibilityLabel="Add goal" />}
+        right={<HeaderButton label="Add" icon={Plus} prominent onPress={openAdd} accessibilityLabel="Add goal" />}
       />
 
       <ScrollView
@@ -167,7 +168,7 @@ export default function GoalsScreen() {
                   <Text style={{ color: theme.ink.secondary, fontSize: 13 }}>of {headlineMoney(totalTarget, base)}</Text>
                   <Text style={{ color: theme.money.owed, fontSize: 13, fontWeight: "700", marginTop: 6 }}>
                     {done > 0
-                      ? `${done} of ${active.length} ${active.length === 1 ? "goal" : "goals"} reached 🎉`
+                      ? `${done} of ${active.length} ${active.length === 1 ? "goal" : "goals"} reached`
                       : `${active.length} ${active.length === 1 ? "goal" : "goals"} in progress`}
                   </Text>
                 </View>
@@ -185,7 +186,7 @@ export default function GoalsScreen() {
 
             {list.length === 0 ? (
               <EmptyState
-                emoji="🌱"
+                icon={Sprout}
                 title="No savings goals yet"
                 text="Pick something to save for, like an emergency fund, a trip or a new phone, and watch it fill up."
                 action={{ label: "Start a goal", onPress: openAdd }}
@@ -257,9 +258,13 @@ function GoalCard({ g, base, onOpen, onMenu, onContribute }: {
         style={({ pressed }) => ({ padding: 16, flexDirection: "row", alignItems: "center", gap: 16, opacity: pressed ? 0.85 : 1 })}
       >
         <Ring value={g.pct} size={64} stroke={7} colors={g.complete ? MINT : undefined}>
-          <Text allowFontScaling={false} style={{ color: theme.ink.primary, fontSize: g.complete ? 22 : 14, fontWeight: "800" }}>
-            {g.complete ? "🎉" : `${pct}%`}
-          </Text>
+          {g.complete ? (
+            <PartyPopper size={24} color={theme.money.owed} strokeWidth={2} />
+          ) : (
+            <Text allowFontScaling={false} style={{ color: theme.ink.primary, fontSize: 14, fontWeight: "800" }}>
+              {`${pct}%`}
+            </Text>
+          )}
         </Ring>
         <View style={{ flex: 1, minWidth: 0 }}>
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
@@ -292,7 +297,7 @@ function GoalCard({ g, base, onOpen, onMenu, onContribute }: {
           <HeaderButton
             compact
             label="Add money"
-            icon="＋"
+            icon={Plus}
             tone={theme.money.owed}
             onPress={onContribute}
             accessibilityLabel={`Add money to ${g.name}`}
@@ -377,7 +382,7 @@ function ContributeSheet({ goal, base, onClose, onSaved }: {
           {[500, 1000, 5000].filter((n) => n < left).map((n) => (
             <ChoiceChip key={n} label={`+${headlineMoney(n, base)}`} active={false} onPress={() => setAmount(String(n))} />
           ))}
-          <ChoiceChip label={`Finish it (${headlineMoney(left, base)})`} icon="🏁" active={false} onPress={() => setAmount(String(Math.round(left * 100) / 100))} />
+          <ChoiceChip label={`Finish it (${headlineMoney(left, base)})`} icon={Flag} active={false} onPress={() => setAmount(String(Math.round(left * 100) / 100))} />
         </View>
       ) : null}
       <GradientButton label="Update goal" onPress={submit} loading={busy} />
@@ -516,7 +521,7 @@ function GoalSheet({ visible, editing, accounts, base, onClose, onSaved }: {
           hint={linkedAccountId ? "The goal follows this account's balance." : "Manual goals grow when you add money."}
         >
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 4 }}>
-            <ChoiceChip label="Manual" icon="✍️" active={linkedAccountId === ""} onPress={() => setLinkedAccountId("")} />
+            <ChoiceChip label="Manual" icon={PenLine} active={linkedAccountId === ""} onPress={() => setLinkedAccountId("")} />
             {accounts.map((a) => (
               <ChoiceChip key={a._id} label={a.name} active={linkedAccountId === a._id} onPress={() => setLinkedAccountId(a._id)} />
             ))}

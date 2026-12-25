@@ -12,6 +12,7 @@ import {
 import { useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { haptic } from "../../lib/haptics";
+import type { LucideIcon } from "../../lib/icons";
 import { theme, useTheme } from "../../lib/theme";
 import { Glass } from "../glass";
 
@@ -203,11 +204,14 @@ export function PickerField({
   placeholder,
   onPress,
   accessibilityLabel,
+  icon: Icon,
 }: {
   value: string;
   placeholder: string;
   onPress: () => void;
   accessibilityLabel?: string;
+  /** A decorative Lucide icon before the value, e.g. a calendar. */
+  icon?: LucideIcon;
 }) {
   const theme = useTheme();
   return (
@@ -220,7 +224,14 @@ export function PickerField({
         onPress();
       }}
     >
-      <Glass radius={theme.radius.sm} style={{ minHeight: 48, paddingHorizontal: 16, justifyContent: "center" }}>
+      <Glass
+        radius={theme.radius.sm}
+        style={[
+          { minHeight: 48, paddingHorizontal: 16, justifyContent: "center" },
+          Icon ? { flexDirection: "row", alignItems: "center", justifyContent: "flex-start", gap: 10 } : null,
+        ]}
+      >
+        {Icon ? <Icon size={16} color={value ? theme.ink.secondary : theme.ink.muted} strokeWidth={2} /> : null}
         <Text style={{ color: value ? theme.ink.primary : theme.ink.muted, fontSize: 15 }}>
           {value || placeholder}
         </Text>

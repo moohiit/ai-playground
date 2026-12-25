@@ -10,26 +10,27 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
-import { theme, useTheme } from "../lib/theme";
+import type { LucideIcon } from "../lib/icons";
+import { useTheme } from "../lib/theme";
 import { Glass, GlassButton } from "./glass";
 
 export type EmptyAction = { label: string; onPress: () => void };
 
 /**
- * A friendly "nothing here yet": a large emoji in a glowing glass circle, a
- * title, a line of help and at most one primary action. The emoji floats
- * gently unless the OS asks for reduced motion.
+ * A friendly "nothing here yet": a large Lucide icon in a glowing glass
+ * circle, a title, a line of help and at most one primary action. The icon
+ * floats gently unless the OS asks for reduced motion.
  */
 export function EmptyState({
-  emoji,
+  icon: Icon,
   title,
   text,
   action,
-  tone = theme.accent.violet,
+  tone: toneProp,
   compact,
   style,
 }: {
-  emoji: string;
+  icon: LucideIcon;
   title: string;
   text?: string;
   action?: EmptyAction;
@@ -40,6 +41,7 @@ export function EmptyState({
   style?: StyleProp<ViewStyle>;
 }) {
   const theme = useTheme();
+  const tone = toneProp ?? theme.accent.violet;
   const reduce = useReducedMotion();
   const gradientId = `empty-glow-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const circle = compact ? 76 : 104;
@@ -85,9 +87,7 @@ export function EmptyState({
             tint={`${tone}1f`}
             style={{ width: circle, height: circle, alignItems: "center", justifyContent: "center" }}
           >
-            <Text allowFontScaling={false} style={{ fontSize: circle * 0.44, lineHeight: circle * 0.56 }}>
-              {emoji}
-            </Text>
+            <Icon size={Math.round(circle * 0.42)} color={tone} strokeWidth={1.75} />
           </Glass>
         </Animated.View>
       </View>

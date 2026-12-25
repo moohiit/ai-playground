@@ -6,6 +6,8 @@ import { useAuth } from "../../lib/auth";
 import { apiUrl } from "../../lib/api";
 import { formatMoney } from "../../lib/currency";
 import { AppBackground, GradientButton } from "../../components/ui";
+import { ArrowRight, ChevronLeft } from "../../lib/icons";
+import { useTheme } from "../../lib/theme";
 
 /**
  * The public "who owes whom" view behind a group's share link, inside the
@@ -25,6 +27,7 @@ type Shared = {
 export default function SharedGroupScreen() {
   const { shareId } = useLocalSearchParams<{ shareId: string }>();
   const router = useRouter();
+  const theme = useTheme();
   const { user } = useAuth();
   const [data, setData] = useState<Shared | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -54,8 +57,15 @@ export default function SharedGroupScreen() {
     <SafeAreaView className="flex-1 bg-[#05060a]">
       <AppBackground />
       <View className="flex-row items-center px-5 pb-2 pt-3">
-        <Pressable onPress={() => router.replace("/")} hitSlop={12}>
-          <Text className="text-sm text-zinc-400">← Splitzy</Text>
+        <Pressable
+          onPress={() => router.replace("/")}
+          hitSlop={12}
+          accessibilityRole="button"
+          accessibilityLabel="Back to Splitzy"
+          className="flex-row items-center gap-1"
+        >
+          <ChevronLeft size={16} color={theme.ink.muted} strokeWidth={2.25} />
+          <Text className="text-sm text-zinc-400">Splitzy</Text>
         </Pressable>
         <Text className="ml-4 flex-1 text-base font-bold text-zinc-100" numberOfLines={1}>
           {data?.groupName ?? "Shared group"}
@@ -94,7 +104,7 @@ export default function SharedGroupScreen() {
                       <Text className="shrink text-sm text-red-400" numberOfLines={1}>
                         {s.from}
                       </Text>
-                      <Text className="text-zinc-500">→</Text>
+                      <ArrowRight size={14} color={theme.ink.muted} strokeWidth={2.25} />
                       <Text className="shrink text-sm text-emerald-400" numberOfLines={1}>
                         {s.to}
                       </Text>

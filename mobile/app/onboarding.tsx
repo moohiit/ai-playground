@@ -15,6 +15,7 @@ import { getPrefs, invalidatePrefs } from "../lib/prefs";
 import { SUPPORTED_CURRENCIES, currencySymbol } from "../lib/currency";
 import { haptic } from "../lib/haptics";
 import { useTheme, type Theme } from "../lib/theme";
+import { Coins, ReceiptText, Users, type LucideIcon } from "../lib/icons";
 import { AppBackground, GradientButton } from "../components/ui";
 import { Glass, GlassButton } from "../components/glass";
 import { celebrate } from "../components/Celebrate";
@@ -191,7 +192,7 @@ export default function OnboardingScreen() {
           {step === 0 && (
             <StepCard
               t={t}
-              emoji="🪙"
+              icon={Coins}
               title="Pick your currency"
               text="Totals, budgets and reports use it. You can still add an expense in any currency — it's converted for you."
             >
@@ -241,7 +242,7 @@ export default function OnboardingScreen() {
           {step === 1 && (
             <StepCard
               t={t}
-              emoji="🧾"
+              icon={ReceiptText}
               title="Add your first expense"
               text={
                 "Tap + on any tab. Type it like a message — “250 coffee yesterday” — or punch in the amount and pick a category. Your recent ones come back as one-tap chips."
@@ -262,7 +263,7 @@ export default function OnboardingScreen() {
           {step === 2 && (
             <StepCard
               t={t}
-              emoji="👥"
+              icon={Users}
               title="Split with friends"
               text="Make a group for a trip, your flat or office lunches — or join one from an invite link. Splitzy keeps track of who owes whom, and settling up is one tap."
             >
@@ -281,13 +282,13 @@ export default function OnboardingScreen() {
 
 function StepCard({
   t,
-  emoji,
+  icon: Icon,
   title,
   text,
   children,
 }: {
   t: Theme;
-  emoji: string;
+  icon: LucideIcon;
   title: string;
   text: string;
   children: ReactNode;
@@ -303,9 +304,7 @@ function StepCard({
             { backgroundColor: `${t.accent.violet}22`, borderColor: `${t.accent.violet}55` },
           ]}
         >
-          <Text allowFontScaling={false} style={{ fontSize: 38 }}>
-            {emoji}
-          </Text>
+          <Icon size={36} color={t.accent.violet} strokeWidth={1.75} />
         </View>
         <Text
           accessibilityRole="header"

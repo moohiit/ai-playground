@@ -13,6 +13,7 @@ import { headlineMoney } from "../../lib/format";
 import { haptic } from "../../lib/haptics";
 import { showActions } from "../../lib/actions";
 import { type Theme, theme, useTheme } from "../../lib/theme";
+import { ChevronLeft, ChevronRight, Pencil, Plus, Target, Trash2, Trophy } from "../../lib/icons";
 import { Glass, GlassSegmented } from "../../components/glass";
 import { CategoryBadge } from "../../components/CategoryBadge";
 import { EmptyState } from "../../components/EmptyState";
@@ -130,7 +131,7 @@ export default function BudgetsScreen() {
       // No spending at all (a brand-new account) is not a win worth a party.
       if (withinEvery(items) && (d.totalSpent ?? 0) > 0) {
         setLastMonthWin(prev);
-        celebrateOnce(key, { message: `Under budget all ${monthName(prev)} 🎉` });
+        celebrateOnce(key, { message: `Under budget all ${monthName(prev)}`, icon: Trophy });
       } else {
         writeMoment(key, "checked");
       }
@@ -160,7 +161,8 @@ export default function BudgetsScreen() {
   useEffect(() => {
     if (finishedWin && user) {
       celebrateOnce(`budget.${user.userId}.${month}`, {
-        message: `Under budget all ${monthName(month)} 🎉`,
+        message: `Under budget all ${monthName(month)}`,
+        icon: Trophy,
       });
     }
   }, [finishedWin, month, user]);
@@ -222,7 +224,7 @@ export default function BudgetsScreen() {
       <ScreenHeader
         title="Budgets"
         subtitle="Monthly limits that keep you on track"
-        right={<HeaderButton label="Add" icon="＋" prominent onPress={openAdd} accessibilityLabel="Add budget" />}
+        right={<HeaderButton label="Add" icon={Plus} prominent onPress={openAdd} accessibilityLabel="Add budget" />}
       />
 
       {/* Month switcher */}
@@ -234,7 +236,7 @@ export default function BudgetsScreen() {
             onPress={prev}
             style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
           >
-            <Text style={{ color: theme.ink.secondary, fontSize: 22 }}>‹</Text>
+            <ChevronLeft size={22} color={theme.ink.secondary} strokeWidth={2.25} />
           </Pressable>
           <Text
             accessibilityRole="header"
@@ -250,7 +252,7 @@ export default function BudgetsScreen() {
             onPress={next}
             style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
           >
-            <Text style={{ color: current ? "rgba(255,255,255,0.18)" : theme.ink.secondary, fontSize: 22 }}>›</Text>
+            <ChevronRight size={22} color={current ? "rgba(255,255,255,0.18)" : theme.ink.secondary} strokeWidth={2.25} />
           </Pressable>
         </Glass>
       </View>
@@ -266,7 +268,7 @@ export default function BudgetsScreen() {
           </>
         ) : list.length === 0 ? (
           <EmptyState
-            emoji="🎯"
+            icon={Target}
             title={current ? "No budgets yet" : `No budgets to show for ${monthName(month)}`}
             text="Set a monthly cap, overall or for one category, and you'll see how much is left before you overspend."
             action={{ label: "Create a budget", onPress: openAdd }}
@@ -275,9 +277,9 @@ export default function BudgetsScreen() {
         ) : (
           <>
             {finishedWin ? (
-              <WinBanner title="Under budget 🎉" text={`You stayed within every budget in ${monthLabel(month)}. Nicely done.`} />
+              <WinBanner title="Under budget" text={`You stayed within every budget in ${monthLabel(month)}. Nicely done.`} />
             ) : current && lastMonthWin ? (
-              <WinBanner title={`${monthName(lastMonthWin)}: under budget 🎉`} text="Every budget held last month. Keep the streak going." />
+              <WinBanner title={`${monthName(lastMonthWin)}: under budget`} text="Every budget held last month. Keep the streak going." />
             ) : null}
 
             {overall ? (
@@ -300,8 +302,8 @@ export default function BudgetsScreen() {
                 accessibilityHint="Opens the limit editor"
                 onPress={() => openEdit(b)}
                 rightActions={[
-                  { label: "Edit", icon: "✏️", color: theme.accent.indigo, onPress: () => openEdit(b) },
-                  { label: "Delete", icon: "🗑️", color: theme.money.owe, onPress: () => confirmDelete(b) },
+                  { label: "Edit", icon: Pencil, color: theme.accent.indigo, onPress: () => openEdit(b) },
+                  { label: "Delete", icon: Trash2, color: theme.money.owe, onPress: () => confirmDelete(b) },
                 ]}
               >
                 <Pressable onPress={() => openEdit(b)} onLongPress={() => menu(b)}>
@@ -342,7 +344,9 @@ function WinBanner({ title, text }: { title: string; text: string }) {
   const theme = useTheme();
   return (
     <Glass radius={theme.radius.lg} tint={`${theme.money.owed}1f`} style={{ padding: 16, flexDirection: "row", gap: 12, alignItems: "center" }}>
-      <Text allowFontScaling={false} style={{ fontSize: 30 }}>🏆</Text>
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <Trophy size={30} color={theme.accent.amber} strokeWidth={1.75} />
+      </View>
       <View style={{ flex: 1 }} accessible accessibilityLabel={`${title}. ${text}`}>
         <Text style={{ color: theme.money.owed, fontSize: 16, fontWeight: "800" }}>{title}</Text>
         <Text style={{ color: theme.ink.secondary, fontSize: 13, marginTop: 2 }}>{text}</Text>
@@ -441,10 +445,11 @@ function CombinedHero({ items, base, current, onAddOverall }: {
           accessibilityRole="button"
           onPress={onAddOverall}
           hitSlop={{ top: 10, bottom: 10 }}
-          style={{ marginTop: 14, alignSelf: "flex-start" }}
+          style={{ marginTop: 14, alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 4 }}
         >
+          <Plus size={14} color={theme.accent.violet} strokeWidth={2.5} />
           <Text style={{ color: theme.accent.violet, fontSize: 13, fontWeight: "700" }}>
-            ＋ Add an overall monthly cap
+            Add an overall monthly cap
           </Text>
         </Pressable>
       ) : null}

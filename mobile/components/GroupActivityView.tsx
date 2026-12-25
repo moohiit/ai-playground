@@ -6,6 +6,7 @@ import { relativeTime } from "../lib/dates";
 import { activityIcon } from "../lib/colors";
 import { toDaySections } from "../lib/format";
 import { theme, useTheme, type Theme } from "../lib/theme";
+import { History } from "../lib/icons";
 import { Avatar } from "./Avatar";
 import { EmptyState } from "./EmptyState";
 import { SkeletonList } from "./Skeleton";
@@ -105,7 +106,7 @@ export function GroupActivityView({ groupId }: { groupId: string }) {
       <Glass>
         <EmptyState
           compact
-          emoji="🕊️"
+          icon={History}
           title="Nothing yet"
           text="Adds, edits, payments and member changes show up here."
         />

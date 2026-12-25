@@ -6,6 +6,7 @@ import { headlineMoney } from "../../lib/format";
 import { formatMoney } from "../../lib/currency";
 import { haptic } from "../../lib/haptics";
 import { theme, useTheme, darkTheme, lightTheme, type Theme } from "../../lib/theme";
+import { ChevronRight, Sparkles } from "../../lib/icons";
 import { useCountUp } from "../../lib/useCountUp";
 import type { MyBalances } from "../../lib/types";
 
@@ -115,11 +116,17 @@ export function HomeHero({
                   onOpenBudgets();
                 }}
                 hitSlop={{ top: 14, bottom: 14, left: 8, right: 8 }}
-                style={({ pressed }) => ({ marginTop: 4, alignSelf: "flex-start", opacity: pressed ? 0.6 : 1 })}
+                style={({ pressed }) => ({
+                  marginTop: 4,
+                  alignSelf: "flex-start",
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 2,
+                  opacity: pressed ? 0.6 : 1,
+                })}
               >
-                <Text style={{ color: theme.accent.violet, fontSize: 13, fontWeight: "700" }}>
-                  Set one ›
-                </Text>
+                <Text style={{ color: theme.accent.violet, fontSize: 13, fontWeight: "700" }}>Set one</Text>
+                <ChevronRight size={14} color={theme.accent.violet} strokeWidth={2.5} />
               </Tap>
             </>
           )}
@@ -173,9 +180,12 @@ function OweRow({
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 }}>
         {square ? (
-          <Text style={{ flex: 1, color: theme.ink.secondary, fontSize: 14, fontWeight: "600" }}>
-            ✨ You're all square with everyone
-          </Text>
+          <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <Sparkles size={15} color={theme.money.owed} strokeWidth={2.25} />
+            <Text style={{ flexShrink: 1, color: theme.ink.secondary, fontSize: 14, fontWeight: "600" }}>
+              You're all square with everyone
+            </Text>
+          </View>
         ) : (
           <>
             <View style={{ flex: 1 }}>
@@ -210,7 +220,7 @@ function OweRow({
             />
           </View>
         ) : null}
-        <Text style={{ color: theme.ink.muted, fontSize: 20, fontWeight: "600" }}>›</Text>
+        <ChevronRight size={20} color={theme.ink.muted} strokeWidth={2.25} />
       </View>
       {!square && where ? (
         <Text style={{ marginTop: 4, color: theme.ink.muted, fontSize: 11 }}>{where}</Text>
