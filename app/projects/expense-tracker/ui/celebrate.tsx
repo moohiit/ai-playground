@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
+import { PartyPopper, Sparkles } from "lucide-react";
 import { prefersReducedMotion } from "./motion";
 
 /**
@@ -168,7 +169,11 @@ export function CelebrateHost() {
       )}
       {toast && (
         <div key={toast.id} aria-hidden="true" className="splitzy-celebrate-toast">
-          <span className="text-base leading-none">{toast.kind === "glow" ? "✨" : "🎉"}</span>
+          {toast.kind === "glow" ? (
+            <Sparkles aria-hidden="true" className="h-4 w-4 shrink-0 text-brand-300" />
+          ) : (
+            <PartyPopper aria-hidden="true" className="h-4 w-4 shrink-0 text-brand-300" />
+          )}
           <span>{toast.message}</span>
         </div>
       )}

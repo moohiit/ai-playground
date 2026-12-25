@@ -74,5 +74,5 @@ export function celebrateUnderBudgetOnce(userId: string, month: string, monthNam
   } catch {
     // Storage blocked: the in-memory set above still stops repeats.
   }
-  celebrate({ message: `Under budget in ${monthName} 🎉` });
+  celebrate({ message: `Under budget in ${monthName}` });
 }

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { CirclePlus, Coins, Users } from "lucide-react";
 import { cn } from "../../../../../lib/utils";
 import { useAuth } from "../../../../../lib/authContext";
 import {
@@ -15,9 +16,9 @@ import { PHONE_QUERY, useMediaQuery } from "./useAnySheetOpen";
 const doneKey = (userId: string) => `splitzy-intro-done:${userId}`;
 
 const STEPS = [
-  { icon: "💱", title: "Pick your currency", eyebrow: "Welcome to Splitzy" },
-  { icon: "➕", title: "Add your first expense", eyebrow: "Step 2 of 3" },
-  { icon: "👥", title: "Split with friends", eyebrow: "Step 3 of 3" },
+  { icon: Coins, title: "Pick your currency", eyebrow: "Welcome to Splitzy" },
+  { icon: CirclePlus, title: "Add your first expense", eyebrow: "Step 2 of 3" },
+  { icon: Users, title: "Split with friends", eyebrow: "Step 3 of 3" },
 ] as const;
 
 /**
@@ -116,7 +117,7 @@ export function FirstRunIntro({
   function finish(celebrateIt: boolean) {
     markDone();
     setActive(false);
-    if (celebrateIt) celebrate({ kind: "glow", message: "You're all set ✨" });
+    if (celebrateIt) celebrate({ kind: "glow", message: "You're all set" });
   }
 
   async function saveCurrency() {
@@ -187,9 +188,7 @@ export function FirstRunIntro({
 
         <div key={step} className="splitzy-fade-in flex flex-col items-center pt-2 text-center">
           <div className="splitzy-empty-orb glass relative grid h-20 w-20 place-items-center rounded-full">
-            <span aria-hidden="true" className="relative text-[38px] leading-none">
-              {s.icon}
-            </span>
+            <s.icon aria-hidden="true" className="relative h-9 w-9 text-brand-200" />
           </div>
           <div className="mt-4 text-[11px] uppercase tracking-[0.18em] text-brand-300">{s.eyebrow}</div>
           <h2 id="splitzy-intro-title" className="mt-1 text-xl font-semibold text-zinc-50">

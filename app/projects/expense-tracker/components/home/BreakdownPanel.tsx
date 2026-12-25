@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import { ChartPie } from "lucide-react";
 import { cn } from "../../../../../lib/utils";
 import { formatMoney } from "../../../../../modules/expense-tracker/currencies";
 import { headlineMoney } from "../../ui";
@@ -37,9 +38,9 @@ export function BreakdownPanel({
         >
           <span
             aria-hidden="true"
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/[0.07] text-lg"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/[0.07] text-brand-300"
           >
-            📊
+            <ChartPie className="h-5 w-5" />
           </span>
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-semibold text-zinc-100">Active totals</span>

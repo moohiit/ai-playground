@@ -9,6 +9,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
+import { ChevronDown } from "lucide-react";
 import { cn } from "../../../../../lib/utils";
 import {
   SUPPORTED_CURRENCIES,
@@ -95,9 +96,10 @@ export const AmountField = forwardRef<HTMLDivElement, Props>(function AmountFiel
               </option>
             ))}
           </select>
-          <span aria-hidden="true" className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-zinc-400">
-            ▾
-          </span>
+          <ChevronDown
+            aria-hidden="true"
+            className="pointer-events-none absolute right-2.5 top-1/2 h-3 w-3 -translate-y-1/2 text-zinc-400"
+          />
         </div>
       </div>
 

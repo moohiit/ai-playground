@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useState } from "react";
+import { ArrowDownLeft, ArrowUpRight, Pause, Pencil, Play, Repeat, Trash2 } from "lucide-react";
 import { cn, localISODate } from "../../../../lib/utils";
 import { useAuth } from "../../../../lib/authContext";
 import { CATEGORIES, INCOME_CATEGORIES } from "../../../../modules/expense-tracker/schemas";
@@ -186,7 +187,7 @@ export function RecurringTab() {
 
       {monthlyBills && (
         <div className="glass flex items-center gap-4 rounded-2xl px-5 py-4">
-          <span aria-hidden="true" className="text-2xl">🔁</span>
+          <Repeat aria-hidden="true" className="h-6 w-6 shrink-0 text-brand-300" />
           <div className="min-w-0">
             <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-400">
               Your bills each month
@@ -218,7 +219,7 @@ export function RecurringTab() {
       ) : rules.length === 0 ? (
         <div className="glass rounded-[28px]">
           <EmptyState
-            icon="🔁"
+            icon={<Repeat />}
             title="No repeating bills yet"
             text="Add rent, an EMI or a subscription like Netflix once — Splitzy remembers it every week, month or year."
             action={showAdd ? undefined : { label: "Add a recurring bill", onClick: openAdd }}
@@ -297,18 +298,18 @@ export function RecurringTab() {
                     items={[
                       {
                         label: r.active ? "Pause" : "Resume",
-                        icon: r.active ? "⏸️" : "▶️",
+                        icon: r.active ? <Pause /> : <Play />,
                         disabled: busyId !== null,
                         onSelect: () => toggleActive(r),
                       },
                       {
                         label: "Edit",
-                        icon: "✏️",
+                        icon: <Pencil />,
                         onSelect: () => { setEditing(r); setShowAdd(true); },
                       },
                       {
                         label: "Delete",
-                        icon: "🗑️",
+                        icon: <Trash2 />,
                         destructive: true,
                         disabled: busyId !== null,
                         onSelect: () => remove(r._id),
@@ -474,7 +475,7 @@ function RuleForm({
                 aria-checked={direction === d}
                 onClick={() => changeDirection(d)}
                 className={cn(
-                  "min-h-[44px] rounded-xl px-3 py-2 text-sm font-semibold capitalize transition-all",
+                  "inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold capitalize transition-all",
                   direction === d
                     ? d === "income"
                       ? "bg-[#5cf2b5]/15 text-[#5cf2b5]"
@@ -482,7 +483,15 @@ function RuleForm({
                     : "bg-white/[0.04] text-zinc-400 hover:text-zinc-200"
                 )}
               >
-                {d === "income" ? "💰 Income" : "💸 Expense"}
+                {d === "income" ? (
+                  <>
+                    <ArrowDownLeft aria-hidden="true" className="h-4 w-4" /> Income
+                  </>
+                ) : (
+                  <>
+                    <ArrowUpRight aria-hidden="true" className="h-4 w-4" /> Expense
+                  </>
+                )}
               </button>
             ))}
           </div>

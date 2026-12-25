@@ -15,7 +15,7 @@ import { cn } from "../../../../lib/utils";
 
 export type RowMenuItem = {
   label: string;
-  /** An emoji or a small inline SVG. */
+  /** A Lucide icon element, e.g. <Pencil />; the menu sizes it. */
   icon?: ReactNode;
   onSelect: () => void;
   destructive?: boolean;
@@ -202,7 +202,7 @@ export function RowMenu({
           )}
         >
           {item.icon != null && (
-            <span aria-hidden="true" className="grid w-5 shrink-0 place-items-center text-base leading-none">
+            <span aria-hidden="true" className="grid w-5 shrink-0 place-items-center leading-none [&_svg]:h-[18px] [&_svg]:w-[18px]">
               {item.icon}
             </span>
           )}

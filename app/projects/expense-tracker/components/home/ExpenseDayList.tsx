@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, type ReactNode } from "react";
+import { Lock, Pencil, Repeat, Trash2 } from "lucide-react";
 import { cn } from "../../../../../lib/utils";
 import { currencySymbol, formatMoney } from "../../../../../modules/expense-tracker/currencies";
 import { CategoryBadge, DayHeader, RowMenu, groupByDay, type RowMenuItem } from "../../ui";
@@ -183,13 +184,13 @@ function ExpenseRow({
 
   const items: RowMenuItem[] = locked
     ? [
-        { label: "Repeat", icon: "🔁", onSelect: onRepeat },
-        { label: "Settled · locked", icon: "🔒", onSelect: () => {}, disabled: true },
+        { label: "Repeat", icon: <Repeat />, onSelect: onRepeat },
+        { label: "Settled · locked", icon: <Lock />, onSelect: () => {}, disabled: true },
       ]
     : [
-        { label: "Edit", icon: "✏️", onSelect: onEdit },
-        { label: "Repeat", icon: "🔁", onSelect: onRepeat },
-        { label: "Delete", icon: "🗑️", onSelect: onDelete, destructive: true },
+        { label: "Edit", icon: <Pencil />, onSelect: onEdit },
+        { label: "Repeat", icon: <Repeat />, onSelect: onRepeat },
+        { label: "Delete", icon: <Trash2 />, onSelect: onDelete, destructive: true },
       ];
 
   const inner = "flex min-h-[60px] min-w-0 flex-1 items-center gap-3 rounded-2xl py-2.5 pl-3 text-left";

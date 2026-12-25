@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ChevronUp, Ellipsis, Sparkles } from "lucide-react";
 import { cn } from "../../../../../lib/utils";
 import { CategoryBadge } from "../../ui";
 
@@ -63,8 +64,9 @@ export function CategoryGrid({
           Category
         </span>
         {autoPicked && (
-          <span className="text-[11px] text-brand-300" aria-live="polite">
-            ✨ Picked from your history
+          <span className="inline-flex items-center gap-1 text-[11px] text-brand-300" aria-live="polite">
+            <Sparkles aria-hidden="true" className="h-3 w-3" />
+            Picked from your history
           </span>
         )}
       </div>
@@ -113,9 +115,9 @@ export function CategoryGrid({
           >
             <span
               aria-hidden="true"
-              className="grid h-9 w-9 place-items-center rounded-[12px] bg-white/[0.06] text-base leading-none"
+              className="grid h-9 w-9 place-items-center rounded-[12px] bg-white/[0.06] leading-none"
             >
-              {expanded ? "▴" : "⋯"}
+              {expanded ? <ChevronUp className="h-[18px] w-[18px]" /> : <Ellipsis className="h-[18px] w-[18px]" />}
             </span>
             <span className="text-[10.5px] font-medium">
               {expanded ? "Fewer" : `${categories.length - shown.length} more`}

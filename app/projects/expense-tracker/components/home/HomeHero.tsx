@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useMemo, useState } from "react";
+import { Leaf, Sparkles, Zap } from "lucide-react";
 import { cn } from "../../../../../lib/utils";
 import { formatMoney } from "../../../../../modules/expense-tracker/currencies";
 import { Avatar, AvatarStack, Ring, Skeleton, headlineMoney } from "../../ui";
@@ -217,7 +218,11 @@ function BudgetStatus({
           onTrack ? "bg-[#5cf2b5]/10 text-[#5cf2b5]" : "bg-amber-400/10 text-amber-300"
         )}
       >
-        <span aria-hidden="true">{onTrack ? "🌿" : "⚡"}</span>
+        {onTrack ? (
+          <Leaf aria-hidden="true" className="h-3.5 w-3.5" />
+        ) : (
+          <Zap aria-hidden="true" className="h-3.5 w-3.5" />
+        )}
         {onTrack ? "Nicely on track" : "Spending a little fast"}
       </span>
     </>
@@ -299,7 +304,8 @@ function BalanceStrip({ owed, base }: { owed: MyBalances; base: string }) {
           </span>
         ) : (
           <span className="flex-1 text-sm text-zinc-300">
-            All settled up with everyone <span aria-hidden="true">✨</span>
+            All settled up with everyone{" "}
+            <Sparkles aria-hidden="true" className="inline h-3.5 w-3.5 align-[-2px] text-brand-300" />
           </span>
         )}
         <span className="sr-only">. Open Groups</span>

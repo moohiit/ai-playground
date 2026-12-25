@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowRight } from "lucide-react";
 import { cn } from "../../../lib/utils";
 import { useAuth } from "../../../lib/authContext";
 import { Dashboard } from "./tabs/Dashboard";
@@ -249,7 +250,7 @@ export function ExpenseApp() {
           >
             <span className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/25 to-transparent transition-transform duration-700 group-hover:translate-x-full" />
             Sign in / Create account
-            <span className="transition-transform group-hover:translate-x-1">→</span>
+            <ArrowRight aria-hidden="true" className="h-4 w-4 transition-transform group-hover:translate-x-1" />
           </a>
         </div>
       </div>

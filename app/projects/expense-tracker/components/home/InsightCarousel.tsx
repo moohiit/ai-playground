@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, type ReactNode } from "react";
+import { Lightbulb } from "lucide-react";
 import { formatMoney } from "../../../../../modules/expense-tracker/currencies";
 import { Carousel, CategoryBadge, categoryColor, dayLabel, headlineMoney, withAlpha } from "../../ui";
 import { navigateTo } from "./events";
@@ -101,8 +102,9 @@ export function InsightCarousel({
   return (
     <section aria-labelledby={titleId}>
       <div className="mb-2 flex items-baseline justify-between px-1">
-        <h2 id={titleId} className="text-sm font-semibold text-zinc-100">
-          <span aria-hidden="true">💡 </span>For you
+        <h2 id={titleId} className="inline-flex items-center gap-1.5 text-sm font-semibold text-zinc-100">
+          <Lightbulb aria-hidden="true" className="h-4 w-4 text-amber-300" />
+          For you
         </h2>
         <span className="text-xs text-zinc-400">
           {cards.length} {cards.length === 1 ? "tip" : "tips"}

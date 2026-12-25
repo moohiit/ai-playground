@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useCallback, useRef } from "react";
+import { ChartColumn } from "lucide-react";
 import { CATEGORIES } from "../../../../modules/expense-tracker/schemas";
 import { cn, localISODate } from "../../../../lib/utils";
 import { useAuth } from "../../../../lib/authContext";
@@ -764,7 +765,7 @@ function ReportEmpty({ scope, groupName }: { scope: Scope; groupName: string }) 
       : `No expenses found for ${groupName} in this range.`;
   return (
     <div className="glass rounded-3xl">
-      <EmptyState icon="📊" title="Nothing to chart yet" text={`${message} Try a wider range or another filter.`} />
+      <EmptyState icon={<ChartColumn />} title="Nothing to chart yet" text={`${message} Try a wider range or another filter.`} />
     </div>
   );
 }

@@ -28,7 +28,7 @@ export function withAlpha(color: string, alpha: number): string {
 }
 
 /**
- * A category's emoji in a rounded glass tile tinted with its colour, with an
+ * A category's Lucide icon in a rounded glass tile tinted with its colour, with an
  * optional label beside it. Without a label the tile is announced as the
  * category name; pass `decorative` when the name is already shown nearby.
  */

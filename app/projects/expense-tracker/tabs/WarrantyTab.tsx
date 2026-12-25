@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useState } from "react";
+import { Hourglass, Import, ShieldCheck, Trash2 } from "lucide-react";
 import { cn, localISODate } from "../../../../lib/utils";
 import { useAuth } from "../../../../lib/authContext";
 import { formatDay } from "../../../../lib/utils";
@@ -188,7 +189,7 @@ export function WarrantyTab() {
                 onClick={() => (showImport ? setShowImport(false) : openImport())}
                 aria-expanded={showImport}
               >
-                <span aria-hidden="true">📥</span> From a receipt
+                <Import aria-hidden="true" className="h-4 w-4" /> From a receipt
               </ActionButton>
             )}
             <ActionButton
@@ -343,7 +344,7 @@ export function WarrantyTab() {
       ) : items.length === 0 ? (
         <div className="glass rounded-[28px]">
           <EmptyState
-            icon="🛡️"
+            icon={<ShieldCheck />}
             title="Nothing tracked yet"
             text="Add a purchase and we'll remind you before its return window or warranty runs out."
             action={showAdd ? undefined : { label: "Add an item", onClick: openAdd }}
@@ -408,9 +409,13 @@ function WarrantyCard({
       <div className="flex items-start gap-3">
         <span
           aria-hidden="true"
-          className="mt-0.5 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[13px] bg-white/[0.07] text-xl shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]"
+          className="mt-0.5 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[13px] bg-white/[0.07] shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]"
         >
-          {urgent ? "⏳" : "🛡️"}
+          {urgent ? (
+            <Hourglass className="h-5 w-5 text-amber-300" />
+          ) : (
+            <ShieldCheck className="h-5 w-5 text-brand-300" />
+          )}
         </span>
         <div className="min-w-0 flex-1">
           <p className="truncate font-medium text-zinc-100">{w.label}</p>
@@ -445,7 +450,7 @@ function WarrantyCard({
         <RowMenu
           label={`Actions for ${w.label}`}
           title={w.label}
-          items={[{ label: "Stop tracking", icon: "🗑️", destructive: true, onSelect: onDelete }]}
+          items={[{ label: "Stop tracking", icon: <Trash2 />, destructive: true, onSelect: onDelete }]}
         />
       </div>
     </li>

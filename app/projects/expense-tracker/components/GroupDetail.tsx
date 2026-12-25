@@ -1,6 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState, useCallback, useRef } from "react";
+import {
+  Archive, ArrowLeft, ArrowRight, Check, Handshake, PartyPopper, Pencil, ReceiptText, SearchX,
+  UserRoundCheck,
+} from "lucide-react";
 import { cn, formatDay } from "../../../../lib/utils";
 import { useAuth } from "../../../../lib/authContext";
 import { formatMoney } from "../../../../modules/expense-tracker/currencies";
@@ -740,7 +744,7 @@ export function GroupDetail({ groupId, onBack }: Props) {
         // That was the last payment: everything moved to settled history.
         setJustSettled(data.settlement?.expenseCount ?? 0);
         setPage(1);
-        celebrate({ kind: "confetti", message: "All square! 🎉" });
+        celebrate({ kind: "confetti", message: "All square!" });
       } else {
         celebrate({
           kind: "glow",
@@ -855,7 +859,7 @@ export function GroupDetail({ groupId, onBack }: Props) {
       if (!res.ok) throw new Error(data.error ?? "Settlement failed");
       // The empty list then says how many expenses moved to history.
       setJustSettled(data.expenseCount ?? 0);
-      celebrate({ kind: "confetti", message: "All square! 🎉" });
+      celebrate({ kind: "confetti", message: "All square!" });
       setPage(1);
       fetchAll();
     } catch (err) {
@@ -869,7 +873,7 @@ export function GroupDetail({ groupId, onBack }: Props) {
   if (!group) {
     return (
       <EmptyState
-        icon="🔍"
+        icon={<SearchX />}
         title="Group not found"
         text="It may have been deleted, or you're no longer a member."
         action={{ label: "Back to groups", onClick: onBack }}
@@ -903,9 +907,7 @@ export function GroupDetail({ groupId, onBack }: Props) {
             aria-label="Back to groups"
             className="group -ml-2 inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-2 text-sm font-medium text-zinc-400 transition-colors hover:text-zinc-100"
           >
-            <span aria-hidden="true" className="transition-transform group-hover:-translate-x-1">
-              ←
-            </span>
+            <ArrowLeft aria-hidden="true" className="h-4 w-4 transition-transform group-hover:-translate-x-1" />
             Groups
           </button>
           {/* Adding goes through the global + button (and the list's Add
@@ -956,7 +958,7 @@ export function GroupDetail({ groupId, onBack }: Props) {
                 aria-label="Rename group"
                 className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-base text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-brand-300"
               >
-                ✎
+                <Pencil aria-hidden="true" className="h-4 w-4" />
               </button>
             )}
           </h2>
@@ -1198,7 +1200,8 @@ export function GroupDetail({ groupId, onBack }: Props) {
                           : "bg-white/[0.05] text-zinc-300 hover:bg-white/[0.08] hover:text-zinc-100"
                       )}
                     >
-                      {onlyMine ? "✓ Only mine" : "Only mine"}
+                      {onlyMine && <Check aria-hidden="true" className="h-3.5 w-3.5" />}
+                      Only mine
                     </button>
                   )}
                   {/* sm and up; on phones the global + button adds. */}
@@ -1255,21 +1258,21 @@ export function GroupDetail({ groupId, onBack }: Props) {
                   {pair ? (
                     <EmptyState
                       compact
-                      icon="🤝"
+                      icon={<Handshake />}
                       title="Nothing shared yet"
                       text={`${pair.memberA.name} and ${pair.memberB.name} have no expenses together.`}
                     />
                   ) : onlyMine ? (
                     <EmptyState
                       compact
-                      icon="🙌"
+                      icon={<UserRoundCheck />}
                       title="Nothing of yours here"
                       text="No active expenses include you."
                       action={{ label: "Show everyone's", onClick: () => setOnlyMine(false) }}
                     />
                   ) : justSettled !== null ? (
                     <EmptyState
-                      icon="🎉"
+                      icon={<PartyPopper />}
                       title="All square!"
                       text={`${justSettled} ${
                         justSettled === 1 ? "expense" : "expenses"
@@ -1279,7 +1282,7 @@ export function GroupDetail({ groupId, onBack }: Props) {
                     />
                   ) : (
                     <EmptyState
-                      icon="🧾"
+                      icon={<ReceiptText />}
                       title="No active expenses"
                       text="Add one and Splitzy works out who owes whom. Settled ones are kept under Settled."
                       action={{ label: "Add an expense", onClick: () => openAdd() }}
@@ -1652,7 +1655,7 @@ function SettledHistoryView({
     return (
       <div className="glass rounded-3xl">
         <EmptyState
-          icon="🗂️"
+          icon={<Archive />}
           title="No settled history yet"
           text="When the group settles up, each closed batch is kept here with who paid whom."
         />
@@ -1806,7 +1809,8 @@ function SettlementSummary({
             >
               <div className="min-w-0 flex-1 text-[11px] leading-snug">
                 <span className="text-red-400">{p.from}</span>
-                <span className="text-zinc-600"> → </span>
+                <ArrowRight aria-hidden="true" className="mx-1 inline h-3 w-3 align-[-2px] text-zinc-600" />
+                <span className="sr-only"> to </span>
                 <span className="text-emerald-400">{p.to}</span>
               </div>
               <span className="shrink-0 whitespace-nowrap text-[11px] font-semibold tabular-nums text-zinc-200">

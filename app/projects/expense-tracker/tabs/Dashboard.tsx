@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback, useId, useRef } from "react";
+import { Leaf, ReceiptText, SearchX } from "lucide-react";
 import { cn, localISODate } from "../../../../lib/utils";
 import { useAuth } from "../../../../lib/authContext";
 import { CATEGORIES, INCOME_CATEGORIES } from "../../../../modules/expense-tracker/schemas";
@@ -711,7 +712,7 @@ export function Dashboard() {
             <div className="glass rounded-3xl">
               {hasActiveFilters ? (
                 <EmptyState
-                  icon="🔍"
+                  icon={<SearchX />}
                   title="Nothing matches"
                   text="Try a different search, or clear the filters to see everything."
                   action={{ label: "Clear filters", onClick: clearFilters }}
@@ -719,7 +720,7 @@ export function Dashboard() {
                 />
               ) : hasHistory ? (
                 <EmptyState
-                  icon="🌿"
+                  icon={<Leaf />}
                   title="All caught up"
                   text="No active expenses right now. Everything older is in settled history."
                   action={{ label: "Add an expense", onClick: () => openAddSheet() }}
@@ -727,7 +728,7 @@ export function Dashboard() {
                 />
               ) : (
                 <EmptyState
-                  icon="🧾"
+                  icon={<ReceiptText />}
                   title="No expenses yet"
                   text="Add your first one and Splitzy will start showing where your money goes."
                   action={{ label: "Add your first expense", onClick: () => openAddSheet() }}

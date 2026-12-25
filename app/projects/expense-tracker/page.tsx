@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ArrowLeft, Play } from "lucide-react";
 import type { Metadata, Viewport } from "next";
 import { ExpenseApp } from "./ExpenseApp";
 
@@ -92,7 +93,7 @@ export default function ExpenseTrackerPage() {
           href="/"
           className="group inline-flex w-fit items-center gap-1 text-xs text-zinc-500 transition-colors hover:text-brand-500"
         >
-          <span className="transition-transform group-hover:-translate-x-1">←</span>
+          <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-1" />
           Back to projects
         </Link>
         <div className="inline-flex w-fit items-center gap-2 rounded-full border border-zinc-800 bg-zinc-900/60 px-3 py-1 text-[11px] uppercase tracking-[0.18em] text-emerald-400/90 backdrop-blur">
@@ -117,7 +118,8 @@ export default function ExpenseTrackerPage() {
           rel="noopener noreferrer"
           className="inline-flex w-fit items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-2 text-sm font-semibold text-emerald-300 transition-colors hover:bg-emerald-500/20"
         >
-          ▶ Get Splitzy AI on Google Play
+          <Play aria-hidden="true" className="h-3.5 w-3.5 fill-current" />
+          Get Splitzy AI on Google Play
         </a>
       </header>
 

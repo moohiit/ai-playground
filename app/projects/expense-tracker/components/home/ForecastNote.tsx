@@ -1,3 +1,4 @@
+import { Compass, Leaf, Telescope, TriangleAlert } from "lucide-react";
 import { cn } from "../../../../../lib/utils";
 import { headlineMoney } from "../../ui";
 import type { Forecast } from "./types";
@@ -17,7 +18,7 @@ export function ForecastNote({ forecast, base }: { forecast: Forecast; base: str
   const mayGoOver = hasBudget && !overNow && (forecast.projectedVsBudget ?? 0) > 0;
 
   const tone = overNow ? "over" : mayGoOver ? "nudge" : hasBudget ? "fine" : "plain";
-  const icon = overNow ? "🧯" : mayGoOver ? "🧭" : hasBudget ? "🌿" : "🔮";
+  const Icon = overNow ? TriangleAlert : mayGoOver ? Compass : hasBudget ? Leaf : Telescope;
 
   return (
     <section
@@ -26,9 +27,15 @@ export function ForecastNote({ forecast, base }: { forecast: Forecast; base: str
     >
       <span
         aria-hidden="true"
-        className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/[0.07] text-lg"
+        className={cn(
+          "mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/[0.07]",
+          tone === "over" && "text-[#ff8fab]",
+          tone === "nudge" && "text-amber-300",
+          tone === "fine" && "text-[#5cf2b5]",
+          tone === "plain" && "text-brand-300"
+        )}
       >
-        {icon}
+        <Icon className="h-5 w-5" />
       </span>
       <div className="min-w-0 flex-1">
         <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-zinc-400">

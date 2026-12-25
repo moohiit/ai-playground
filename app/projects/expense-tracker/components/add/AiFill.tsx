@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Sparkles } from "lucide-react";
 import { cn } from "../../../../../lib/utils";
 import { useAuth } from "../../../../../lib/authContext";
 
@@ -58,9 +59,10 @@ export function AiFill({ onDraft }: { onDraft: (draft: AiDraft) => void }) {
           busy ? "!border-brand-400/50" : "!border-white/10 focus-within:!border-brand-400/50"
         )}
       >
-        <span aria-hidden="true" className={cn("text-base", busy && "animate-pulse motion-reduce:animate-none")}>
-          ✨
-        </span>
+        <Sparkles
+          aria-hidden="true"
+          className={cn("h-4 w-4 shrink-0 text-brand-300", busy && "animate-pulse motion-reduce:animate-none")}
+        />
         <label htmlFor="splitzy-ai-text" className="sr-only">
           Describe it in words and Splitzy fills the form
         </label>

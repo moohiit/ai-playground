@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Bell, Check, Handshake, ListChecks, Pencil, Trash2 } from "lucide-react";
 import { useAuth } from "../../../../lib/authContext";
 import { formatMoney } from "../../../../modules/expense-tracker/currencies";
 import { cn, formatDay } from "../../../../lib/utils";
@@ -708,7 +709,7 @@ export function NotesTab() {
       {openNotes.length === 0 && settledNotes.length === 0 ? (
         <div className="glass rounded-[28px]">
           <EmptyState
-            icon="🤝"
+            icon={<Handshake />}
             title="No money notes yet"
             text="Keep a friendly record of money you've lent or borrowed — and nudge them when it's due."
             action={showAdd ? undefined : { label: "Add a money note", onClick: openNewNote }}
@@ -800,7 +801,7 @@ export function NotesTab() {
       {todos.length === 0 ? (
         <div className="glass rounded-[28px]">
           <EmptyState
-            icon="✅"
+            icon={<ListChecks />}
             title="All clear"
             text="Nothing on your list. Jot down a bill to pay or someone to remind, and tick it off when it's done."
             action={{ label: "Add a to-do", onClick: () => todoInputRef.current?.focus() }}
@@ -892,7 +893,7 @@ export function NotesTab() {
                 <span
                   aria-hidden="true"
                   className={cn(
-                    "flex h-6 w-6 items-center justify-center rounded-full border text-[12px] font-bold transition-colors",
+                    "flex h-6 w-6 items-center justify-center rounded-full border transition-colors",
                     t.done
                       ? "text-[#04050b]"
                       : "text-transparent group-hover:text-zinc-500"
@@ -903,7 +904,7 @@ export function NotesTab() {
                       : { borderColor: "rgba(255,255,255,0.28)" }
                   }
                 >
-                  ✓
+                  <Check className="h-3.5 w-3.5" strokeWidth={3} />
                 </span>
               </button>
               <span className="min-w-0 flex-1 py-2">
@@ -937,13 +938,13 @@ export function NotesTab() {
                 items={[
                   {
                     label: "Edit",
-                    icon: "✏️",
+                    icon: <Pencil />,
                     disabled: busyId !== null || savingTodo,
                     onSelect: () => openEditTodo(t),
                   },
                   {
                     label: "Delete",
-                    icon: "🗑️",
+                    icon: <Trash2 />,
                     destructive: true,
                     disabled: busyId !== null,
                     onSelect: () => deleteTodo(t._id),
@@ -1097,11 +1098,21 @@ function NoteRow({
                 disabled={busy || reminding || remindedRecently}
                 title={remindedRecently ? "Already reminded in the last 24 hours" : undefined}
                 className={cn(
-                  "min-h-[44px] rounded-xl bg-amber-400/15 px-3 text-xs font-semibold text-amber-200 transition-colors hover:bg-amber-400/25 disabled:opacity-50",
+                  "inline-flex min-h-[44px] items-center gap-1 rounded-xl bg-amber-400/15 px-3 text-xs font-semibold text-amber-200 transition-colors hover:bg-amber-400/25 disabled:opacity-50",
                   remindedRecently && "cursor-not-allowed"
                 )}
               >
-                {reminding ? "…" : remindedRecently ? "Reminded ✓" : "🔔 Remind"}
+                {reminding ? (
+                  "…"
+                ) : remindedRecently ? (
+                  <>
+                    Reminded <Check aria-hidden="true" className="h-3.5 w-3.5" />
+                  </>
+                ) : (
+                  <>
+                    <Bell aria-hidden="true" className="h-3.5 w-3.5" /> Remind
+                  </>
+                )}
               </button>
             )}
             <button
@@ -1121,10 +1132,10 @@ function NoteRow({
               label={`More actions for the note with ${n.personName}`}
               title={n.personName}
               items={[
-                { label: "Edit note", icon: "✏️", disabled: busy, onSelect: onEdit },
+                { label: "Edit note", icon: <Pencil />, disabled: busy, onSelect: onEdit },
                 {
                   label: "Delete note",
-                  icon: "🗑️",
+                  icon: <Trash2 />,
                   destructive: true,
                   disabled: busy,
                   onSelect: onDelete,

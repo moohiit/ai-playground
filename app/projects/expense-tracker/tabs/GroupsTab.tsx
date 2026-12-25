@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { ArrowRight, Users, X } from "lucide-react";
 import type { KnownPerson, MyBalances } from "../types";
 import { useAuth } from "../../../../lib/authContext";
 import { GroupDetail } from "../components/GroupDetail";
@@ -254,7 +255,7 @@ export function GroupsTab({
         !showCreate && (
           <div className="glass rounded-3xl">
             <EmptyState
-              icon="👥"
+              icon={<Users />}
               title="No groups yet"
               text="Split trips, rent and dinners with friends — Splitzy works out who owes whom."
               action={{ label: "Create your first group", onClick: () => setShowCreate(true) }}
@@ -309,12 +310,10 @@ export function GroupsTab({
                             : " · no expenses yet")}
                       </span>
                     </span>
-                    <span
+                    <ArrowRight
                       aria-hidden="true"
-                      className="shrink-0 text-zinc-500 transition-transform group-hover:translate-x-1 group-hover:text-brand-300"
-                    >
-                      →
-                    </span>
+                      className="h-4 w-4 shrink-0 text-zinc-500 transition-transform group-hover:translate-x-1 group-hover:text-brand-300"
+                    />
                   </span>
                 </button>
               </li>
@@ -479,7 +478,7 @@ function CreateGroupForm({
                     aria-label={`Remove member ${i + 1} field`}
                     className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-sm text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-[#ff6b8a]"
                   >
-                    ✕
+                    <X aria-hidden="true" className="h-4 w-4" />
                   </button>
                 )}
               </div>

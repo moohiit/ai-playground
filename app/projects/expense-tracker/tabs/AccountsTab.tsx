@@ -1,6 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useId, useState } from "react";
+import {
+  ArrowLeftRight, ArrowRight, Banknote, CreditCard, Landmark, Pencil, Trash2, Undo2, Wallet,
+  type LucideIcon,
+} from "lucide-react";
 import { cn, localISODate } from "../../../../lib/utils";
 import { useAuth } from "../../../../lib/authContext";
 import { formatMoney } from "../../../../modules/expense-tracker/currencies";
@@ -31,11 +35,11 @@ type Transfer = {
   note: string;
 };
 
-const KINDS: { id: Account["kind"]; label: string; icon: string }[] = [
-  { id: "bank", label: "Bank", icon: "🏦" },
-  { id: "cash", label: "Cash", icon: "💵" },
-  { id: "card", label: "Card", icon: "💳" },
-  { id: "wallet", label: "Wallet", icon: "👛" },
+const KINDS: { id: Account["kind"]; label: string; icon: LucideIcon }[] = [
+  { id: "bank", label: "Bank", icon: Landmark },
+  { id: "cash", label: "Cash", icon: Banknote },
+  { id: "card", label: "Card", icon: CreditCard },
+  { id: "wallet", label: "Wallet", icon: Wallet },
 ];
 
 const kindMeta = (k: string) => KINDS.find((x) => x.id === k) ?? KINDS[0];
@@ -201,7 +205,7 @@ export function AccountsTab() {
               aria-expanded={showTransfer && canTransfer}
               title={canTransfer ? undefined : "Add two accounts to move money between them"}
             >
-              <span aria-hidden="true">⇄</span> Transfer
+              <ArrowLeftRight aria-hidden="true" className="h-4 w-4" /> Transfer
             </ActionButton>
           </div>
         </div>
@@ -263,7 +267,7 @@ export function AccountsTab() {
       ) : accounts.length === 0 ? (
         <div className="glass rounded-[28px]">
           <EmptyState
-            icon="🏦"
+            icon={<Landmark />}
             title={showArchived ? "No accounts here" : "No accounts yet"}
             text="Add your bank, cash, card or wallet to see every balance — and your net worth — in one place."
             action={showAdd ? undefined : { label: "Add your first account", onClick: openAdd }}
@@ -273,6 +277,7 @@ export function AccountsTab() {
         <div className="grid gap-3 sm:grid-cols-2">
           {accounts.map((a) => {
             const meta = kindMeta(a.kind);
+            const KindIcon = meta.icon;
             return (
               <div
                 key={a._id}
@@ -282,9 +287,9 @@ export function AccountsTab() {
                   <div className="flex min-w-0 items-center gap-3">
                     <span
                       aria-hidden="true"
-                      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] bg-white/[0.07] text-2xl shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]"
+                      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] bg-white/[0.07] text-zinc-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]"
                     >
-                      {meta.icon}
+                      <KindIcon className="h-6 w-6" strokeWidth={1.75} />
                     </span>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -303,10 +308,10 @@ export function AccountsTab() {
                     title={a.name}
                     className="-mr-3 -mt-3"
                     items={[
-                      { label: "Edit account", icon: "✏️", onSelect: () => openEdit(a) },
+                      { label: "Edit account", icon: <Pencil />, onSelect: () => openEdit(a) },
                       {
                         label: "Delete account",
-                        icon: "🗑️",
+                        icon: <Trash2 />,
                         destructive: true,
                         onSelect: () => handleDelete(a._id, a.name),
                       },
@@ -338,7 +343,7 @@ export function AccountsTab() {
           <div className="glass rounded-2xl">
             <EmptyState
               compact
-              icon="⇄"
+              icon={<ArrowLeftRight />}
               title="No transfers yet"
               text={
                 canTransfer
@@ -358,7 +363,9 @@ export function AccountsTab() {
               <li key={t._id} className="flex items-center justify-between gap-3 py-2 pl-5 pr-2">
                 <div className="min-w-0">
                   <div className="truncate text-sm font-medium text-zinc-100">
-                    {t.fromName} <span aria-label="to">→</span> {t.toName}
+                    {t.fromName}{" "}
+                    <ArrowRight aria-hidden="true" className="inline h-3.5 w-3.5 align-[-2px] text-zinc-400" />
+                    <span className="sr-only">to</span> {t.toName}
                   </div>
                   <div className="mt-0.5 truncate text-xs text-zinc-400">
                     {dayLabel(t.date)}
@@ -375,7 +382,7 @@ export function AccountsTab() {
                     items={[
                       {
                         label: "Undo transfer",
-                        icon: "↩️",
+                        icon: <Undo2 />,
                         destructive: true,
                         onSelect: () => handleDeleteTransfer(t),
                       },
@@ -475,13 +482,13 @@ function AccountForm({
               aria-checked={kind === k.id}
               onClick={() => setKind(k.id)}
               className={cn(
-                "min-h-[44px] rounded-xl px-4 text-sm font-medium transition-all",
+                "inline-flex min-h-[44px] items-center gap-2 rounded-xl px-4 text-sm font-medium transition-all",
                 kind === k.id
                   ? "glass-active text-white"
                   : "bg-white/[0.04] text-zinc-400 hover:text-zinc-200"
               )}
             >
-              {k.icon} {k.label}
+              <k.icon aria-hidden="true" className="h-4 w-4" /> {k.label}
             </button>
           ))}
         </div>

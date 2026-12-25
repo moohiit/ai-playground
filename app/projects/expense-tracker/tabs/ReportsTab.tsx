@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
+import { ChartColumn, SearchX } from "lucide-react";
 import { cn, formatDay, localISODate } from "../../../../lib/utils";
 import { useAuth } from "../../../../lib/authContext";
 import { CATEGORIES } from "../../../../modules/expense-tracker/schemas";
@@ -241,7 +242,7 @@ export function ReportsTab() {
         <div className="glass rounded-[28px]" aria-busy={loading || undefined}>
           {filtered ? (
             <EmptyState
-              icon="🔍"
+              icon={<SearchX />}
               title="Nothing matches these filters"
               text="Try a wider date range, or clear the filters to see everything."
               action={{ label: "Clear filters", onClick: clearAllFilters }}
@@ -249,7 +250,7 @@ export function ReportsTab() {
             />
           ) : (
             <EmptyState
-              icon="📊"
+              icon={<ChartColumn />}
               title="Your charts will live here"
               text="Add a few expenses and you'll see where the money goes — by category, by day and by month."
               action={{ label: "Add an expense", onClick: () => openAddSheet() }}

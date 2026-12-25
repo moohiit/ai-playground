@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useState } from "react";
+import { Flag, PartyPopper, Pencil, TreePalm, Trash2 } from "lucide-react";
 import { cn } from "../../../../lib/utils";
 import { useAuth } from "../../../../lib/authContext";
 import { formatMoney } from "../../../../modules/expense-tracker/currencies";
@@ -101,7 +102,7 @@ export function GoalsTab() {
         typeof data.goal?.savedAmount === "number" ? data.goal.savedAmount : g.saved + amount;
       const target = typeof data.goal?.target === "number" ? data.goal.target : g.target;
       if (amount > 0 && !g.complete && target > 0 && savedNow >= target) {
-        celebrate({ message: `${g.name}: goal reached! 🎉` });
+        celebrate({ message: `${g.name}: goal reached!` });
       }
       await load();
       return true;
@@ -193,7 +194,7 @@ export function GoalsTab() {
       ) : goals.length === 0 ? (
         <div className="glass rounded-[28px]">
           <EmptyState
-            icon="🏝️"
+            icon={<TreePalm />}
             title={showArchived ? "No goals here" : "No savings goals yet"}
             text="An emergency fund, a Goa trip, a new phone — give it a name and a target, and watch the ring fill up."
             action={showAdd ? undefined : { label: "Start a goal", onClick: openAdd }}
@@ -260,8 +261,8 @@ function GoalCard({
           label={`Actions for ${g.name}`}
           title={g.name}
           items={[
-            { label: "Edit goal", icon: "✏️", onSelect: onEdit },
-            { label: "Delete goal", icon: "🗑️", destructive: true, onSelect: onDelete },
+            { label: "Edit goal", icon: <Pencil />, onSelect: onEdit },
+            { label: "Delete goal", icon: <Trash2 />, destructive: true, onSelect: onDelete },
           ]}
         />
       </div>
@@ -273,7 +274,7 @@ function GoalCard({
           label={`${g.name}: ${pct}% saved`}
         >
           {g.complete ? (
-            <span aria-hidden="true" className="text-3xl">🎉</span>
+            <PartyPopper aria-hidden="true" className="h-8 w-8 text-[#5cf2b5]" />
           ) : (
             <span className="text-lg font-semibold tabular-nums text-white">{pct}%</span>
           )}
@@ -337,7 +338,8 @@ function GoalCard({
                   </Chip>
                 ))}
               <Chip onClick={() => setAmount(String(Math.round(left * 100) / 100))}>
-                🏁 Finish it
+                <Flag aria-hidden="true" className="h-3.5 w-3.5" />
+                Finish it
               </Chip>
             </div>
           )}
@@ -398,7 +400,7 @@ function Chip({ onClick, children }: { onClick: () => void; children: React.Reac
     <button
       type="button"
       onClick={onClick}
-      className="min-h-[36px] rounded-full bg-white/[0.06] px-3 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.1] hover:text-white"
+      className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-white/[0.06] px-3 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.1] hover:text-white"
     >
       {children}
     </button>

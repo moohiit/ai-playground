@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { ChevronDown, Settings } from "lucide-react";
 import { BrowserNotifications } from "../components/BrowserNotifications";
 import { cn } from "../../../../lib/utils";
 import { useAuth } from "../../../../lib/authContext";
@@ -157,7 +158,7 @@ export function SettingsTab() {
     return (
       <div className="glass rounded-[28px]">
         <EmptyState
-          icon="⚙️"
+          icon={<Settings />}
           title="Couldn't load your settings"
           text="Check your connection and try again."
           action={{ label: "Try again", onClick: loadPrefs }}
@@ -190,9 +191,10 @@ export function SettingsTab() {
                 </option>
               ))}
             </select>
-            <span aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400">
-              ▾
-            </span>
+            <ChevronDown
+              aria-hidden="true"
+              className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400"
+            />
           </div>
           {savingBase && (
             <span role="status" className="text-xs text-zinc-400">Converting your entries…</span>

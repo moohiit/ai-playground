@@ -1,14 +1,15 @@
 import type { ReactNode } from "react";
+import { Sparkles } from "lucide-react";
 import { cn } from "../../../../lib/utils";
 
 export type EmptyStateAction = { label: string; onClick: () => void };
 
 /**
- * A friendly "nothing here yet": a glowing glass orb holding a big emoji (or
- * a small inline SVG), a title, a line of text and one primary button.
+ * A friendly "nothing here yet": a glowing glass orb holding a Lucide icon,
+ * a title, a line of text and one primary button.
  */
 export function EmptyState({
-  icon = "✨",
+  icon = <Sparkles />,
   title,
   text,
   action,
@@ -16,7 +17,7 @@ export function EmptyState({
   compact = false,
   className,
 }: {
-  /** An emoji string, or a node such as an inline <svg>. */
+  /** A Lucide icon element, e.g. <Wallet />; the orb sizes and tints it. */
   icon?: ReactNode;
   title: string;
   text?: ReactNode;
@@ -37,7 +38,10 @@ export function EmptyState({
       <div className={cn("splitzy-empty-orb glass relative grid place-items-center rounded-full", compact ? "h-16 w-16" : "h-24 w-24")}>
         <span
           aria-hidden="true"
-          className={cn("relative leading-none", compact ? "text-3xl" : "text-[44px]")}
+          className={cn(
+            "relative grid place-items-center leading-none text-brand-200",
+            compact ? "[&_svg]:h-7 [&_svg]:w-7" : "[&_svg]:h-10 [&_svg]:w-10"
+          )}
         >
           {icon}
         </span>

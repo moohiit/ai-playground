@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import { Pencil, Repeat, Trash2, Undo2 } from "lucide-react";
 import { cn } from "../../../../../lib/utils";
 import { formatMoney } from "../../../../../modules/expense-tracker/currencies";
 import { SPLIT_LABEL } from "../../splits";
@@ -169,11 +170,11 @@ function ExpenseRow({
         title={e.description}
         items={
           e.isSettlement
-            ? [{ label: "Undo payment", icon: "↩️", destructive: true, onSelect: onDelete }]
+            ? [{ label: "Undo payment", icon: <Undo2 />, destructive: true, onSelect: onDelete }]
             : [
-                { label: "Edit", icon: "✏️", onSelect: onEdit },
-                { label: "Repeat", icon: "🔁", onSelect: onRepeat },
-                { label: "Delete", icon: "🗑️", destructive: true, onSelect: onDelete },
+                { label: "Edit", icon: <Pencil />, onSelect: onEdit },
+                { label: "Repeat", icon: <Repeat />, onSelect: onRepeat },
+                { label: "Delete", icon: <Trash2 />, destructive: true, onSelect: onDelete },
               ]
         }
       />

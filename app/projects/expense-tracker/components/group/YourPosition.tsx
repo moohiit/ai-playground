@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { PartyPopper } from "lucide-react";
 import { cn } from "../../../../../lib/utils";
 import { formatMoney } from "../../../../../modules/expense-tracker/currencies";
 import { Avatar } from "../../ui";
@@ -185,7 +186,8 @@ export function YourPosition({
       {state === "square" && (
         <>
           <p className="relative mt-2 text-[28px] font-semibold leading-tight tracking-tight text-zinc-50 sm:text-[34px]">
-            All square <span aria-hidden="true">🎉</span>
+            All square{" "}
+            <PartyPopper aria-hidden="true" className="inline h-7 w-7 align-[-3px] text-[#5cf2b5] sm:h-8 sm:w-8" />
           </p>
           <p className="relative mt-1.5 text-sm text-zinc-400">
             {othersLeft > 0

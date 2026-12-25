@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { PartyPopper, Pencil, Target, Trash2 } from "lucide-react";
 import { cn } from "../../../../lib/utils";
 import { useAuth } from "../../../../lib/authContext";
 import { CATEGORIES } from "../../../../modules/expense-tracker/schemas";
@@ -162,8 +163,8 @@ export function BudgetsTab() {
       label={`Actions for the ${title} budget`}
       title={`${title} budget`}
       items={[
-        { label: "Change limit", icon: "✏️", onSelect: () => openEdit(b) },
-        { label: "Delete budget", icon: "🗑️", destructive: true, onSelect: () => handleDelete(b) },
+        { label: "Change limit", icon: <Pencil />, onSelect: () => openEdit(b) },
+        { label: "Delete budget", icon: <Trash2 />, destructive: true, onSelect: () => handleDelete(b) },
       ]}
     />
   );
@@ -190,7 +191,8 @@ export function BudgetsTab() {
                   boxShadow: "0 0 18px -4px rgba(92, 242, 181, 0.55)",
                 }}
               >
-                Under budget 🎉
+                Under budget
+                <PartyPopper aria-hidden="true" className="h-3 w-3" />
               </span>
             )}
           </div>
@@ -242,7 +244,7 @@ export function BudgetsTab() {
       ) : budgets.length === 0 ? (
         <div className="glass rounded-[28px]">
           <EmptyState
-            icon="🎯"
+            icon={<Target />}
             title="No budgets yet"
             text="Set a monthly cap, or one per category like Groceries or Dining Out. We'll warn you at 80% so there are no surprises."
             action={showAdd ? undefined : { label: "Set a monthly budget", onClick: openAdd }}
@@ -273,7 +275,7 @@ export function BudgetsTab() {
               className="glass flex min-h-[64px] items-center gap-3 rounded-2xl px-5 py-4 text-left transition-transform active:scale-[0.99] motion-reduce:active:scale-100"
               style={{ borderStyle: "dashed" }}
             >
-              <span aria-hidden="true" className="text-2xl">🎯</span>
+              <Target aria-hidden="true" className="h-6 w-6 shrink-0 text-brand-300" />
               <span>
                 <span className="block text-sm font-semibold text-zinc-100">Add an overall cap</span>
                 <span className="block text-xs text-zinc-400">

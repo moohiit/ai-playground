@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Compass, Scissors, Sparkles, Target, Tv } from "lucide-react";
 import { cn } from "../../../../lib/utils";
 import { useAuth } from "../../../../lib/authContext";
 import { EmptyState, useReducedMotion } from "../ui";
@@ -8,10 +9,10 @@ import { EmptyState, useReducedMotion } from "../ui";
 type Msg = { role: "user" | "assistant"; content: string };
 
 const STARTERS = [
-  { icon: "🧭", text: "Where is most of my money going?" },
-  { icon: "✂️", text: "Where can I cut spending this month?" },
-  { icon: "🎯", text: "Am I on track for my budget?" },
-  { icon: "📺", text: "Which subscriptions should I review?" },
+  { icon: Compass, text: "Where is most of my money going?" },
+  { icon: Scissors, text: "Where can I cut spending this month?" },
+  { icon: Target, text: "Am I on track for my budget?" },
+  { icon: Tv, text: "Which subscriptions should I review?" },
 ];
 
 export function CoachTab() {
@@ -73,9 +74,9 @@ export function CoachTab() {
       <div className="flex items-center gap-3 border-b border-zinc-800/60 px-5 py-3.5">
         <span
           aria-hidden="true"
-          className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-500/40 to-fuchsia-500/30 text-lg shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]"
+          className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-500/40 to-fuchsia-500/30 text-brand-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]"
         >
-          ✨
+          <Sparkles className="h-5 w-5" />
         </span>
         <div className="min-w-0">
           <h2 className="text-base font-semibold text-zinc-50">Spending coach</h2>
@@ -108,7 +109,7 @@ export function CoachTab() {
           <div className="flex min-h-full flex-col items-center justify-center">
             <EmptyState
               compact
-              icon="✨"
+              icon={<Sparkles />}
               title="Ask me about your money"
               text="Where it goes, what to cut, how your budgets are doing. I only look at your own data."
             />
@@ -120,7 +121,7 @@ export function CoachTab() {
                   onClick={() => send(s.text)}
                   className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-white/[0.06] px-4 text-xs font-medium text-zinc-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] transition-colors hover:bg-white/[0.1] hover:text-white"
                 >
-                  <span aria-hidden="true">{s.icon}</span>
+                  <s.icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-brand-300" />
                   {s.text}
                 </button>
               ))}

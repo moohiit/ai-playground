@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { Bird } from "lucide-react";
 import { relativeTime } from "../../../../../lib/utils";
 import { useAuth } from "../../../../../lib/authContext";
 import { Avatar, DayHeader, EmptyState, SkeletonList, activityIcon, groupByDay } from "../../ui";
@@ -52,7 +53,7 @@ export function GroupActivityView({
   if (rows.length === 0) {
     return (
       <EmptyState
-        icon="🕊️"
+        icon={<Bird />}
         title="Nothing yet"
         text="Adds, edits, payments and member changes show up here."
       />

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { Smartphone } from "lucide-react";
 
 const SEEN_KEY = "splitzy-a2hs-tip-seen";
 
@@ -68,9 +69,9 @@ export function HomeScreenTip({ suppressed }: { suppressed: boolean }) {
       >
         <span
           aria-hidden="true"
-          className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-brand-500 to-fuchsia-500 text-lg shadow-[inset_0_1px_0_rgba(255,255,255,0.45)]"
+          className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-brand-500 to-fuchsia-500 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.45)]"
         >
-          📲
+          <Smartphone className="h-5 w-5" />
         </span>
         <div className="min-w-0 flex-1 py-0.5">
           <p className="text-sm font-semibold text-zinc-50">Put Splitzy on your Home Screen</p>

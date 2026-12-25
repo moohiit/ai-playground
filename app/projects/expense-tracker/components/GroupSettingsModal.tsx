@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { Link2, X } from "lucide-react";
 import { cn } from "../../../../lib/utils";
 import type { KnownPerson } from "../types";
 import { Avatar } from "../ui";
@@ -307,7 +308,7 @@ export function GroupSettingsModal(props: Props) {
                       aria-label={`Remove ${m.name}`}
                       className="-mr-1.5 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-[#ff6b8a] disabled:opacity-40"
                     >
-                      {removingId === m.userId ? "…" : "✕"}
+                      {removingId === m.userId ? "…" : <X aria-hidden="true" className="h-4 w-4" />}
                     </button>
                   )}
                   {m.isGuest && m.isActive && claimFor !== m.userId && (
@@ -496,8 +497,9 @@ export function GroupSettingsModal(props: Props) {
             {shareId ? (
               <div className="rounded-xl border border-brand-500/30 bg-brand-500/[0.06] p-4">
                 <div className="flex items-center justify-between gap-3">
-                  <div className="text-sm font-semibold text-zinc-100">
-                    🔗 Public split link
+                  <div className="inline-flex items-center gap-1.5 text-sm font-semibold text-zinc-100">
+                    <Link2 aria-hidden="true" className="h-4 w-4 text-brand-300" />
+                    Public split link
                   </div>
                   {canManage && (
                     <button
