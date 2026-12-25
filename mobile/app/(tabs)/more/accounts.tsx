@@ -1,15 +1,5 @@
-import {
- useCallback, useEffect, useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Modal,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  Text,
-  View,
-} from "react-native";
+import { useCallback, useEffect, useState } from "react";
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { showAlert } from "../../../lib/dialog";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -18,13 +8,23 @@ import { formatDay, localISODate } from "../../../lib/dates";
 import type { Account, AccountKind } from "../../../lib/types";
 import { AppBackground, GradientButton, Input } from "../../../components/ui";
 import { formatMoney, parseAmount } from "../../../lib/currency";
+import { headlineMoney } from "../../../lib/format";
+import { haptic } from "../../../lib/haptics";
+import { showActions } from "../../../lib/actions";
+import { theme, useTheme } from "../../../lib/theme";
+import { Glass, GlassSegmented } from "../../../components/glass";
+import { EmptyState } from "../../../components/EmptyState";
+import { SkeletonCard, SkeletonList } from "../../../components/Skeleton";
+import { HeaderButton, ScreenHeader, SectionLabel } from "../../../components/screens/ScreenHeader";
+import { FIELD_CLASS, SheetField, SheetFrame } from "../../../components/screens/SheetFrame";
+import { ChoiceChip } from "../../../components/screens/ChoiceChip";
+import { IconTile } from "../../../components/screens/IconTile";
 
-import { Glass } from "../../../components/glass";
-const KINDS: { id: AccountKind; label: string; icon: string }[] = [
-  { id: "bank", label: "Bank", icon: "🏦" },
-  { id: "cash", label: "Cash", icon: "💵" },
-  { id: "card", label: "Card", icon: "💳" },
-  { id: "wallet", label: "Wallet", icon: "👛" },
+const KINDS: { id: AccountKind; label: string; icon: string; tone: string }[] = [
+  { id: "bank", label: "Bank", icon: "🏦", tone: "#60a5fa" },
+  { id: "cash", label: "Cash", icon: "💵", tone: "#5cf2b5" },
+  { id: "card", label: "Card", icon: "💳", tone: "#ff6bd6" },
+  { id: "wallet", label: "Wallet", icon: "👛", tone: "#ffc46b" },
 ];
 const kindMeta = (k: string) => KINDS.find((x) => x.id === k) ?? KINDS[0];
 
@@ -52,9 +52,11 @@ function parseSignedAmount(raw: string): number {
 }
 
 export default function AccountsScreen() {
+  const theme = useTheme();
   const { authFetch } = useAuth();
   const router = useRouter();
-  const [accounts, setAccounts] = useState<Account[]>([]);
+  // null until the first answer, so first load shows placeholders.
+  const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [transfers, setTransfers] = useState<Transfer[]>([]);
   const [base, setBase] = useState("INR");
   const [refreshing, setRefreshing] = useState(false);
@@ -82,6 +84,7 @@ export default function AccountsScreen() {
       if (prefData.prefs?.baseCurrency) setBase(prefData.prefs.baseCurrency);
     } catch {
       // keep last good state
+      setAccounts((a) => a ?? []);
     }
   }, [authFetch, showArchived]);
 
@@ -97,10 +100,12 @@ export default function AccountsScreen() {
     setRefreshing(false);
   }, [load]);
 
+  const list = accounts ?? [];
   // Archived accounts are ones the user stopped using: they stay out of net
   // worth and out of transfers even while the list is showing them.
-  const active = accounts.filter((a) => !a.archived);
+  const active = list.filter((a) => !a.archived);
   const netWorth = active.reduce((s, a) => s + a.balance, 0);
+  const owing = active.filter((a) => a.balance < 0).reduce((s, a) => s + a.balance, 0);
 
   function openAdd() {
     setEditing(null);
@@ -159,134 +164,199 @@ export default function AccountsScreen() {
     );
   }
 
+  function accountMenu(a: Account) {
+    showActions(a.name, [
+      { label: "Edit or archive", onPress: () => openEdit(a) },
+      { label: "Delete account", destructive: true, onPress: () => confirmDelete(a) },
+    ]);
+  }
+
+  const canTransfer = active.length >= 2;
+
   return (
     <SafeAreaView className="flex-1" edges={["top"]}>
       <AppBackground />
-      <View className="flex-row items-center justify-between px-5 pb-2 pt-2">
-        <View className="flex-row items-center gap-2">
-          <Pressable onPress={() => router.back()} hitSlop={8}>
-            <Text className="text-2xl text-zinc-400">‹</Text>
-          </Pressable>
-          <Text className="text-xl font-bold text-zinc-50">Accounts</Text>
-        </View>
-        <View className="flex-row gap-2">
-          <Pressable
-            onPress={() => setShowTransfer(true)}
-            disabled={active.length < 2}
-            className={`rounded-lg border border-white/10 bg-zinc-900/40 px-3 py-1.5 ${active.length < 2 ? "opacity-40" : ""}`}
-          >
-            <Text className="text-xs font-semibold text-zinc-300">⇄ Transfer</Text>
-          </Pressable>
-          <Pressable onPress={openAdd} className="rounded-lg bg-brand-600 px-3 py-1.5">
-            <Text className="text-xs font-semibold text-white">+ Add</Text>
-          </Pressable>
-        </View>
-      </View>
+      <ScreenHeader
+        title="Accounts"
+        subtitle="Where your money lives"
+        onBack={() => router.back()}
+        right={
+          <>
+            <HeaderButton
+              label="Move"
+              icon="⇄"
+              disabled={!canTransfer}
+              onPress={() => setShowTransfer(true)}
+              accessibilityLabel={canTransfer ? "Transfer between accounts" : "Transfer needs two active accounts"}
+            />
+            <HeaderButton label="Add" icon="＋" prominent onPress={openAdd} accessibilityLabel="Add account" />
+          </>
+        }
+      />
 
       <ScrollView
-        contentContainerStyle={{ padding: 16, paddingTop: 8, gap: 12 }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#6366f1" />}
+        contentContainerStyle={{ padding: 16, paddingTop: 4, paddingBottom: 40, gap: 12 }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.accent.indigo} />}
       >
-        <Glass className="overflow-hidden p-5">
-          <Text className="text-[13px] uppercase tracking-wider text-zinc-500">Net worth</Text>
-          <Text className={`mt-1 text-3xl font-bold ${netWorth < 0 ? "text-red-400" : "text-zinc-50"}`}>
-            {formatMoney(netWorth, base)}
-          </Text>
-          <Text className="mt-0.5 text-xs text-zinc-500">
-            {active.length} active {active.length === 1 ? "account" : "accounts"}
-          </Text>
-        </Glass>
-
-        <View className="flex-row items-center justify-between px-1">
-          <Text className="text-[11px] uppercase tracking-wider text-zinc-500">
-            {showArchived ? "All accounts" : "Active accounts"}
-          </Text>
-          <Pressable onPress={() => setShowArchived((v) => !v)} hitSlop={8}>
-            <Text className="text-[11px] font-semibold text-brand-400">
-              {showArchived ? "Hide archived" : "Show archived"}
-            </Text>
-          </Pressable>
-        </View>
-
-        {accounts.length === 0 ? (
-          <Glass className="items-center py-12">
-            <Text className="text-sm text-zinc-400">No accounts yet.</Text>
-            <Text className="mt-1 text-xs text-zinc-500">Add a bank, cash, card, or wallet.</Text>
-          </Glass>
+        {accounts === null ? (
+          <>
+            <SkeletonCard lines={1} />
+            <SkeletonList rows={3} />
+          </>
         ) : (
-          accounts.map((a) => {
-            const meta = kindMeta(a.kind);
-            return (
-              <Pressable
-                key={a._id}
-                onPress={() => openEdit(a)}
-                onLongPress={() => confirmDelete(a)}
-                className={`rounded-2xl border p-4 ${a.archived ? "border-white/5 bg-zinc-950/30 opacity-70" : "border-white/10 bg-white/[0.04]"}`}
-              >
-                <View className="flex-row items-center justify-between">
-                  <View className="flex-row items-center gap-3">
-                    <Text className="text-2xl">{meta.icon}</Text>
-                    <View>
-                      <View className="flex-row items-center gap-1.5">
-                        <Text className="font-semibold text-zinc-100">{a.name}</Text>
-                        {a.archived && (
-                          <Text className="rounded-full border border-zinc-700 bg-zinc-900/60 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-zinc-400">
-                            archived
-                          </Text>
-                        )}
-                      </View>
-                      <Text className="text-[11px] uppercase tracking-wider text-zinc-500">{meta.label}</Text>
-                    </View>
-                  </View>
-                  <View className="items-end">
-                    <Text className={`text-lg font-bold ${a.balance < 0 ? "text-red-400" : "text-zinc-100"}`}>
-                      {formatMoney(a.balance, base)}
-                    </Text>
-                    <Text className="text-[10px] text-zinc-500">
-                      opening {formatMoney(a.openingBalance, base)}
-                    </Text>
-                  </View>
-                </View>
-              </Pressable>
-            );
-          })
-        )}
-        <Text className="px-1 text-center text-[11px] text-zinc-600">
-          Tap an account to edit or archive it · long-press to delete.
-        </Text>
-
-        <View className="mt-2 flex-row items-baseline justify-between px-1">
-          <Text className="text-[11px] uppercase tracking-wider text-zinc-500">
-            Transfer history
-          </Text>
-          {transfers.length > 0 && (
-            <Text className="text-[11px] text-zinc-600">long-press to undo</Text>
-          )}
-        </View>
-        {transfers.length === 0 ? (
-          <Glass className="items-center py-8">
-            <Text className="text-sm text-zinc-400">No transfers yet.</Text>
-            <Text className="mt-1 text-xs text-zinc-500">Use ⇄ Transfer to move money between accounts.</Text>
-          </Glass>
-        ) : (
-          transfers.map((t) => (
-            <Pressable
-              key={t._id}
-              onLongPress={() => confirmDeleteTransfer(t)}
-              className="flex-row items-start gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-4"
+          <>
+            <Glass
+              radius={theme.radius.xl}
+              tint={netWorth < 0 ? "rgba(255,107,138,0.08)" : "rgba(92,242,181,0.08)"}
+              style={{ padding: 20 }}
             >
-              <View className="flex-1">
-                <Text className="text-sm font-semibold text-zinc-100">
-                  {t.fromName} → {t.toName}
+              <View accessible accessibilityLabel={`Net worth ${formatMoney(netWorth, base)} across ${active.length} active ${active.length === 1 ? "account" : "accounts"}`}>
+                <Text style={{ color: theme.ink.muted, fontSize: 11, fontWeight: "700", letterSpacing: 0.9, textTransform: "uppercase" }}>
+                  Net worth
                 </Text>
-                <Text className="mt-0.5 text-xs text-zinc-500">
-                  {formatDay(t.date)}
-                  {t.note ? ` · ${t.note}` : ""}
+                <Text
+                  adjustsFontSizeToFit
+                  numberOfLines={1}
+                  style={{ color: netWorth < 0 ? theme.money.owe : theme.ink.primary, fontSize: 36, fontWeight: "800", letterSpacing: -0.8, marginTop: 4 }}
+                >
+                  {headlineMoney(netWorth, base)}
+                </Text>
+                <Text style={{ color: theme.ink.secondary, fontSize: 13, marginTop: 2 }}>
+                  {active.length === 0
+                    ? "Add an account to see your total"
+                    : `across ${active.length} active ${active.length === 1 ? "account" : "accounts"}`}
+                  {owing < 0 ? ` · ${headlineMoney(Math.abs(owing), base)} owed on cards` : ""}
                 </Text>
               </View>
-              <Text className="text-sm font-semibold text-zinc-200">{formatMoney(t.amount, base)}</Text>
-            </Pressable>
-          ))
+            </Glass>
+
+            <SectionLabel
+              action={{
+                label: showArchived ? "Hide archived" : "Show archived",
+                onPress: () => setShowArchived((v) => !v),
+              }}
+            >
+              {showArchived ? "All accounts" : "Active accounts"}
+            </SectionLabel>
+
+            {list.length === 0 ? (
+              <EmptyState
+                compact
+                emoji="🏦"
+                title="No accounts yet"
+                text="Add your bank, cash, cards or UPI wallet to see balances and net worth in one place."
+                action={{ label: "Add an account", onPress: openAdd }}
+                tone={theme.money.owed}
+              />
+            ) : (
+              <Glass radius={theme.radius.lg}>
+                {list.map((a, i) => {
+                  const meta = kindMeta(a.kind);
+                  return (
+                    <Pressable
+                      key={a._id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${a.name}, ${meta.label}${a.archived ? ", archived" : ""}, balance ${formatMoney(a.balance, base)}`}
+                      accessibilityHint="Opens the account editor"
+                      onPress={() => openEdit(a)}
+                      onLongPress={() => accountMenu(a)}
+                      style={({ pressed }) => ({
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 12,
+                        padding: 14,
+                        minHeight: 68,
+                        opacity: a.archived ? 0.6 : 1,
+                        backgroundColor: pressed ? "rgba(255,255,255,0.06)" : "transparent",
+                        borderTopWidth: i > 0 ? StyleSheet.hairlineWidth : 0,
+                        borderTopColor: theme.glass.stroke,
+                      })}
+                    >
+                      <IconTile color={meta.tone} emoji={meta.icon} />
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                          <Text numberOfLines={1} style={{ flexShrink: 1, color: theme.ink.primary, fontSize: 15, fontWeight: "600" }}>
+                            {a.name}
+                          </Text>
+                          {a.archived && (
+                            <Text style={{ color: theme.ink.muted, fontSize: 10, fontWeight: "700", textTransform: "uppercase" }}>
+                              · archived
+                            </Text>
+                          )}
+                        </View>
+                        <Text style={{ color: theme.ink.muted, fontSize: 12, marginTop: 1 }}>
+                          {meta.label} · opened with {formatMoney(a.openingBalance, base)}
+                        </Text>
+                      </View>
+                      <Text style={{ color: a.balance < 0 ? theme.money.owe : theme.ink.primary, fontSize: 16, fontWeight: "700" }}>
+                        {formatMoney(a.balance, base)}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </Glass>
+            )}
+            {list.length > 0 && (
+              <Text style={{ textAlign: "center", color: theme.ink.muted, fontSize: 11, paddingHorizontal: 4 }}>
+                Tap an account to edit or archive it · long-press for more
+              </Text>
+            )}
+
+            <View style={{ marginTop: 8 }}>
+              <SectionLabel>Transfer history</SectionLabel>
+            </View>
+            {transfers.length === 0 ? (
+              <EmptyState
+                compact
+                emoji="💸"
+                title="No transfers yet"
+                text={
+                  canTransfer
+                    ? "Moved cash to your wallet or paid a card bill? Record it so both balances stay right."
+                    : "Once you have two accounts, you can move money between them here."
+                }
+                action={canTransfer ? { label: "Make a transfer", onPress: () => setShowTransfer(true) } : undefined}
+                tone={theme.accent.cyan}
+              />
+            ) : (
+              <Glass radius={theme.radius.lg}>
+                {transfers.map((t, i) => (
+                  <Pressable
+                    key={t._id}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${formatMoney(t.amount, base)} from ${t.fromName} to ${t.toName}, ${formatDay(t.date)}${t.note ? `, ${t.note}` : ""}`}
+                    accessibilityHint="Opens options to undo this transfer"
+                    onPress={() => showActions(`${t.fromName} → ${t.toName}`, [
+                      { label: "Undo transfer", destructive: true, onPress: () => confirmDeleteTransfer(t) },
+                    ])}
+                    onLongPress={() => confirmDeleteTransfer(t)}
+                    style={({ pressed }) => ({
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 12,
+                      padding: 14,
+                      minHeight: 60,
+                      backgroundColor: pressed ? "rgba(255,255,255,0.06)" : "transparent",
+                      borderTopWidth: i > 0 ? StyleSheet.hairlineWidth : 0,
+                      borderTopColor: theme.glass.stroke,
+                    })}
+                  >
+                    <IconTile color={theme.accent.cyan} size={36} emoji="⇄" />
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text numberOfLines={1} style={{ color: theme.ink.primary, fontSize: 14, fontWeight: "600" }}>
+                        {t.fromName} → {t.toName}
+                      </Text>
+                      <Text numberOfLines={1} style={{ color: theme.ink.muted, fontSize: 12, marginTop: 1 }}>
+                        {formatDay(t.date)}
+                        {t.note ? ` · ${t.note}` : ""}
+                      </Text>
+                    </View>
+                    <Text style={{ color: theme.ink.primary, fontSize: 14, fontWeight: "700" }}>{formatMoney(t.amount, base)}</Text>
+                  </Pressable>
+                ))}
+              </Glass>
+            )}
+          </>
         )}
       </ScrollView>
 
@@ -310,6 +380,7 @@ export default function AccountsScreen() {
 function AccountSheet({ visible, editing, onClose, onSaved }: {
   visible: boolean; editing: Account | null; onClose: () => void; onSaved: () => void;
 }) {
+  const theme = useTheme();
   const { authFetch } = useAuth();
   const [name, setName] = useState("");
   const [kind, setKind] = useState<AccountKind>("bank");
@@ -360,6 +431,7 @@ function AccountSheet({ visible, editing, onClose, onSaved }: {
         const d = await res.json().catch(() => ({}));
         throw new Error(d.error ?? "Failed");
       }
+      haptic.success();
       onSaved();
     } catch (e) {
       showAlert(
@@ -372,55 +444,45 @@ function AccountSheet({ visible, editing, onClose, onSaved }: {
   }
 
   return (
-    <Sheet visible={visible} title={editing ? "Edit account" : "Add account"} onClose={onClose}>
-      <Field label="Name">
-        <Input value={name} onChangeText={setName} placeholder="e.g. HDFC Savings" placeholderTextColor="#71717a"
-          className="rounded-xl border border-white/10 bg-zinc-950/60 px-4 py-3 text-zinc-100" />
-      </Field>
-      <Field label="Opening balance">
-        <Input value={opening} onChangeText={setOpening} keyboardType="numbers-and-punctuation" placeholderTextColor="#71717a"
-          className="rounded-xl border border-white/10 bg-zinc-950/60 px-4 py-3 text-zinc-100" />
-        <Text className="text-[11px] text-zinc-500">Use a minus sign for money owed, e.g. -4500 on a credit card.</Text>
-      </Field>
-      <Field label="Type">
-        <View className="flex-row flex-wrap gap-2">
+    <SheetFrame visible={visible} title={editing ? "Edit account" : "New account"} onClose={onClose}>
+      <SheetField label="Name">
+        <Input value={name} onChangeText={setName} placeholder="e.g. HDFC Savings, Paytm" accessibilityLabel="Account name"
+          className={FIELD_CLASS} />
+      </SheetField>
+      <SheetField label="Type">
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
           {KINDS.map((k) => (
-            <Pressable key={k.id} onPress={() => setKind(k.id)}
-              className={`rounded-lg border px-3 py-1.5 ${kind === k.id ? "border-brand-500/60 bg-brand-500/15" : "border-white/10 bg-zinc-900/40"}`}>
-              <Text className={`text-xs font-medium ${kind === k.id ? "text-brand-400" : "text-zinc-400"}`}>{k.icon} {k.label}</Text>
-            </Pressable>
+            <ChoiceChip key={k.id} label={k.label} icon={k.icon} tone={k.tone} active={kind === k.id} onPress={() => setKind(k.id)} />
           ))}
         </View>
-      </Field>
+      </SheetField>
+      <SheetField label="Opening balance" hint="Use a minus sign for money owed, e.g. -4500 on a credit card.">
+        <Input value={opening} onChangeText={setOpening} keyboardType="numbers-and-punctuation" accessibilityLabel="Opening balance"
+          className={`${FIELD_CLASS} text-lg`} />
+      </SheetField>
       {editing && (
         <>
-          <Field label="Status">
-            <View className="flex-row gap-2">
-              {([[false, "Active"], [true, "Archived"]] as const).map(([value, label]) => (
-                <Pressable
-                  key={label}
-                  onPress={() => setArchived(value)}
-                  className={`flex-1 items-center rounded-xl border py-2.5 ${archived === value ? "border-brand-500/60 bg-brand-500/15" : "border-white/10 bg-zinc-900/40"}`}
-                >
-                  <Text className={`text-sm font-medium ${archived === value ? "text-brand-400" : "text-zinc-400"}`}>{label}</Text>
-                </Pressable>
-              ))}
-            </View>
-            <Text className="text-[11px] text-zinc-500">
-              Archiving keeps the account's history but drops it out of net worth and transfers.
-            </Text>
-          </Field>
+          <SheetField label="Status" hint="Archiving keeps the account's history but drops it out of net worth and transfers.">
+            <GlassSegmented
+              options={[
+                { id: "active", label: "Active" },
+                { id: "archived", label: "Archived" },
+              ]}
+              value={archived ? "archived" : "active"}
+              onChange={(id) => setArchived(id === "archived")}
+            />
+          </SheetField>
           {/* Currency is fixed once the account exists — the update endpoint
               won't take it — but it decides how the balance above reads. */}
-          <Field label="Currency">
-            <View className="rounded-xl border border-white/10 bg-zinc-900/40 px-4 py-3">
-              <Text className="text-zinc-400">{editing.currency}</Text>
-            </View>
-          </Field>
+          <SheetField label="Currency" hint="Fixed once the account exists.">
+            <Glass radius={theme.radius.sm} style={{ paddingHorizontal: 16, paddingVertical: 12 }}>
+              <Text style={{ color: theme.ink.secondary, fontSize: 15 }}>{editing.currency}</Text>
+            </Glass>
+          </SheetField>
         </>
       )}
       <GradientButton label={editing ? "Save account" : "Add account"} onPress={submit} loading={saving} />
-    </Sheet>
+    </SheetFrame>
   );
 }
 
@@ -452,6 +514,7 @@ function TransferModal({ visible, accounts, base, onClose, onSaved }: {
         body: JSON.stringify({ fromAccountId: from, toAccountId: to, amount: amt, date: localISODate() }),
       });
       if (!res.ok) throw new Error("failed");
+      haptic.success();
       setAmount("");
       onSaved();
     } catch {
@@ -461,20 +524,27 @@ function TransferModal({ visible, accounts, base, onClose, onSaved }: {
     }
   }
 
+  const fromAcc = accounts.find((a) => a._id === from);
+  const toAcc = accounts.find((a) => a._id === to);
   return (
-    <Sheet visible={visible} title={`Transfer (${base})`} onClose={onClose}>
-      <Field label="From">
+    <SheetFrame
+      visible={visible}
+      title="Move money"
+      subtitle={fromAcc && toAcc && from !== to ? `${fromAcc.name} → ${toAcc.name} · ${base}` : `Between your accounts · ${base}`}
+      onClose={onClose}
+    >
+      <SheetField label="From">
         <AccountPicker accounts={accounts} value={from} onChange={setFrom} base={base} />
-      </Field>
-      <Field label="To">
+      </SheetField>
+      <SheetField label="To">
         <AccountPicker accounts={accounts} value={to} onChange={setTo} base={base} />
-      </Field>
-      <Field label="Amount">
-        <Input value={amount} onChangeText={setAmount} placeholder="0.00" keyboardType="decimal-pad" placeholderTextColor="#71717a"
-          className="rounded-xl border border-white/10 bg-zinc-950/60 px-4 py-3 text-zinc-100" />
-      </Field>
+      </SheetField>
+      <SheetField label="Amount">
+        <Input value={amount} onChangeText={setAmount} placeholder="0.00" keyboardType="decimal-pad" accessibilityLabel="Amount to move"
+          className={`${FIELD_CLASS} text-lg`} />
+      </SheetField>
       <GradientButton label="Transfer" onPress={submit} loading={saving} />
-    </Sheet>
+    </SheetFrame>
   );
 }
 
@@ -482,45 +552,21 @@ function AccountPicker({ accounts, value, onChange, base }: {
   accounts: Account[]; value: string; onChange: (id: string) => void; base: string;
 }) {
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-      {accounts.map((a) => (
-        <Pressable key={a._id} onPress={() => onChange(a._id)}
-          className={`rounded-lg border px-3 py-2 ${value === a._id ? "border-brand-500/60 bg-brand-500/15" : "border-white/10 bg-zinc-900/40"}`}>
-          <Text className={`text-xs font-medium ${value === a._id ? "text-brand-400" : "text-zinc-300"}`}>{a.name}</Text>
-          <Text className="text-[10px] text-zinc-500">{formatMoney(a.balance, base)}</Text>
-        </Pressable>
-      ))}
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 4 }}>
+      {accounts.map((a) => {
+        const meta = kindMeta(a.kind);
+        return (
+          <ChoiceChip
+            key={a._id}
+            label={a.name}
+            icon={meta.icon}
+            tone={meta.tone}
+            sublabel={formatMoney(a.balance, base)}
+            active={value === a._id}
+            onPress={() => onChange(a._id)}
+          />
+        );
+      })}
     </ScrollView>
-  );
-}
-
-function Sheet({ visible, title, onClose, children }: { visible: boolean; title: string; onClose: () => void; children: React.ReactNode }) {
-  return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
-      <Pressable className="flex-1 justify-end bg-black/60" onPress={onClose}>
-        <Pressable className="rounded-t-3xl border-t border-white/10 bg-[#0a0b14] p-5" onPress={(e) => e.stopPropagation()}>
-          <View className="mb-4 flex-row items-center justify-between">
-            <Text className="text-base font-semibold text-zinc-100">{title}</Text>
-            <Pressable onPress={onClose} hitSlop={8}><Text className="text-sm text-zinc-500">Close</Text></Pressable>
-          </View>
-          {/* Scrolls because the edit sheet is a good deal taller than the add
-              sheet — with the keyboard up the save button fell off-screen. */}
-          <ScrollView contentContainerStyle={{ gap: 12 }} keyboardShouldPersistTaps="handled">
-            {children}
-          </ScrollView>
-        </Pressable>
-      </Pressable>
-    </KeyboardAvoidingView>
-    </Modal>
-  );
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <View className="gap-1.5">
-      <Text className="text-[13px] uppercase tracking-wider text-zinc-500">{label}</Text>
-      {children}
-    </View>
   );
 }

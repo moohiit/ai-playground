@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import {
-  ActivityIndicator,
   AppState,
   KeyboardAvoidingView,
   Linking,
@@ -8,16 +7,13 @@ import {
   Platform,
   Pressable,
   RefreshControl,
-  ScrollView,
   Share,
   Text,
-  TextInput,
   View,
 } from "react-native";
 import { showAlert } from "../../lib/dialog";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Line, Path } from "react-native-svg";
-import { LinearGradient } from "expo-linear-gradient";
 import {
   Redirect,
   useFocusEffect,
@@ -37,7 +33,6 @@ import type {
 } from "../../lib/types";
 import {
   AppBackground,
-  BRAND_GRADIENT,
   GradientButton,
   Input,
   KeyboardAwareScreen,
@@ -47,11 +42,21 @@ import { GroupActivityView } from "../../components/GroupActivityView";
 import { GroupSettingsSheet } from "../../components/GroupSettingsSheet";
 import { WEB_BASE_URL } from "../../lib/api";
 import { formatMoney } from "../../lib/currency";
-import { SPLIT_LABEL } from "../../lib/splits";
 import { formatDay } from "../../lib/dates";
 import { getBaseCurrency } from "../../lib/prefs";
+import { headlineMoney, toDaySections } from "../../lib/format";
+import { haptic } from "../../lib/haptics";
+import { theme, useTheme } from "../../lib/theme";
 
-import { Glass, GlassSegmented } from "../../components/glass";
+import { Glass, GlassButton, GlassSegmented } from "../../components/glass";
+import { Avatar } from "../../components/Avatar";
+import { EmptyState } from "../../components/EmptyState";
+import { SkeletonCard, SkeletonList } from "../../components/Skeleton";
+import { celebrate } from "../../components/Celebrate";
+import { MyPosition, settleKey } from "../../components/group/MyPosition";
+import { PayEditor } from "../../components/group/PayEditor";
+import { DayHeader, GroupExpenseRow } from "../../components/group/GroupExpenseRow";
+import { MembersCard, PairPicker } from "../../components/group/Members";
 type Tab = "active" | "settled" | "report" | "activity";
 const GROUP_TABS = [
   { id: "active", label: "Active" },
@@ -126,8 +131,8 @@ function GearIcon({ color }: { color: string }) {
 function PlusIcon({ color }: { color: string }) {
   return (
     <Svg
-      width={26}
-      height={26}
+      width={22}
+      height={22}
       viewBox="0 0 24 24"
       fill="none"
       stroke={color}
@@ -166,7 +171,7 @@ export default function GroupDetailScreen() {
   const { user, authFetch } = useAuth();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const [fabPressed, setFabPressed] = useState(false);
+  const th = useTheme();
 
   const [group, setGroup] = useState<Group | null>(null);
   const [balances, setBalances] = useState<Balance[]>([]);
@@ -182,6 +187,8 @@ export default function GroupDetailScreen() {
   const [pairA, setPairA] = useState<string | null>(null);
   const [pairB, setPairB] = useState<string | null>(null);
   const [pair, setPair] = useState<PairBalance | null>(null);
+  // Bumped after a delete so the pair view refetches what the two now share.
+  const [pairNonce, setPairNonce] = useState(0);
   const [baseCurrency, setBaseCurrency] = useState("INR");
   const [history, setHistory] = useState<SettlementRecord[]>([]);
   const [tab, setTab] = useState<Tab>(
@@ -312,21 +319,21 @@ export default function GroupDetailScreen() {
     return () => {
       cancelled = true;
     };
-  }, [authFetch, groupId, pairA, pairB]);
+  }, [authFetch, groupId, pairA, pairB, pairNonce]);
 
   // Settle-up rows are listed here but are not spending — the Total beside
   // this count excludes them, so the count must too.
   const spendCount = expenses.filter((e) => !e.isSettlement).length;
 
-  // Settle Up panel: open by default only when the plan involves the viewer —
-  // otherwise it is other people's business and just pushes the expenses
-  // down. null = untouched, so the default can follow the data as it loads;
-  // once tapped, the explicit choice wins.
+  // Settle Up panel: open by default only when someone owes the viewer (it
+  // holds their Remind buttons). The viewer's own debts already sit in the
+  // position card at the top with Pay and Settle, and anything else is other
+  // people's business that just pushes the expenses down. null = untouched,
+  // so the default can follow the data as it loads; once tapped, the
+  // explicit choice wins.
   const [settleOpen, setSettleOpen] = useState<boolean | null>(null);
-  const settleInvolvesMe = settlements.some(
-    (s) => s.from.id === user?.userId || s.to.id === user?.userId
-  );
-  const settleExpanded = settleOpen ?? settleInvolvesMe;
+  const settleOwedToMe = settlements.some((s) => s.to.id === user?.userId);
+  const settleExpanded = settleOpen ?? settleOwedToMe;
   const myNet =
     balances.find((b) => b.memberId === user?.userId)?.netBalance ?? 0;
   const settleSummary = `${settlements.length} ${
@@ -388,6 +395,17 @@ export default function GroupDetailScreen() {
   // it is the group's active window as before.
   const pairExpenses = pair?.expenses ?? [];
   const visibleExpenses = pair ? pairExpenses : expenses;
+  // Day sections for the list. A day's total is its spending in the group
+  // currency; settle-up payments are not spending, so they add nothing.
+  const daySections = useMemo(
+    () =>
+      toDaySections(
+        pair ? pair.expenses : expenses,
+        (e) => e.date,
+        (e) => (e.isSettlement ? 0 : (e.amountBase ?? e.amount))
+      ),
+    [pair, expenses]
+  );
 
   /** First tap picks one end, the next picks the other; tapping a chosen
    *  member releases that end so it can be reassigned. */
@@ -466,24 +484,79 @@ export default function GroupDetailScreen() {
   }, [fetchAll]);
 
   function handleDelete(e: Expense) {
-    showAlert("Delete expense", `Delete "${e.description}"?`, [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: async () => {
-          try {
-            const res = await authFetch(`/api/projects/expense-tracker/expenses/${e._id}`, {
-              method: "DELETE",
-            });
-            if (!res.ok) throw new Error();
-            fetchAll();
-          } catch {
-            showAlert("Error", "Failed to delete");
-          }
+    const payment = !!e.isSettlement;
+    showAlert(
+      payment ? "Undo payment" : "Delete expense",
+      payment
+        ? `Undo "${e.description}"? The amount it paid off is owed again.`
+        : `Delete "${e.description}"?`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: payment ? "Undo" : "Delete",
+          style: "destructive",
+          onPress: () => void deleteNow(e),
         },
+      ]
+    );
+  }
+
+  /** Put a row back where it was, unless a refresh already brought it back. */
+  function restoreRow(list: Expense[], e: Expense, at: number): Expense[] {
+    if (at < 0 || list.some((x) => x._id === e._id)) return list;
+    const next = [...list];
+    next.splice(Math.min(at, next.length), 0, e);
+    return next;
+  }
+
+  // The row leaves the list at once; if the server refuses, it goes back
+  // where it was. Balances only move once the server has agreed (fetchAll).
+  async function deleteNow(e: Expense) {
+    const at = expenses.findIndex((x) => x._id === e._id);
+    const pairAt = pair?.expenses.findIndex((x) => x._id === e._id) ?? -1;
+    setExpenses((prev) => prev.filter((x) => x._id !== e._id));
+    if (at >= 0) setExpenseTotal((t) => Math.max(0, t - 1));
+    setPair((p) => (p ? { ...p, expenses: p.expenses.filter((x) => x._id !== e._id) } : p));
+    try {
+      const res = await authFetch(`/api/projects/expense-tracker/expenses/${e._id}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) throw new Error();
+      setPairNonce((n) => n + 1);
+      fetchAll();
+    } catch {
+      setExpenses((prev) => restoreRow(prev, e, at));
+      if (at >= 0) setExpenseTotal((t) => t + 1);
+      setPair((p) => (p ? { ...p, expenses: restoreRow(p.expenses, e, pairAt) } : p));
+      haptic.warning();
+      showAlert("Error", e.isSettlement ? "Couldn't undo the payment" : "Failed to delete");
+    }
+  }
+
+  function editExpense(e: Expense) {
+    router.push({
+      pathname: "/add-expense",
+      params: { expense: JSON.stringify(e), groupId },
+    });
+  }
+
+  // A fresh copy for today: same group, amount, currency, words and category.
+  // Who paid and the split are chosen again on the form.
+  function repeatExpense(e: Expense) {
+    router.push({
+      pathname: "/add-expense",
+      params: {
+        groupId,
+        prefill: JSON.stringify({
+          type: "group",
+          direction: "expense",
+          amount: e.amount,
+          currency: e.currency,
+          description: e.description,
+          category: e.category,
+        }),
       },
-    ]);
+    });
   }
 
   function handleSettle() {
@@ -510,7 +583,7 @@ export default function GroupDetailScreen() {
               );
               const data = await res.json();
               if (!res.ok) throw new Error(data.error ?? "Settlement failed");
-              showAlert("Settled", `Cleared ${data.expenseCount} expenses.`);
+              celebrate({ kind: "confetti", message: "All square! 🎉" });
               fetchAll();
             } catch (err) {
               showAlert(
@@ -669,10 +742,10 @@ export default function GroupDetailScreen() {
                 return;
               }
               if (data.autoSettled) {
-                showAlert(
-                  "All square",
-                  `That was the last payment — ${data.settlement?.expenseCount ?? 0} expenses moved to settled history.`
-                );
+                // The last payment closed the round: everything moved to Settled.
+                celebrate({ kind: "confetti", message: "All square! 🎉" });
+              } else {
+                haptic.success();
               }
               fetchAll();
             } catch {
@@ -721,8 +794,37 @@ export default function GroupDetailScreen() {
 
   // The settle-up row whose "Settle" was tapped, and the amount being
   // recorded. Pre-filled with the full figure; lower it for a part-payment.
+  // The position card's editor is keyed "me:<row>" so only the editor whose
+  // button was tapped opens (and takes focus).
   const [payEditKey, setPayEditKey] = useState<string | null>(null);
   const [payAmountText, setPayAmountText] = useState("");
+
+  function toggleEditor(s: Settlement, where: "position" | "panel") {
+    const key = `${where === "position" ? "me:" : ""}${settleKey(s)}`;
+    if (payEditKey === key) {
+      setPayEditKey(null);
+      return;
+    }
+    setPayEditKey(key);
+    setPayAmountText(String(Math.round(s.amount * 100) / 100));
+  }
+
+  function editorFor(s: Settlement) {
+    return (
+      <PayEditor
+        settlement={s}
+        value={payAmountText}
+        onChange={setPayAmountText}
+        busy={payingKey !== null}
+        money={baseMoney}
+        onRecord={(amount) => {
+          setPayEditKey(null);
+          confirmSettlePayment(s, amount);
+        }}
+        onCancel={() => setPayEditKey(null)}
+      />
+    );
+  }
 
   async function sendReminder(s: Settlement) {
     const rowKey = `${s.from.id}→${s.to.id}`;
@@ -966,49 +1068,450 @@ export default function GroupDetailScreen() {
 
   if (!user) return <Redirect href="/login" />;
 
+  // A cold-start tap on a push has no screen to go back to.
+  const goBack = () => (router.canGoBack() ? router.back() : router.replace("/groups"));
+
   if (notFound) {
     return (
       <SafeAreaView className="flex-1" edges={["top"]}>
         <AppBackground />
         <View className="px-5 py-3">
           <Pressable
-            // A cold-start tap on a push has no screen to go back to.
-            onPress={() =>
-              router.canGoBack() ? router.back() : router.replace("/groups")
-            }
+            onPress={goBack}
             hitSlop={12}
+            accessibilityRole="button"
+            accessibilityLabel="Back to Groups"
           >
-            <Text className="text-sm text-zinc-400">← Groups</Text>
+            <Text className="text-sm text-zinc-300">← Groups</Text>
           </Pressable>
         </View>
-        <View className="flex-1 items-center justify-center px-8">
-          <Text className="text-base font-semibold text-zinc-100">Group not found</Text>
-          <Text className="mt-2 text-center text-sm text-zinc-500">
-            It may have been deleted, or you're no longer a member.
-          </Text>
+        <View className="flex-1 justify-center px-4 pb-16">
+          <EmptyState
+            emoji="🔍"
+            title="Group not found"
+            text="It may have been deleted, or you're no longer a member."
+            action={{ label: "Back to Groups", onPress: goBack }}
+          />
         </View>
       </SafeAreaView>
     );
+  }
+
+  const me = user.userId;
+  const addExpense = () => router.push({ pathname: "/add-expense", params: { groupId } });
+  const activeMembers = group?.members.filter((m) => m.isActive) ?? [];
+  // The server refuses a debtor closing the books on their own debt; only
+  // the creator or someone owed sees "Mark as Settled".
+  const canMarkSettled = me === group?.createdBy || settlements.some((s) => s.to.id === me);
+
+  // The Active tab is a flat list of scroll-view children, so each day's
+  // header can be one of its sticky indices.
+  const activeNodes: ReactElement[] = [];
+  const stickyIndices: number[] = [];
+
+  if (tab === "active" && group) {
+    activeNodes.push(
+      <MyPosition
+        key="position"
+        userId={me}
+        settlements={settlements}
+        net={myNet}
+        currency={baseCurrency}
+        hasSpend={spendCount > 0}
+        payingKey={payingKey}
+        onUpi={payViaUpi}
+        onSettle={(s) => toggleEditor(s, "position")}
+        isEditing={(s) => payEditKey === `me:${settleKey(s)}`}
+        editorFor={editorFor}
+      />
+    );
+
+    activeNodes.push(
+      <MembersCard
+        key="members"
+        members={group.members}
+        balances={balances}
+        userId={me}
+        money={baseMoney}
+        onManage={() => setSettingsVisible(true)}
+      />
+    );
+
+    if (settlements.length > 0) {
+      activeNodes.push(
+        <Glass key="settle" tint="rgba(255,196,107,0.07)" style={{ padding: 16 }}>
+          <View className="flex-row items-center justify-between gap-3">
+            {/* The title area toggles the panel; "Mark as Settled" is a
+                sibling, not a child, so tapping it never collapses. */}
+            <Pressable
+              onPress={() => {
+                haptic.select();
+                setSettleOpen(!settleExpanded);
+              }}
+              hitSlop={8}
+              className="flex-1 flex-row items-center gap-1.5"
+              style={{ minHeight: 36 }}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: settleExpanded }}
+              accessibilityLabel={settleExpanded ? "Collapse Settle Up" : "Expand Settle Up"}
+            >
+              <Text className="text-sm font-semibold text-amber-300">🤝 Settle Up</Text>
+              <ChevronIcon up={settleExpanded} color="#fcd34d" />
+            </Pressable>
+            {canMarkSettled && (
+              <Pressable
+                onPress={handleSettle}
+                disabled={settling}
+                hitSlop={6}
+                accessibilityRole="button"
+                className={`justify-center rounded-full bg-amber-400 px-3.5 ${
+                  settling ? "opacity-60" : ""
+                }`}
+                style={{ minHeight: 36 }}
+              >
+                <Text className="text-xs font-bold text-black">
+                  {settling ? "Settling…" : "Mark as Settled"}
+                </Text>
+              </Pressable>
+            )}
+          </View>
+          {!settleExpanded ? (
+            <Pressable
+              onPress={() => setSettleOpen(true)}
+              className="mt-2"
+              accessibilityRole="button"
+              accessibilityHint="Shows the settle-up plan"
+            >
+              <Text className="text-[13px] text-zinc-300">{settleSummary}</Text>
+            </Pressable>
+          ) : (
+            <>
+              <View className="mt-3 gap-2">
+                {settlements.map((s) => {
+                  const rowKey = settleKey(s);
+                  // Only the person owed can nudge, and only someone with
+                  // an account can be nudged.
+                  const canRemind = s.to.id === me && !s.from.id.startsWith("guest:");
+                  const recentlyReminded =
+                    !!s.remindedAt &&
+                    Date.now() - new Date(s.remindedAt).getTime() < 24 * 60 * 60 * 1000;
+                  const remindDisabled = recentlyReminded || remindingKey !== null;
+                  return (
+                    <View
+                      key={rowKey}
+                      className="gap-2.5 rounded-2xl border border-amber-500/20 bg-black/20 px-3 py-3"
+                    >
+                      {/* Names get a line of their own — squeezed beside the
+                          amount and buttons they read as "Sandeep… → Shree…". */}
+                      <View
+                        accessible
+                        accessibilityLabel={`${s.from.name} pays ${s.to.name}`}
+                        className="flex-row flex-wrap items-center gap-x-2 gap-y-1"
+                      >
+                        <Avatar name={s.from.name} seed={s.from.id} size="xs" decorative />
+                        <Text className="text-sm font-semibold" style={{ color: th.money.owe }}>
+                          {s.from.name}
+                        </Text>
+                        <Text className="text-zinc-400">→</Text>
+                        <Avatar name={s.to.name} seed={s.to.id} size="xs" decorative />
+                        <Text className="text-sm font-semibold" style={{ color: th.money.owed }}>
+                          {s.to.name}
+                        </Text>
+                      </View>
+                      <View className="flex-row flex-wrap items-center gap-2">
+                        <Text
+                          className="mr-auto text-[16px] font-bold text-zinc-50"
+                          style={{ fontVariant: ["tabular-nums"] }}
+                        >
+                          {baseMoney(s.amount)}
+                        </Text>
+                        {!!s.toUpi && s.from.id === me && (
+                          <RowAction
+                            label="UPI"
+                            tone={th.accent.cyan}
+                            onPress={() => payViaUpi(s)}
+                            disabled={payingKey !== null}
+                            accessibilityLabel={`Pay ${s.to.name} via UPI`}
+                          />
+                        )}
+                        {canRemind && (
+                          <RowAction
+                            label={
+                              remindingKey === rowKey
+                                ? "…"
+                                : recentlyReminded
+                                  ? "Reminded"
+                                  : "Remind"
+                            }
+                            tone={th.accent.amber}
+                            onPress={() => sendReminder(s)}
+                            disabled={remindDisabled}
+                            dim={remindDisabled}
+                            accessibilityLabel={
+                              recentlyReminded
+                                ? `${s.from.name} was reminded in the last day`
+                                : `Remind ${s.from.name} to pay`
+                            }
+                          />
+                        )}
+                        <RowAction
+                          label={payingKey === rowKey ? "…" : "Settle"}
+                          tone={th.money.owed}
+                          onPress={() => toggleEditor(s, "panel")}
+                          disabled={payingKey !== null}
+                          dim={payingKey !== null}
+                          expanded={payEditKey === rowKey}
+                          accessibilityLabel={`Record a payment from ${s.from.name} to ${s.to.name}`}
+                        />
+                      </View>
+                      {payEditKey === rowKey && editorFor(s)}
+                    </View>
+                  );
+                })}
+              </View>
+
+              {/* Calculation details */}
+              <View className="mt-4 border-t border-amber-500/20 pt-3">
+                <Text className="mb-2 text-[13px] uppercase tracking-wider text-amber-300/90">
+                  How it's calculated
+                </Text>
+                {/* Two lines per member — name and net, then paid and
+                    share. Four fixed columns could not fit an iPhone:
+                    amounts like ₹3,842.00 wrapped onto a second line. */}
+                {balances.map((b) => (
+                  <CalcRow
+                    key={b.memberId}
+                    name={b.name}
+                    seed={b.memberId}
+                    paid={baseMoney(b.totalPaid)}
+                    share={baseMoney(b.totalOwed)}
+                    net={b.netBalance}
+                    netText={`${b.netBalance > 0 ? "+" : ""}${baseMoney(b.netBalance)}`}
+                  />
+                ))}
+                <Text className="mt-2 text-[12px] leading-4 text-zinc-400">
+                  Net = Paid − Share. Positive → owed to them; negative → they
+                  owe. The plan above settles everyone with the fewest transfers.
+                </Text>
+              </View>
+            </>
+          )}
+        </Glass>
+      );
+    }
+
+    if (activeMembers.length > 1) {
+      activeNodes.push(
+        <PairPicker
+          key="pair"
+          members={activeMembers}
+          pairA={pairA}
+          pairB={pairB}
+          onSelect={selectPairMember}
+          pair={pair}
+          money={baseMoney}
+          userId={me}
+        />
+      );
+    }
+
+    activeNodes.push(
+      <View key="list-head" className="flex-row items-start justify-between gap-3 pt-1">
+        <View className="flex-1 gap-2">
+          <View className="flex-row flex-wrap items-center gap-2">
+            <Text accessibilityRole="header" className="text-base font-semibold text-zinc-50">
+              {pair
+                ? `Shared expenses (${pairExpenses.length})`
+                : `Active Expenses (${spendCount}${listTruncated ? ` of ${expenseTotal}` : ""})`}
+            </Text>
+            {/* Settling was only reachable from the Settle Up panel, which is
+                hidden once every balance is square — leaving a group that
+                had already paid each other back with no way to close the
+                window. */}
+            {settlements.length === 0 && spendCount > 0 && (
+              <Pressable
+                onPress={handleSettle}
+                disabled={settling}
+                hitSlop={6}
+                accessibilityRole="button"
+                className={`justify-center rounded-full border border-amber-500/40 bg-amber-500/10 px-3 ${
+                  settling ? "opacity-60" : ""
+                }`}
+                style={{ minHeight: 32 }}
+              >
+                <Text className="text-[12px] font-semibold text-amber-300">
+                  {settling ? "Settling…" : "Mark all settled"}
+                </Text>
+              </Pressable>
+            )}
+          </View>
+          <Pressable
+            onPress={() => {
+              haptic.select();
+              setOnlyMine((v) => !v);
+            }}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityState={{ selected: onlyMine }}
+            accessibilityLabel="Only expenses I'm part of"
+            className={`self-start justify-center rounded-full border px-3 ${
+              onlyMine
+                ? "border-emerald-500/50 bg-emerald-500/15"
+                : "border-white/10 bg-white/[0.04]"
+            }`}
+            style={{ minHeight: 32 }}
+          >
+            <Text
+              className={`text-[12px] font-medium ${
+                onlyMine ? "text-emerald-300" : "text-zinc-300"
+              }`}
+            >
+              {onlyMine ? "✓ Only mine" : "Only mine"}
+            </Text>
+          </Pressable>
+        </View>
+        <View className="items-end">
+          <Text className="text-[11px] uppercase tracking-wider text-zinc-400">Total</Text>
+          <Text
+            style={{
+              color: th.ink.primary,
+              fontSize: 22,
+              fontWeight: "800",
+              fontVariant: ["tabular-nums"],
+            }}
+          >
+            {headlineMoney(activeTotal, baseCurrency)}
+          </Text>
+          <View className="mt-0.5 flex-row items-center gap-1.5">
+            <View
+              style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: th.money.owed }}
+            />
+            <Text
+              style={{
+                color: th.money.owed,
+                fontSize: 13,
+                fontWeight: "700",
+                fontVariant: ["tabular-nums"],
+              }}
+            >
+              {headlineMoney(activeMine, baseCurrency)}
+            </Text>
+            <Text className="text-[11px] text-zinc-400">mine</Text>
+          </View>
+        </View>
+      </View>
+    );
+
+    if (visibleExpenses.length === 0) {
+      activeNodes.push(
+        <Glass key="empty">
+          {pair ? (
+            <EmptyState
+              compact
+              emoji="🤝"
+              title="Nothing between them"
+              text="These two don't share any active expenses."
+            />
+          ) : onlyMine ? (
+            <EmptyState
+              compact
+              emoji="🙌"
+              title="Nothing of yours here"
+              text="No active expenses include you."
+            />
+          ) : history.length > 0 ? (
+            <EmptyState
+              compact
+              emoji="✅"
+              title="All cleared!"
+              text="No unsettled expenses. Earlier rounds are under Settled."
+              action={{ label: "Add an expense", onPress: addExpense }}
+            />
+          ) : (
+            <EmptyState
+              compact
+              emoji="🧾"
+              title="No expenses yet"
+              text="Add the first bill and Splitzy works out who owes whom."
+              action={{ label: "Add an expense", onPress: addExpense }}
+            />
+          )}
+        </Glass>
+      );
+    } else {
+      for (const sec of daySections) {
+        stickyIndices.push(activeNodes.length);
+        activeNodes.push(
+          <DayHeader
+            key={`day-${sec.key}`}
+            title={sec.title}
+            total={sec.total > 0 ? headlineMoney(sec.total, baseCurrency) : undefined}
+          />
+        );
+        activeNodes.push(
+          // Pulled up a little: a day's rows sit closer to their own header
+          // than the screen's usual gap.
+          <View key={`rows-${sec.key}`} style={{ gap: 8, marginTop: -6 }}>
+            {sec.data.map((e) => (
+              <GroupExpenseRow
+                key={e._id}
+                expense={e}
+                userId={me}
+                money={money}
+                onEdit={editExpense}
+                onRepeat={repeatExpense}
+                onDelete={handleDelete}
+              />
+            ))}
+          </View>
+        );
+      }
+    }
+
+    if (listTruncated && !pair) {
+      activeNodes.push(
+        <Pressable
+          key="older"
+          onPress={loadOlder}
+          disabled={loadingMore}
+          accessibilityRole="button"
+          className="items-center justify-center rounded-full border border-white/10 bg-white/[0.04] px-4"
+          style={{ minHeight: 44 }}
+        >
+          <Text className="text-[13px] text-zinc-200">
+            {loadingMore
+              ? "Loading…"
+              : `Load older expenses (${expenseTotal - expenses.length} more)`}
+          </Text>
+        </Pressable>
+      );
+    }
   }
 
   return (
     <SafeAreaView className="flex-1" edges={["top"]}>
       <AppBackground />
       <View className="flex-row items-center justify-between px-5 py-3">
-        <Pressable onPress={() => router.back()} hitSlop={12}>
-          <Text className="text-sm text-zinc-400">← Groups</Text>
+        <Pressable
+          onPress={() => router.back()}
+          hitSlop={12}
+          accessibilityRole="button"
+          accessibilityLabel="Back to Groups"
+        >
+          <Text className="text-sm text-zinc-300">← Groups</Text>
         </Pressable>
         <Pressable
           className="flex-1 flex-row items-center justify-center gap-1.5 px-3"
-          disabled={user?.userId !== group?.createdBy}
+          disabled={me !== group?.createdBy}
           onPress={openRename}
+          accessibilityRole={me === group?.createdBy ? "button" : "header"}
+          accessibilityLabel={group?.name ?? "Group"}
+          accessibilityHint={me === group?.createdBy ? "Renames the group" : undefined}
         >
-          <Text className="text-center text-base font-semibold text-zinc-100" numberOfLines={1}>
+          <Text className="text-center text-base font-semibold text-zinc-50" numberOfLines={1}>
             {group?.name ?? "Group"}
           </Text>
-          {user?.userId === group?.createdBy && (
-            <Text className="text-xs text-zinc-500">✎</Text>
-          )}
+          {me === group?.createdBy && <Text className="text-xs text-zinc-400">✎</Text>}
         </Pressable>
         <Pressable
           onPress={toggleMute}
@@ -1018,9 +1521,9 @@ export default function GroupDetailScreen() {
           accessibilityRole="button"
           accessibilityLabel={muted ? "Unmute group notifications" : "Mute group notifications"}
         >
-          {/* zinc-500 when muted, zinc-200 otherwise — hex because SVG props
-              take colours, not classes. */}
-          <BellIcon off={muted} color={muted ? "#71717a" : "#e4e4e7"} />
+          {/* Theme ink rather than hex: SVG props take colours, not classes,
+              and a fixed light grey vanished in light mode. */}
+          <BellIcon off={muted} color={muted ? th.ink.muted : th.ink.secondary} />
         </Pressable>
         <Pressable
           onPress={() => setSettingsVisible(true)}
@@ -1029,7 +1532,7 @@ export default function GroupDetailScreen() {
           accessibilityRole="button"
           accessibilityLabel="Group settings"
         >
-          <GearIcon color="#e4e4e7" />
+          <GearIcon color={th.ink.secondary} />
         </Pressable>
       </View>
 
@@ -1046,523 +1549,43 @@ export default function GroupDetailScreen() {
           padding: 16,
           paddingTop: 8,
           gap: 14,
-          // Room for the add-expense FAB so it never covers the last row.
-          paddingBottom: tab === "active" ? 96 + insets.bottom : 16,
+          // Room for the add-expense button so it never covers the last row.
+          paddingBottom: tab === "active" ? 104 + insets.bottom : 24,
         }}
+        stickyHeaderIndices={stickyIndices.length > 0 ? stickyIndices : undefined}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#6366f1" />
         }
       >
         {loading && !group ? (
-          <View className="items-center py-16">
-            <ActivityIndicator color="#6366f1" />
+          <View style={{ gap: 14 }}>
+            <SkeletonCard lines={1} />
+            <SkeletonCard lines={2} />
+            <SkeletonList rows={4} />
           </View>
         ) : tab === "active" ? (
-          <>
-            {/* Members + balances. Read-only here — adding and removing
-                people lives in the settings sheet. */}
-            <Glass className="p-4">
-              <View className="mb-3 flex-row items-center justify-between">
-                <Text className="text-sm font-semibold text-zinc-100">Members</Text>
-                <Pressable
-                  onPress={() => setSettingsVisible(true)}
-                  hitSlop={10}
-                  accessibilityRole="button"
-                  accessibilityLabel="Manage members"
-                >
-                  <Text className="text-xs font-semibold text-brand-400">Manage</Text>
-                </Pressable>
-              </View>
-              <View className="flex-row flex-wrap gap-2">
-                {group?.members.map((m) => {
-                  const bal = balances.find((b) => b.memberId === m.userId);
-                  const net = bal?.netBalance ?? 0;
-                  return (
-                    <View
-                      key={m.userId}
-                      className={`flex-row items-center gap-2 rounded-lg border border-white/10 bg-zinc-950/50 px-3 py-2 ${
-                        m.isActive ? "" : "opacity-60"
-                      }`}
-                    >
-                      <Text className="text-sm text-zinc-200">{m.name}</Text>
-                      {m.isGuest && (
-                        <Text className="rounded-full border border-zinc-700 bg-zinc-800/60 px-1.5 py-0.5 text-[9px] uppercase text-zinc-400">
-                          guest
-                        </Text>
-                      )}
-                      {!m.isActive && (
-                        <Text className="rounded-full border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[9px] uppercase text-amber-400">
-                          left
-                        </Text>
-                      )}
-                      {bal && (
-                        <Text
-                          className={`text-xs font-medium ${
-                            net > 0.01
-                              ? "text-emerald-400"
-                              : net < -0.01
-                              ? "text-red-400"
-                              : "text-zinc-500"
-                          }`}
-                        >
-                          {net > 0 ? "+" : ""}{baseMoney(net)}
-                        </Text>
-                      )}
-                    </View>
-                  );
-                })}
-              </View>
+          group ? (
+            activeNodes
+          ) : (
+            <Glass>
+              <EmptyState
+                compact
+                emoji="📡"
+                title="Couldn't load this group"
+                text="Check your connection, then try again."
+                action={{ label: "Try again", onPress: () => void onRefresh() }}
+              />
             </Glass>
-
-            {/* Settle up */}
-            {settlements.length > 0 && (
-              <View className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4">
-                <View className="flex-row items-center justify-between gap-3">
-                  {/* The title area toggles the panel; "Mark as Settled" is a
-                      sibling, not a child, so tapping it never collapses. */}
-                  <Pressable
-                    onPress={() => setSettleOpen(!settleExpanded)}
-                    hitSlop={8}
-                    className="flex-1 flex-row items-center gap-1.5"
-                    accessibilityRole="button"
-                    accessibilityState={{ expanded: settleExpanded }}
-                    accessibilityLabel={
-                      settleExpanded ? "Collapse Settle Up" : "Expand Settle Up"
-                    }
-                  >
-                    <Text className="text-sm font-semibold text-amber-300">Settle Up</Text>
-                    <ChevronIcon up={settleExpanded} color="#fcd34d" />
-                  </Pressable>
-                  {/* The server refuses a debtor closing the books on their
-                      own debt; only the creator or someone owed sees this. */}
-                  {(user?.userId === group?.createdBy ||
-                    settlements.some((s) => s.to.id === user?.userId)) && (
-                    <Pressable
-                      onPress={handleSettle}
-                      disabled={settling}
-                      className={`rounded-lg bg-amber-500 px-3 py-1.5 ${
-                        settling ? "opacity-60" : ""
-                      }`}
-                    >
-                      <Text className="text-xs font-semibold text-black">
-                        {settling ? "Settling…" : "Mark as Settled"}
-                      </Text>
-                    </Pressable>
-                  )}
-                </View>
-                {!settleExpanded ? (
-                  <Pressable onPress={() => setSettleOpen(true)} className="mt-2">
-                    <Text className="text-[13px] text-zinc-400">{settleSummary}</Text>
-                  </Pressable>
-                ) : (
-                <>
-                <View className="mt-3 gap-2">
-                  {settlements.map((s) => {
-                    const rowKey = `${s.from.id}→${s.to.id}`;
-                    // Only the person owed can nudge, and only someone with
-                    // an account can be nudged.
-                    const canRemind =
-                      s.to.id === user?.userId && !s.from.id.startsWith("guest:");
-                    const recentlyReminded =
-                      !!s.remindedAt &&
-                      Date.now() - new Date(s.remindedAt).getTime() < 24 * 60 * 60 * 1000;
-                    const remindDisabled = recentlyReminded || remindingKey !== null;
-                    const payN = Number(payAmountText.replace(",", "."));
-                    const payValid =
-                      Number.isFinite(payN) && payN > 0 && payN <= s.amount + 0.005;
-                    return (
-                      <View
-                        // A minimal-transfer plan never repeats a payer→payee pair.
-                        key={rowKey}
-                        className="gap-2 rounded-lg border border-amber-500/20 bg-zinc-950/40 px-3 py-2"
-                      >
-                      {/* Names get a line of their own — squeezed beside the
-                          amount and buttons they read as "Sandeep… → Shree…". */}
-                      <View className="flex-row flex-wrap items-center gap-x-2">
-                        <Text className="text-sm font-medium text-red-400">{s.from.name}</Text>
-                        <Text className="text-zinc-500">→</Text>
-                        <Text className="text-sm font-medium text-emerald-400">{s.to.name}</Text>
-                      </View>
-                      <View className="flex-row items-center gap-2">
-                        <Text
-                          className="mr-auto text-[15px] font-bold text-zinc-100"
-                          style={{ fontVariant: ["tabular-nums"] }}
-                        >
-                          {baseMoney(s.amount)}
-                        </Text>
-                        {!!s.toUpi && s.from.id === user?.userId && (
-                          <Pressable
-                            onPress={() => payViaUpi(s)}
-                            disabled={payingKey !== null}
-                            className="rounded-md border border-sky-500/40 bg-sky-500/10 px-2 py-1"
-                            accessibilityLabel={`Pay ${s.to.name} via UPI`}
-                          >
-                            <Text className="text-[11px] font-semibold text-sky-300">UPI</Text>
-                          </Pressable>
-                        )}
-                        {canRemind && (
-                          <Pressable
-                            onPress={() => sendReminder(s)}
-                            disabled={remindDisabled}
-                            className={`rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1 ${
-                              remindDisabled ? "opacity-50" : ""
-                            }`}
-                          >
-                            <Text className="text-[11px] font-semibold text-amber-300">
-                              {remindingKey === rowKey
-                                ? "…"
-                                : recentlyReminded
-                                ? "Reminded"
-                                : "Remind"}
-                            </Text>
-                          </Pressable>
-                        )}
-                        <Pressable
-                          onPress={() => {
-                            if (payEditKey === rowKey) {
-                              setPayEditKey(null);
-                              return;
-                            }
-                            setPayEditKey(rowKey);
-                            setPayAmountText(String(Math.round(s.amount * 100) / 100));
-                          }}
-                          disabled={payingKey !== null}
-                          accessibilityState={{ expanded: payEditKey === rowKey }}
-                          className={`rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 ${
-                            payingKey !== null ? "opacity-50" : ""
-                          }`}
-                        >
-                          <Text className="text-[11px] font-semibold text-emerald-300">
-                            {payingKey === rowKey ? "…" : "Settle"}
-                          </Text>
-                        </Pressable>
-                      </View>
-                      {payEditKey === rowKey && (
-                        <View className="flex-row flex-wrap items-center gap-2">
-                          <Text className="text-[11px] text-zinc-400">Amount paid</Text>
-                          <TextInput
-                            value={payAmountText}
-                            onChangeText={setPayAmountText}
-                            keyboardType="decimal-pad"
-                            autoFocus
-                            selectTextOnFocus
-                            accessibilityLabel={`Amount ${s.from.name} paid ${s.to.name}`}
-                            className="w-24 rounded-md border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs text-zinc-100"
-                          />
-                          <Pressable
-                            onPress={() => {
-                              if (!payValid) return;
-                              setPayEditKey(null);
-                              confirmSettlePayment(
-                                s,
-                                Math.min(Math.round(payN * 100) / 100, s.amount)
-                              );
-                            }}
-                            disabled={!payValid || payingKey !== null}
-                            className={`rounded-md bg-emerald-500 px-2.5 py-1 ${
-                              payValid ? "" : "opacity-40"
-                            }`}
-                          >
-                            <Text className="text-[11px] font-semibold text-black">Record</Text>
-                          </Pressable>
-                          <Pressable onPress={() => setPayEditKey(null)} hitSlop={8}>
-                            <Text className="text-[11px] text-zinc-400">Cancel</Text>
-                          </Pressable>
-                          {!payValid && payAmountText !== "" && (
-                            <Text className="basis-full text-[11px] text-red-400">
-                              Between 0.01 and {baseMoney(s.amount)}
-                            </Text>
-                          )}
-                        </View>
-                      )}
-                      </View>
-                    );
-                  })}
-                </View>
-
-                {/* Calculation details */}
-                <View className="mt-4 border-t border-amber-500/20 pt-3">
-                  <Text className="mb-2 text-[13px] uppercase tracking-wider text-amber-300/80">
-                    How it's calculated
-                  </Text>
-                  {/* Two lines per member — name and net, then paid and
-                      share. Four fixed columns could not fit an iPhone:
-                      amounts like ₹3,842.00 wrapped onto a second line. */}
-                  {balances.map((b) => (
-                    <CalcRow
-                      key={b.memberId}
-                      name={b.name}
-                      paid={baseMoney(b.totalPaid)}
-                      share={baseMoney(b.totalOwed)}
-                      net={b.netBalance}
-                      netText={`${b.netBalance > 0 ? "+" : ""}${baseMoney(b.netBalance)}`}
-                    />
-                  ))}
-                  <Text className="mt-2 text-[12px] leading-4 text-zinc-500">
-                    Net = Paid − Share. Positive → owed to them; negative → they
-                    owe. The plan above settles everyone with the fewest transfers.
-                  </Text>
-                </View>
-                </>
-                )}
-              </View>
-            )}
-
-            {/* Active expenses */}
-            {/* Between two members */}
-            {(group?.members.filter((m) => m.isActive).length ?? 0) > 1 && (
-              <Glass className="gap-2 p-4">
-                <Text className="text-[12px] uppercase tracking-wider text-zinc-500">
-                  Between two members
-                </Text>
-                <View className="flex-row flex-wrap gap-1.5">
-                  {group!.members
-                    .filter((m) => m.isActive)
-                    .map((m) => {
-                      const isA = pairA === m.userId;
-                      const isB = pairB === m.userId;
-                      return (
-                        <Pressable
-                          key={m.userId}
-                          onPress={() => selectPairMember(m.userId)}
-                          className={`rounded-lg border px-2.5 py-1.5 ${
-                            isA
-                              ? "border-brand-500/60 bg-brand-500/15"
-                              : isB
-                                ? "border-emerald-500/50 bg-emerald-500/15"
-                                : "border-white/10 bg-zinc-900/40"
-                          }`}
-                        >
-                          <Text
-                            className={`text-xs font-medium ${
-                              isA
-                                ? "text-brand-300"
-                                : isB
-                                  ? "text-emerald-300"
-                                  : "text-zinc-400"
-                            }`}
-                          >
-                            {m.name}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                </View>
-
-                {pair ? (
-                  <View className="gap-1 border-t border-white/5 pt-2">
-                    <Text className="text-sm text-zinc-300">
-                      {pair.expenseCount}{" "}
-                      {pair.expenseCount === 1 ? "expense" : "expenses"} together
-                      · {baseMoney(pair.total)}
-                    </Text>
-                    <Text className="text-[12px] text-zinc-500">
-                      {pair.memberA.name} {baseMoney(pair.shareA)} ·{" "}
-                      {pair.memberB.name} {baseMoney(pair.shareB)}
-                    </Text>
-                    <Text
-                      className={`mt-1 text-base font-bold ${
-                        Math.abs(pair.net) < 0.01
-                          ? "text-zinc-400"
-                          : "text-emerald-300"
-                      }`}
-                    >
-                      {Math.abs(pair.net) < 0.01
-                        ? "They're square"
-                        : pair.net > 0
-                          ? `${pair.memberB.name} owes ${pair.memberA.name} ${baseMoney(pair.net)}`
-                          : `${pair.memberA.name} owes ${pair.memberB.name} ${baseMoney(-pair.net)}`}
-                    </Text>
-                    {/* The group plan nets debts through other people, so it
-                        can differ from what is directly between two members. */}
-                    <Text className="text-[11px] text-zinc-600">
-                      Only expenses one of them paid for the other. The Settle Up
-                      plan above may route this through someone else.
-                    </Text>
-                  </View>
-                ) : (
-                  <Text className="text-[12px] text-zinc-500">
-                    Tap two members to see what they have between them.
-                  </Text>
-                )}
-              </Glass>
-            )}
-
-            <View className="flex-row items-start justify-between">
-              <View className="flex-1 gap-2">
-                <View className="flex-row items-center gap-2">
-                  <Text className="text-sm font-semibold text-zinc-100">
-                    {pair
-                      ? `Shared expenses (${pairExpenses.length})`
-                      : `Active Expenses (${spendCount}${
-                          listTruncated ? ` of ${expenseTotal}` : ""
-                        })`}
-                  </Text>
-                  {/* Settling was only reachable from the Settle Up panel,
-                      which is hidden once every balance is square — leaving a
-                      group that had already paid each other back with no way
-                      to close the window. */}
-                  {settlements.length === 0 && spendCount > 0 && (
-                    <Pressable
-                      onPress={handleSettle}
-                      disabled={settling}
-                      className={`rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 ${
-                        settling ? "opacity-60" : ""
-                      }`}
-                    >
-                      <Text className="text-[12px] font-semibold text-amber-300">
-                        {settling ? "Settling…" : "Mark all settled"}
-                      </Text>
-                    </Pressable>
-                  )}
-                </View>
-                <Pressable
-                  onPress={() => setOnlyMine((v) => !v)}
-                  hitSlop={6}
-                  className={`self-start rounded-lg border px-2.5 py-1 ${
-                    onlyMine
-                      ? "border-emerald-500/50 bg-emerald-500/15"
-                      : "border-white/10 bg-zinc-900/40"
-                  }`}
-                >
-                  <Text
-                    className={`text-[12px] font-medium ${
-                      onlyMine ? "text-emerald-300" : "text-zinc-400"
-                    }`}
-                  >
-                    {onlyMine ? "✓ Only mine" : "Only mine"}
-                  </Text>
-                </Pressable>
-              </View>
-              <View className="items-end">
-                <Text className="text-sm font-semibold text-indigo-300">
-                  Total: {baseMoney(activeTotal)}
-                </Text>
-                <View className="mt-0.5 flex-row items-center gap-1.5">
-                  <View
-                    style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: "#34d399" }}
-                  />
-                  <Text className="text-[13px] font-semibold text-emerald-300">
-                    {baseMoney(activeMine)}
-                  </Text>
-                  <Text className="text-[11px] text-zinc-500">mine</Text>
-                </View>
-              </View>
-            </View>
-
-            {visibleExpenses.length === 0 ? (
-              <Glass className="items-center py-10">
-                <Text className="text-sm text-zinc-400">
-                  {onlyMine
-                    ? "No active expenses include you."
-                    : "All cleared! No unsettled expenses."}
-                </Text>
-              </Glass>
-            ) : (
-              visibleExpenses.map((e) => (
-                <View
-                  key={e._id}
-                  className={`rounded-2xl border p-4 ${
-                    e.isSettlement
-                      ? "border-emerald-500/20 bg-emerald-500/[0.04]"
-                      : "border-white/10 bg-white/[0.04]"
-                  }`}
-                >
-                  <View className="flex-row items-start justify-between gap-3">
-                    <View className="flex-1">
-                      <View className="flex-row items-center gap-1.5">
-                        <Text className="shrink font-medium text-zinc-100" numberOfLines={1}>
-                          {e.isSettlement ? "↔ " : ""}{e.description}
-                        </Text>
-                        {e.isSettlement && (
-                          <Text className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[9px] uppercase text-emerald-400">
-                            settlement
-                          </Text>
-                        )}
-                      </View>
-                      {/* A settle-up row's `date` is the instant it was
-                          recorded (recordSettlementPayment writes new Date()),
-                          so it renders in local time; a real expense's date is
-                          the UTC-midnight day the user picked. */}
-                      <Text className="mt-0.5 text-xs text-zinc-500">
-                        {e.isSettlement
-                          ? `Recorded ${new Date(e.date).toLocaleDateString()}`
-                          : `Paid by ${e.paidBy.name} · ${formatDay(e.date)} · split ${e.splitAmong?.length ?? 0} ways${
-                              e.splitMode && e.splitMode !== "equal"
-                                ? ` (${SPLIT_LABEL[e.splitMode]})`
-                                : ""
-                            }`}
-                      </Text>
-                      {!e.isSettlement && e.splitAmong && e.splitAmong.length > 0 && (
-                        <Text className="mt-0.5 text-[13px] text-zinc-600" numberOfLines={2}>
-                          Split: {e.splitAmong.map((m) => m.name).join(", ")}
-                        </Text>
-                      )}
-                    </View>
-                    <View className="items-end">
-                      <Text className="text-base font-semibold text-zinc-100">
-                        {money(e.amount)}
-                      </Text>
-                      {!e.isSettlement && (
-                        <Text
-                          className={`mt-0.5 text-[13px] font-semibold ${
-                            rowShare(e, user?.userId) > 0
-                              ? "text-emerald-300"
-                              : "text-zinc-600"
-                          }`}
-                        >
-                          {rowShare(e, user?.userId) > 0
-                            ? `${money(rowShare(e, user?.userId))} mine`
-                            : "not yours"}
-                        </Text>
-                      )}
-                    </View>
-                  </View>
-                  <View className="mt-3 flex-row justify-end gap-4 border-t border-white/5 pt-3">
-                    {!e.isSettlement && (
-                    <Pressable
-                      hitSlop={8}
-                      onPress={() =>
-                        router.push({
-                          pathname: "/add-expense",
-                          params: { expense: JSON.stringify(e), groupId },
-                        })
-                      }
-                    >
-                      <Text className="text-xs font-medium text-zinc-400">Edit</Text>
-                    </Pressable>
-                    )}
-                    <Pressable hitSlop={8} onPress={() => handleDelete(e)}>
-                      <Text className="text-xs font-medium text-red-400">
-                        {e.isSettlement ? "Undo" : "Delete"}
-                      </Text>
-                    </Pressable>
-                  </View>
-                </View>
-              ))
-            )}
-
-            {listTruncated && !pair && (
-              <Pressable
-                onPress={loadOlder}
-                disabled={loadingMore}
-                className="items-center rounded-xl border border-white/10 py-3"
-                accessibilityRole="button"
-              >
-                <Text className="text-[13px] text-zinc-300">
-                  {loadingMore
-                    ? "Loading…"
-                    : `Load older expenses (${expenseTotal - expenses.length} more)`}
-                </Text>
-              </Pressable>
-            )}
-
-            {/* Share link and Delete group moved to the settings sheet (gear). */}
-          </>
+          )
         ) : tab === "settled" ? (
           history.length === 0 ? (
-            <Glass className="items-center py-12">
-              <Text className="text-sm text-zinc-400">No settlement history yet.</Text>
+            <Glass>
+              <EmptyState
+                compact
+                emoji="📜"
+                title="No settlement history yet"
+                text="When the group settles up, each round is kept here with who paid whom."
+              />
             </Glass>
           ) : (
             history.map((rec, i) => (
@@ -1585,50 +1608,40 @@ export default function GroupDetailScreen() {
         )}
       </KeyboardAwareScreen>
 
-      {/* Add expense — floating, Active tab only. Position and size live on a
-          plain View with an OBJECT style: NativeWind wraps Pressable and drops
-          function styles (style={({ pressed }) => …}), which left this button
-          with no size at all — it rendered, invisibly, as nothing. The shadow
-          is on the outer view because the inner one clips to round the
-          gradient, and a clipped view loses its iOS shadow. */}
+      {/* Add expense — floating, Active tab only. A glow sits behind the
+          button rather than a shadow on it: GlassButton clips to its pill,
+          and a clipped view loses its iOS shadow. The glow is inset so it
+          stays hidden when the button springs smaller on press. No Android
+          elevation: that would draw the glow above the button. */}
       {tab === "active" && (
         <View
           pointerEvents="box-none"
-          style={{
-            position: "absolute",
-            right: 20,
-            bottom: insets.bottom + 20,
-            width: 56,
-            height: 56,
-            borderRadius: 28,
-            backgroundColor: BRAND_GRADIENT[1],
-            shadowColor: "#000",
-            shadowOpacity: 0.35,
-            shadowRadius: 8,
-            shadowOffset: { width: 0, height: 4 },
-            elevation: 8,
-            opacity: fabPressed ? 0.85 : 1,
-          }}
+          style={{ position: "absolute", right: 20, bottom: insets.bottom + 18 }}
         >
-          <Pressable
-            onPress={() =>
-              router.push({ pathname: "/add-expense", params: { groupId } })
-            }
-            onPressIn={() => setFabPressed(true)}
-            onPressOut={() => setFabPressed(false)}
-            accessibilityRole="button"
+          <View
+            pointerEvents="none"
+            style={{
+              position: "absolute",
+              top: 4,
+              bottom: 4,
+              left: 10,
+              right: 10,
+              borderRadius: theme.radius.pill,
+              backgroundColor: th.accent.indigo,
+              shadowColor: th.accent.indigo,
+              shadowOpacity: 0.6,
+              shadowRadius: 16,
+              shadowOffset: { width: 0, height: 6 },
+            }}
+          />
+          <GlassButton
+            prominent
+            size="lg"
+            icon={<PlusIcon color="#ffffff" />}
+            label="Add expense"
             accessibilityLabel="Add expense"
-            style={{ flex: 1, borderRadius: 28, overflow: "hidden" }}
-          >
-            <LinearGradient
-              colors={BRAND_GRADIENT}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={{ flex: 1, alignItems: "center", justifyContent: "center" }}
-            >
-              <PlusIcon color="#ffffff" />
-            </LinearGradient>
-          </Pressable>
+            onPress={addExpense}
+          />
         </View>
       )}
 
@@ -1737,11 +1750,46 @@ export default function GroupDetailScreen() {
   );
 }
 
-/** What one group row costs the viewer — their slice of the split, 0 when the
- *  split leaves them out. Amounts here are already in the group's currency. */
-function rowShare(e: Expense, userId?: string): number {
-  if (!userId) return 0;
-  return e.splits?.find((sp) => sp.memberId === userId)?.amount ?? 0;
+/** A small tinted capsule for a settle-up row's actions (UPI, Remind, Settle). */
+function RowAction({
+  label,
+  tone,
+  onPress,
+  disabled,
+  dim,
+  expanded,
+  accessibilityLabel,
+}: {
+  label: string;
+  tone: string;
+  onPress: () => void;
+  disabled?: boolean;
+  dim?: boolean;
+  expanded?: boolean;
+  accessibilityLabel?: string;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      hitSlop={4}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ disabled: !!disabled, expanded }}
+      style={{
+        minHeight: 36,
+        paddingHorizontal: 12,
+        justifyContent: "center",
+        borderRadius: theme.radius.pill,
+        borderWidth: 1,
+        borderColor: `${tone}66`,
+        backgroundColor: `${tone}1f`,
+        opacity: dim ? 0.5 : 1,
+      }}
+    >
+      <Text style={{ color: tone, fontSize: 12, fontWeight: "700" }}>{label}</Text>
+    </Pressable>
+  );
 }
 
 /** Per-member Paid / Share / Net for a settled batch (mirrors the web summary). */
@@ -1772,20 +1820,22 @@ function settlementPlan(
 ) {
   const creditors = members
     .filter((m) => m.paid - m.share > 0.01)
-    .map((m) => ({ name: m.name, amt: m.paid - m.share }))
+    .map((m) => ({ id: m.id, name: m.name, amt: m.paid - m.share }))
     .sort((a, b) => b.amt - a.amt);
   const debtors = members
     .filter((m) => m.share - m.paid > 0.01)
-    .map((m) => ({ name: m.name, amt: m.share - m.paid }))
+    .map((m) => ({ id: m.id, name: m.name, amt: m.share - m.paid }))
     .sort((a, b) => b.amt - a.amt);
-  const plan: { from: string; to: string; amount: number }[] = [];
+  const plan: { from: string; fromId?: string; to: string; toId?: string; amount: number }[] = [];
   let i = 0;
   let j = 0;
   while (i < debtors.length && j < creditors.length) {
     const x = Math.min(debtors[i].amt, creditors[j].amt);
     plan.push({
       from: debtors[i].name,
+      fromId: debtors[i].id,
       to: creditors[j].name,
+      toId: creditors[j].id,
       amount: Math.round(x * 100) / 100,
     });
     debtors[i].amt -= x;
@@ -1807,6 +1857,7 @@ function SettlementCard({
   onReopen?: () => void;
   reopening?: boolean;
 }) {
+  const th = useTheme();
   const total = record.expenses.reduce((s, e) => s + (e.amountBase ?? e.amount), 0);
   const members = settlementMembers(record.expenses);
   const totalShare = members.reduce((s, m) => s + m.share, 0);
@@ -1818,7 +1869,9 @@ function SettlementCard({
     record.transfers && record.transfers.length > 0
       ? record.transfers.map((t) => ({
           from: t.from.name,
+          fromId: t.from.id as string | undefined,
           to: t.to.name,
+          toId: t.to.id as string | undefined,
           amount: t.amount,
         }))
       : plan;
@@ -1834,15 +1887,17 @@ function SettlementCard({
           })}
         </Text>
         <View className="flex-row items-center gap-3">
-          <Text className="text-xs text-emerald-400">
-            {record.expenses.length} expenses · {money(total)}
+          <Text className="text-xs text-emerald-300">
+            {record.expenses.length} expenses · {headlineMoney(total, baseCurrency)}
           </Text>
           {onReopen && (
             <Pressable
               onPress={onReopen}
               disabled={reopening}
-              hitSlop={6}
-              className={`rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 ${
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Reopen this settlement"
+              className={`rounded-full border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 ${
                 reopening ? "opacity-50" : ""
               }`}
             >
@@ -1867,11 +1922,15 @@ function SettlementCard({
               key={`${p.from}→${p.to}-${i}`}
               className="flex-row items-center justify-between gap-2 rounded-lg border border-amber-500/20 bg-zinc-950/40 px-3 py-2"
             >
-              <Text className="flex-1 text-xs" numberOfLines={1}>
-                <Text className="text-red-400">{p.from}</Text>
-                <Text className="text-zinc-600"> → </Text>
-                <Text className="text-emerald-400">{p.to}</Text>
-              </Text>
+              <View className="flex-1 flex-row items-center gap-1.5">
+                <Avatar name={p.from} seed={p.fromId} size="xs" decorative />
+                <Text className="shrink text-xs" numberOfLines={1}>
+                  <Text style={{ color: th.money.owe }}>{p.from}</Text>
+                  <Text className="text-zinc-500"> → </Text>
+                  <Text style={{ color: th.money.owed }}>{p.to}</Text>
+                </Text>
+                <Avatar name={p.to} seed={p.toId} size="xs" decorative />
+              </View>
               <Text className="text-xs font-semibold text-zinc-200">
                 {money(p.amount)}
               </Text>
@@ -1888,6 +1947,7 @@ function SettlementCard({
             <CalcRow
               key={m.id}
               name={m.name}
+              seed={m.id}
               paid={money(m.paid)}
               share={money(m.share)}
               net={net}
@@ -1941,12 +2001,15 @@ function SettlementCard({
  */
 function CalcRow({
   name,
+  seed,
   paid,
   share,
   net,
   netText,
 }: {
   name: string;
+  /** Member id, so the face matches the one used elsewhere in the group. */
+  seed?: string;
   paid: string;
   share: string;
   net: number;
@@ -1955,6 +2018,7 @@ function CalcRow({
   return (
     <View className="border-b border-white/5 py-2">
       <View className="flex-row items-center justify-between gap-3">
+        <Avatar name={name} seed={seed} size="xs" decorative />
         <Text className="flex-1 text-[13px] font-medium text-zinc-100" numberOfLines={1}>
           {name}
         </Text>
@@ -1969,11 +2033,11 @@ function CalcRow({
         </Text>
       </View>
       <Text
-        className="mt-0.5 text-[12px] text-zinc-500"
+        className="mt-0.5 text-[12px] text-zinc-400"
         numberOfLines={1}
         adjustsFontSizeToFit
         minimumFontScale={0.8}
-        style={{ fontVariant: ["tabular-nums"] }}
+        style={{ fontVariant: ["tabular-nums"], paddingLeft: 34 }}
       >
         Paid {paid} · Share {share}
       </Text>

@@ -21,36 +21,43 @@ import {
 } from "react-native-keyboard-controller";
 import { LinearGradient } from "expo-linear-gradient";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
-import { theme } from "../lib/theme";
+import { useTheme } from "../lib/theme";
 import { Glass, GlassButton } from "./glass";
 
+/** The dark scheme's brand gradient; `useTheme().brandGradient` follows the phone. */
 export const BRAND_GRADIENT = ["#6366f1", "#7c3aed", "#db2777"] as const;
 
+/** Typed text in inputs: zinc-100 on dark, the light ink on light. */
+const INPUT_TEXT = { dark: "#f4f4f5", light: "#12131d" } as const;
+
 /**
- * Text input with a FORCED light text color.
+ * Text input with a FORCED text color for the current scheme.
  *
  * NativeWind (v4) does not reliably apply `text-*` color classes to the typed
- * text of a `<TextInput>` on Android — the text falls back to near-black and is
- * invisible on our dark background. Setting `color` via the `style` prop always
- * wins, so every input stays legible regardless of NativeWind's quirks. Callers
- * keep passing `className` for layout/border; only the text color is pinned.
+ * text of a `<TextInput>` on Android — the text falls back to the platform
+ * default, which can vanish against the glass. Setting `color` via the `style`
+ * prop always wins, so every input stays legible regardless of NativeWind's
+ * quirks. Callers keep passing `className` for layout/border; only the text
+ * color is pinned.
  */
 export function Input({
   className,
   style,
   ...props
 }: TextInputProps & { className?: string }) {
+  const t = useTheme();
   return (
     <TextInput
-      selectionColor="#6366f1"
+      selectionColor={t.accent.indigo}
+      keyboardAppearance={t.scheme}
       {...props}
       // Placed AFTER {...props} so it overrides the dim per-screen values
-      // (#71717a / #52525b) that were nearly invisible on the dark background.
-      // zinc-200 is near-white so the hint is clearly visible; the typed text
-      // below is pure-ish white (#f4f4f5), a touch brighter still.
-      placeholderTextColor="#e4e4e7"
+      // (#71717a / #52525b) that were nearly invisible on the dark background:
+      // a clear hint (zinc-200 on dark, ≥ 4:1 grey on light), a touch dimmer
+      // than the typed text.
+      placeholderTextColor={t.ink.placeholder}
       className={className}
-      style={[{ color: "#f4f4f5" }, style]}
+      style={[{ color: INPUT_TEXT[t.scheme] }, style]}
     />
   );
 }
@@ -129,54 +136,60 @@ function AuroraBlob({
 
 /**
  * The aurora every screen sits on: four glows (indigo, cyan, pink, violet)
- * drifting slowly over near-black, which is what gives the glass panes
- * something to refract. Motion stops when the OS asks for reduced motion.
+ * drifting slowly, which is what gives the glass panes something to refract.
+ * Dark: bright glows over near-black. Light: soft pastel washes over a pale
+ * base, kept faint enough that muted text on the bare page passes 4.5:1.
+ * Motion stops when the OS asks for reduced motion.
  * Drop as the first child of a screen; render content above it.
  */
 export function AppBackground() {
   const { width: w, height: h } = useWindowDimensions();
+  const t = useTheme();
+  const { aurora } = t;
   const big = Math.max(w, h);
+  // Gradient ids carry the scheme so react-native-svg redraws the stops when
+  // the phone switches appearance, rather than reusing the cached gradient.
   return (
-    <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: theme.bg }]}>
+    <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: t.bg }]}>
       <AuroraBlob
-        id="aurora-indigo"
-        color={theme.accent.indigo}
+        id={`aurora-indigo-${t.scheme}`}
+        color={aurora.indigo.color}
         size={big * 0.95}
         from={{ x: -big * 0.35, y: -big * 0.3 }}
         to={{ x: -big * 0.1, y: -big * 0.18 }}
         duration={19000}
-        opacity={0.42}
+        opacity={aurora.indigo.opacity}
       />
       <AuroraBlob
-        id="aurora-cyan"
-        color={theme.accent.cyan}
+        id={`aurora-cyan-${t.scheme}`}
+        color={aurora.cyan.color}
         size={big * 0.7}
         from={{ x: w - big * 0.35, y: h * 0.12 }}
         to={{ x: w - big * 0.55, y: h * 0.22 }}
         duration={23000}
-        opacity={0.18}
+        opacity={aurora.cyan.opacity}
       />
       <AuroraBlob
-        id="aurora-pink"
-        color={theme.accent.pink}
+        id={`aurora-pink-${t.scheme}`}
+        color={aurora.pink.color}
         size={big * 0.75}
         from={{ x: w - big * 0.25, y: -big * 0.25 }}
         to={{ x: w - big * 0.45, y: -big * 0.12 }}
         duration={27000}
-        opacity={0.2}
+        opacity={aurora.pink.opacity}
       />
       <AuroraBlob
-        id="aurora-violet"
-        color={theme.accent.violet}
+        id={`aurora-violet-${t.scheme}`}
+        color={aurora.violet.color}
         size={big * 0.9}
         from={{ x: -big * 0.2, y: h - big * 0.35 }}
         to={{ x: w * 0.1, y: h - big * 0.5 }}
         duration={31000}
-        opacity={0.22}
+        opacity={aurora.violet.opacity}
       />
-      {/* Keeps long lists legible: the lower half settles toward black. */}
+      {/* Keeps long lists legible: the lower half settles toward the page colour. */}
       <LinearGradient
-        colors={["rgba(4,5,11,0)", "rgba(4,5,11,0.55)"]}
+        colors={aurora.settle}
         start={{ x: 0, y: 0.35 }}
         end={{ x: 0, y: 1 }}
         style={StyleSheet.absoluteFill}
@@ -185,7 +198,7 @@ export function AppBackground() {
   );
 }
 
-/** Primary action button: the brand aurora under glass, with a spring and a haptic. */
+/** Primary action button: the brand gradient under glass, with a spring and a haptic. White label in both schemes. */
 export function GradientButton({
   label,
   onPress,
@@ -214,8 +227,13 @@ export function GradientButton({
 
 /** A hero pane: glass with a faint indigo wash. */
 export function GradientHero({ children }: { children: React.ReactNode }) {
+  const t = useTheme();
   return (
-    <Glass radius={theme.radius.lg} tint="rgba(99,102,241,0.10)" style={{ padding: 20 }}>
+    <Glass
+      radius={t.radius.lg}
+      tint={t.scheme === "light" ? "rgba(99,102,241,0.07)" : "rgba(99,102,241,0.10)"}
+      style={{ padding: 20 }}
+    >
       {children}
     </Glass>
   );

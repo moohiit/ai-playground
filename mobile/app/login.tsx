@@ -1,15 +1,25 @@
-import { useEffect, useState } from "react";
-import { Pressable, Text, View } from "react-native";
-import Animated, { FadeInDown } from "react-native-reanimated";
-import { useRouter } from "expo-router";
-import { AuthApiError, useAuth } from "../lib/auth";
+import { useCallback, useEffect, useRef, useState, type Ref } from "react";
 import {
-  AppBackground,
-  GradientButton,
-  Input,
-  KeyboardAwareScreen,
-} from "../components/ui";
+  AccessibilityInfo,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type TextInputInstance,
+  type TextInputProps,
+} from "react-native";
+import Animated, { FadeIn, FadeInDown, useReducedMotion } from "react-native-reanimated";
+import { useFocusEffect, useRouter } from "expo-router";
+import { LinearGradient } from "expo-linear-gradient";
+import { AuthApiError, useAuth } from "../lib/auth";
+import { AppBackground, GradientButton, KeyboardAwareScreen } from "../components/ui";
+import { Glass, GlassSegmented } from "../components/glass";
+import { haptic } from "../lib/haptics";
+import { useTheme } from "../lib/theme";
 import { apiUrl } from "../lib/api";
+import { homeAfterSignIn } from "./onboarding";
 
 type Mode = "login" | "register";
 type VerificationPrompt = { email: string; message: string };
@@ -17,6 +27,8 @@ type VerificationPrompt = { email: string; message: string };
 export default function LoginScreen() {
   const { user, login, register, applyAuth } = useAuth();
   const router = useRouter();
+  const t = useTheme();
+  const reduceMotion = useReducedMotion();
 
   const [mode, setMode] = useState<Mode>("login");
   const [name, setName] = useState("");
@@ -29,9 +41,30 @@ export default function LoginScreen() {
   const [verifying, setVerifying] = useState(false);
   const [info, setInfo] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (user) router.replace("/dashboard");
-  }, [user]);
+  const emailRef = useRef<TextInputInstance>(null);
+  const passwordRef = useRef<TextInputInstance>(null);
+
+  // Every way in from here (sign in, register, email code) ends with a
+  // session; this is the one place that moves on — to the intro the first
+  // time on this phone, Home after that. Only while this screen is in front:
+  // a reset on the forgot-password screen above it moves on by itself.
+  useFocusEffect(
+    useCallback(() => {
+      if (!user) return;
+      let cancelled = false;
+      homeAfterSignIn(user.userId).then((dest) => {
+        if (!cancelled) router.replace(dest);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }, [user, router])
+  );
+
+  function fail(message: string) {
+    haptic.warning();
+    setError(message);
+  }
 
   async function handleSubmit() {
     setError(null);
@@ -40,12 +73,9 @@ export default function LoginScreen() {
     try {
       if (mode === "login") {
         await login(email.trim(), password);
-        router.replace("/dashboard");
       } else {
         const result = await register(name.trim(), email.trim(), password);
-        if (result.kind === "verified") {
-          router.replace("/dashboard");
-        } else {
+        if (result.kind !== "verified") {
           setPrompt({ email: result.email, message: result.message });
           setLoading(false);
         }
@@ -60,7 +90,7 @@ export default function LoginScreen() {
             "Your email isn't verified yet. Enter the 6-digit code we emailed you, or resend a new one.",
         });
       } else {
-        setError(err instanceof Error ? err.message : "Something went wrong");
+        fail(err instanceof Error ? err.message : "Something went wrong");
       }
       setLoading(false);
     }
@@ -69,7 +99,7 @@ export default function LoginScreen() {
   async function handleVerifyOtp() {
     if (!prompt) return;
     setError(null);
-    if (!/^\d{6}$/.test(otp.trim())) return setError("Enter the 6-digit code");
+    if (!/^\d{6}$/.test(otp.trim())) return fail("Enter the 6-digit code");
     setVerifying(true);
     try {
       const res = await fetch(apiUrl("/api/auth/verify-email-otp"), {
@@ -84,9 +114,8 @@ export default function LoginScreen() {
         email: data.user.email,
         name: data.user.name,
       });
-      router.replace("/dashboard");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Verification failed");
+      fail(err instanceof Error ? err.message : "Verification failed");
     } finally {
       setVerifying(false);
     }
@@ -109,172 +138,291 @@ export default function LoginScreen() {
   }
 
   return (
-    <View className="flex-1">
+    <View style={{ flex: 1 }}>
       <AppBackground />
 
       <KeyboardAwareScreen
-        contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: 24 }}
+        contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: 24, gap: 24 }}
       >
-          <Animated.View entering={FadeInDown.duration(500)}>
-            <View className="overflow-hidden rounded-3xl border border-white/10 bg-white/[0.05] p-6">
+        <Animated.View entering={reduceMotion ? undefined : FadeIn.duration(600)}>
+          <AuthBrand
+            subtitle={
+              prompt
+                ? "One last step"
+                : mode === "login"
+                  ? "Welcome back"
+                  : "Split bills. Track spending. Stay friends."
+            }
+          />
+        </Animated.View>
+
+        <Animated.View entering={reduceMotion ? undefined : FadeInDown.duration(500).delay(80)}>
+          <Glass radius={t.radius.xl} style={{ padding: 22, gap: 14 }}>
             {prompt ? (
-              <View>
-                <View className="mb-5 items-center">
-                  <View className="mb-4 h-12 w-12 items-center justify-center rounded-2xl border border-brand-500/30 bg-brand-500/15">
-                    <Text className="text-xl">✉️</Text>
-                  </View>
-                  <Text className="text-lg font-semibold text-zinc-100">
-                    Verify your email
+              <>
+                <View style={{ alignItems: "center", gap: 6 }}>
+                  <Text accessibilityRole="header" style={[styles.cardTitle, { color: t.ink.primary }]}>
+                    ✉️  Verify your email
                   </Text>
-                  <Text className="mt-2 text-center text-sm text-zinc-400">
+                  <Text style={{ color: t.ink.secondary, fontSize: 14, textAlign: "center" }}>
                     {prompt.message}
                   </Text>
-                  <Text className="mt-1 text-xs text-zinc-500">
-                    Sent to {prompt.email}
-                  </Text>
+                  <Text style={{ color: t.ink.muted, fontSize: 12 }}>Sent to {prompt.email}</Text>
                 </View>
 
-                <View className="gap-3">
-                  <Input
-                    value={otp}
-                    onChangeText={setOtp}
-                    placeholder="6-digit code"
-                    placeholderTextColor="#71717a"
-                    keyboardType="number-pad"
-                    maxLength={6}
-                    className="rounded-xl border border-white/10 bg-zinc-950/60 px-4 py-3 text-center text-lg tracking-[8px] text-zinc-100"
-                  />
+                <AuthField
+                  value={otp}
+                  onChangeText={setOtp}
+                  placeholder="6-digit code"
+                  accessibilityLabel="Verification code"
+                  keyboardType="number-pad"
+                  textContentType="oneTimeCode"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  returnKeyType="go"
+                  onSubmitEditing={handleVerifyOtp}
+                  inputStyle={{ textAlign: "center", fontSize: 22, letterSpacing: 8 }}
+                />
 
-                  {info && (
-                    <Text className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
-                      {info}
-                    </Text>
-                  )}
-                  {error && (
-                    <Text className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400">
-                      {error}
-                    </Text>
-                  )}
+                {info && <Notice tone="info" text={info} />}
+                {error && <Notice tone="error" text={error} />}
 
-                  <GradientButton
-                    label="Verify & sign in"
-                    onPress={handleVerifyOtp}
-                    loading={verifying}
-                  />
+                <GradientButton label="Verify & sign in" onPress={handleVerifyOtp} loading={verifying} />
 
-                  <Pressable onPress={handleResend} className="items-center pt-1">
-                    <Text className="text-xs text-zinc-400">Resend code</Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => {
-                      setPrompt(null);
-                      setError(null);
-                      setInfo(null);
-                      setMode("login");
-                    }}
-                    className="items-center"
-                  >
-                    <Text className="text-xs text-zinc-500">← Back to sign in</Text>
-                  </Pressable>
-                </View>
-              </View>
+                <TextLink label="Resend code" onPress={handleResend} />
+                <TextLink
+                  label="← Back to sign in"
+                  onPress={() => {
+                    setPrompt(null);
+                    setError(null);
+                    setInfo(null);
+                    setMode("login");
+                  }}
+                />
+              </>
             ) : (
               <>
-                <View className="mb-6 items-center">
-                  <View className="mb-4 h-12 w-12 items-center justify-center rounded-2xl border border-brand-500/30 bg-brand-500/20">
-                    <Text className="text-xl">💸</Text>
-                  </View>
-                  <Text className="text-2xl font-bold text-zinc-50">
-                    {mode === "login" ? "Welcome back" : "Create account"}
-                  </Text>
-                  <Text className="mt-1 text-sm text-zinc-500">
-                    {mode === "login"
-                      ? "Sign in to continue"
-                      : "Join in seconds"}
-                  </Text>
-                </View>
+                <GlassSegmented
+                  options={[
+                    { id: "login", label: "Sign in" },
+                    { id: "register", label: "Create account" },
+                  ]}
+                  value={mode}
+                  onChange={(m) => {
+                    setMode(m);
+                    setError(null);
+                  }}
+                />
 
-                <View className="mb-5 flex-row gap-1 rounded-xl border border-white/10 bg-zinc-950/40 p-1">
-                  {(["login", "register"] as const).map((m) => (
-                    <Pressable
-                      key={m}
-                      onPress={() => {
-                        setMode(m);
-                        setError(null);
-                      }}
-                      className={`flex-1 rounded-lg py-2 ${
-                        mode === m ? "bg-brand-600" : ""
-                      }`}
-                    >
-                      <Text
-                        className={`text-center text-sm font-medium capitalize ${
-                          mode === m ? "text-white" : "text-zinc-400"
-                        }`}
-                      >
-                        {m}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </View>
-
-                <View className="gap-3">
-                  {mode === "register" && (
-                    <Input
-                      value={name}
-                      onChangeText={setName}
-                      placeholder="Full name"
-                      placeholderTextColor="#71717a"
-                      className="rounded-xl border border-white/10 bg-zinc-950/60 px-4 py-3 text-zinc-100"
-                    />
-                  )}
-                  <Input
-                    value={email}
-                    onChangeText={setEmail}
-                    placeholder="Email"
-                    placeholderTextColor="#71717a"
-                    autoCapitalize="none"
-                    keyboardType="email-address"
-                    className="rounded-xl border border-white/10 bg-zinc-950/60 px-4 py-3 text-zinc-100"
+                {mode === "register" && (
+                  <AuthField
+                    value={name}
+                    onChangeText={setName}
+                    placeholder="Full name"
+                    accessibilityLabel="Full name"
+                    autoComplete="name"
+                    textContentType="name"
+                    returnKeyType="next"
+                    onSubmitEditing={() => emailRef.current?.focus()}
+                    submitBehavior="submit"
                   />
-                  <Input
-                    value={password}
-                    onChangeText={setPassword}
-                    placeholder="Password"
-                    placeholderTextColor="#71717a"
-                    secureTextEntry
-                    className="rounded-xl border border-white/10 bg-zinc-950/60 px-4 py-3 text-zinc-100"
-                  />
+                )}
+                <AuthField
+                  ref={emailRef}
+                  value={email}
+                  onChangeText={setEmail}
+                  placeholder="Email"
+                  accessibilityLabel="Email"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="email-address"
+                  autoComplete="email"
+                  textContentType={mode === "login" ? "username" : "emailAddress"}
+                  returnKeyType="next"
+                  onSubmitEditing={() => passwordRef.current?.focus()}
+                  submitBehavior="submit"
+                />
+                <AuthField
+                  ref={passwordRef}
+                  value={password}
+                  onChangeText={setPassword}
+                  placeholder="Password"
+                  accessibilityLabel="Password"
+                  secure
+                  autoComplete={mode === "login" ? "current-password" : "new-password"}
+                  textContentType={mode === "login" ? "password" : "newPassword"}
+                  returnKeyType="go"
+                  onSubmitEditing={handleSubmit}
+                />
 
-                  {error && (
-                    <Text className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400">
-                      {error}
-                    </Text>
-                  )}
+                {error && <Notice tone="error" text={error} />}
 
-                  <View className="mt-1">
-                    <GradientButton
-                      label={mode === "login" ? "Sign in" : "Create account"}
-                      onPress={handleSubmit}
-                      loading={loading}
-                    />
-                  </View>
+                <GradientButton
+                  label={mode === "login" ? "Sign in" : "Create account"}
+                  onPress={handleSubmit}
+                  loading={loading}
+                />
 
-                  {mode === "login" && (
-                    <Pressable
-                      onPress={() => router.push("/forgot-password")}
-                      className="items-center pt-1"
-                    >
-                      <Text className="text-xs text-zinc-500">
-                        Forgot password?
-                      </Text>
-                    </Pressable>
-                  )}
-                </View>
+                {mode === "login" && (
+                  <TextLink label="Forgot password?" onPress={() => router.push("/forgot-password")} />
+                )}
               </>
             )}
-            </View>
-          </Animated.View>
+          </Glass>
+        </Animated.View>
       </KeyboardAwareScreen>
     </View>
   );
 }
+
+/** The brand mark over the auth card: a lit gradient tile, the name, a line. */
+export function AuthBrand({ subtitle, emoji = "💸" }: { subtitle: string; emoji?: string }) {
+  const t = useTheme();
+  return (
+    <View style={{ alignItems: "center", gap: 10 }}>
+      <View style={styles.brandGlow}>
+        <View style={styles.brandTile}>
+          <LinearGradient
+            colors={t.brandGradient}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={StyleSheet.absoluteFill}
+          />
+          <LinearGradient
+            colors={["rgba(255,255,255,0.4)", "rgba(255,255,255,0)"]}
+            locations={[0, 0.55]}
+            style={StyleSheet.absoluteFill}
+          />
+          <Text accessibilityElementsHidden importantForAccessibility="no" style={{ fontSize: 30 }}>
+            {emoji}
+          </Text>
+        </View>
+      </View>
+      <Text accessibilityRole="header" style={{ color: t.ink.primary, fontSize: 30, fontWeight: "800", letterSpacing: -0.5 }}>
+        Splitzy
+      </Text>
+      <Text style={{ color: t.ink.secondary, fontSize: 15, textAlign: "center" }}>{subtitle}</Text>
+    </View>
+  );
+}
+
+/**
+ * A glass text field for the auth screens. `secure` adds a Show / Hide
+ * toggle; the typed colour is pinned in style (NativeWind skips it on Android).
+ */
+export function AuthField({
+  secure,
+  inputStyle,
+  ref,
+  ...props
+}: Omit<TextInputProps, "style"> & {
+  secure?: boolean;
+  inputStyle?: TextInputProps["style"];
+  ref?: Ref<TextInputInstance>;
+}) {
+  const t = useTheme();
+  const [hidden, setHidden] = useState(true);
+  return (
+    <View
+      style={[
+        styles.field,
+        { backgroundColor: t.glass.fill, borderColor: t.glass.stroke, borderTopColor: t.glass.rim },
+      ]}
+    >
+      <TextInput
+        ref={ref}
+        selectionColor={t.accent.indigo}
+        keyboardAppearance={t.scheme}
+        placeholderTextColor={t.ink.placeholder}
+        secureTextEntry={secure ? hidden : props.secureTextEntry}
+        {...props}
+        style={[{ flex: 1, color: t.ink.primary, fontSize: 16, paddingVertical: 12 }, inputStyle]}
+      />
+      {secure && (
+        <Pressable
+          onPress={() => {
+            haptic.select();
+            setHidden((h) => !h);
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={hidden ? "Show password" : "Hide password"}
+          hitSlop={8}
+          style={{ minHeight: 44, justifyContent: "center", paddingLeft: 10 }}
+        >
+          <Text style={{ color: t.accent.violet, fontSize: 13, fontWeight: "700" }}>
+            {hidden ? "Show" : "Hide"}
+          </Text>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+/** A tinted banner: rose for errors (announced), mint for good news. */
+export function Notice({ tone, text }: { tone: "error" | "info"; text: string }) {
+  const t = useTheme();
+  const color = tone === "error" ? t.accent.rose : t.money.owed;
+  // Android reads the live region by itself; VoiceOver has to be told.
+  useEffect(() => {
+    if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(text);
+  }, [text]);
+  return (
+    <View
+      accessibilityRole={tone === "error" ? "alert" : undefined}
+      accessibilityLiveRegion="polite"
+      style={[styles.notice, { borderColor: `${color}55`, backgroundColor: `${color}1a` }]}
+    >
+      <Text style={{ color, fontSize: 13, fontWeight: "600" }}>{text}</Text>
+    </View>
+  );
+}
+
+/** A quiet text button with a full 44pt target. */
+export function TextLink({ label, onPress }: { label: string; onPress: () => void }) {
+  const t = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      style={({ pressed }) => [styles.textLink, { opacity: pressed ? 0.6 : 1 }]}
+    >
+      <Text style={{ color: t.ink.secondary, fontSize: 14, fontWeight: "600" }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  cardTitle: { fontSize: 20, fontWeight: "800", textAlign: "center" },
+  // The glow sits on a wrapper: iOS clips a shadow on a view that clips its content.
+  brandGlow: {
+    borderRadius: 22,
+    shadowColor: "#7c3aed",
+    shadowOpacity: 0.5,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 8,
+  },
+  brandTile: {
+    width: 68,
+    height: 68,
+    borderRadius: 22,
+    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  field: {
+    flexDirection: "row",
+    alignItems: "center",
+    minHeight: 50,
+    paddingHorizontal: 16,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth * 2,
+  },
+  notice: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth * 2,
+  },
+  textLink: { minHeight: 44, alignItems: "center", justifyContent: "center" },
+});

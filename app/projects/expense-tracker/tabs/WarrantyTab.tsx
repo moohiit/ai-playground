@@ -1,10 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { cn, localISODate } from "../../../../lib/utils";
 import { useAuth } from "../../../../lib/authContext";
 import { formatDay } from "../../../../lib/utils";
 import { showAlert, confirmDialog } from "../dialog";
+import { EmptyState, RowMenu, SkeletonList } from "../ui";
+import {
+  ActionButton,
+  FormPanel,
+  ListLabel,
+  TabHeader,
+} from "../components/tabs/TabChrome";
 
 type WarrantyEntry = {
   _id: string;
@@ -41,7 +48,7 @@ const EMPTY: Omit<
 };
 
 const inputCls =
-  "w-full rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-200 placeholder:text-zinc-600 focus:border-brand-500 focus:outline-none";
+  "w-full min-h-[44px] rounded-xl border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-200 placeholder:text-zinc-500 focus:border-brand-500 focus:outline-none";
 
 export function WarrantyTab() {
   const { authFetch } = useAuth();
@@ -111,18 +118,30 @@ export function WarrantyTab() {
   async function handleImport(expenseId: string) {
     if (importingId) return;
     setImportingId(expenseId);
-    const res = await authFetch(
-      "/api/projects/expense-tracker/warranty/from-expense",
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ expenseId }),
-      }
-    );
+    let res: Response;
+    try {
+      res = await authFetch(
+        "/api/projects/expense-tracker/warranty/from-expense",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ expenseId }),
+        }
+      );
+    } catch {
+      setImportingId(null);
+      showAlert("Network error — nothing was imported.");
+      return;
+    }
     const data = await res.json().catch(() => ({}));
     setImportingId(null);
     if (res.ok) {
-      showAlert(`Imported ${data.created} item(s)${data.skipped ? ` (${data.skipped} already tracked)` : ""}`);
+      showAlert(
+        `Added ${data.created} ${data.created === 1 ? "item" : "items"}${
+          data.skipped ? ` (${data.skipped} already tracked)` : ""
+        }.`,
+        "Imported"
+      );
       setShowImport(false);
       load();
     } else {
@@ -131,7 +150,7 @@ export function WarrantyTab() {
   }
 
   async function remove(id: string) {
-    if (!await confirmDialog("Delete this entry?")) return;
+    if (!await confirmDialog("Stop tracking this item? Its dates and notes are removed.")) return;
     await authFetch(`/api/projects/expense-tracker/warranty/${id}`, {
       method: "DELETE",
     });
@@ -147,162 +166,193 @@ export function WarrantyTab() {
   );
   const rest = items.filter((w) => !needsAttention.includes(w));
 
+  function openAdd() {
+    setShowImport(false);
+    setShowAdd(true);
+  }
+  function openImport() {
+    setShowAdd(false);
+    setShowImport(true);
+  }
+
   return (
     <div className="flex flex-col gap-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold text-zinc-100">
-            Warranties & Returns
-          </h2>
-          <p className="mt-0.5 text-sm text-zinc-500">
-            Track return windows and warranty periods for your purchases.
-          </p>
-        </div>
-        <div className="flex gap-2">
-          {receipts.length > 0 && (
-            <button
-              onClick={() => setShowImport((v) => !v)}
-              className="rounded-lg border border-zinc-700 bg-zinc-800/60 px-3 py-2 text-sm font-medium text-zinc-300 hover:bg-zinc-800"
-            >
-              📥 From receipt
-            </button>
-          )}
-          <button
-            onClick={() => setShowAdd((v) => !v)}
-            className="rounded-lg border border-brand-500/40 bg-brand-500/15 px-4 py-2 text-sm font-semibold text-brand-300 hover:bg-brand-500/25"
-          >
-            + Add item
-          </button>
-        </div>
-      </div>
-
-      {/* Import from receipt panel */}
-      {showImport && (
-        <div className="rounded-xl border border-zinc-700/60 bg-zinc-900/50 p-4">
-          <p className="mb-3 text-sm font-medium text-zinc-300">
-            Recent scanned receipts — click to import all line items:
-          </p>
-          <div className="flex flex-col gap-2">
-            {receipts.map((r) => (
-              <div
-                key={r._id}
-                className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/40 px-4 py-2.5"
+      <TabHeader
+        title="Warranties & returns"
+        subtitle="Never miss a return window or a warranty claim — we'll flag what's running out."
+        actions={
+          <>
+            {receipts.length > 0 && (
+              <ActionButton
+                variant="glass"
+                onClick={() => (showImport ? setShowImport(false) : openImport())}
+                aria-expanded={showImport}
               >
-                <div>
-                  <p className="text-sm font-medium text-zinc-200">
-                    {r.description}
-                  </p>
-                  <p className="text-xs text-zinc-500">
-                    {formatDay(r.date)} ·{" "}
-                    {r.itemNames.join(", ")}
+                <span aria-hidden="true">📥</span> From a receipt
+              </ActionButton>
+            )}
+            <ActionButton
+              onClick={() => (showAdd ? setShowAdd(false) : openAdd())}
+              aria-expanded={showAdd}
+            >
+              <span aria-hidden="true">+</span> Add item
+            </ActionButton>
+          </>
+        }
+      />
+
+      {showImport && (
+        <FormPanel title="Import from a receipt" onClose={() => setShowImport(false)}>
+          <p className="mb-3 text-sm text-zinc-400">
+            Pick a scanned receipt and we'll add each item on it.
+          </p>
+          <ul className="flex flex-col gap-2">
+            {receipts.map((r) => (
+              <li
+                key={r._id}
+                className="flex items-center justify-between gap-3 rounded-xl bg-white/[0.04] px-4 py-2.5"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium text-zinc-200">{r.description}</p>
+                  <p className="truncate text-xs text-zinc-400">
+                    {formatDay(r.date)} · {r.itemNames.join(", ")}
                   </p>
                 </div>
-                <button
+                <ActionButton
+                  variant="glass"
                   onClick={() => handleImport(r._id)}
-                  disabled={importingId === r._id}
-                  className="shrink-0 rounded-lg border border-brand-500/40 bg-brand-500/15 px-3 py-1.5 text-xs font-semibold text-brand-300 hover:bg-brand-500/25 disabled:opacity-50"
+                  disabled={importingId !== null}
+                  className="shrink-0 px-3 text-xs"
+                  aria-label={`Import ${r.itemCount} ${r.itemCount === 1 ? "item" : "items"} from ${r.description}`}
                 >
-                  {importingId === r._id ? "…" : `Import ${r.itemCount}`}
-                </button>
-              </div>
+                  {importingId === r._id ? "Importing…" : `Import ${r.itemCount}`}
+                </ActionButton>
+              </li>
             ))}
-          </div>
-        </div>
+          </ul>
+        </FormPanel>
       )}
 
-      {/* Add form */}
       {showAdd && (
-        <div className="rounded-xl border border-zinc-700/60 bg-zinc-900/50 p-5">
-          <h3 className="mb-4 text-sm font-semibold text-zinc-200">
-            New warranty entry
-          </h3>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Item name *">
-              <input
-                value={form.label}
-                onChange={(e) => setForm((f) => ({ ...f, label: e.target.value }))}
-                placeholder="e.g. iPhone case, Laptop"
-                className={inputCls}
-              />
-            </Field>
-            <Field label="Purchase date *">
-              <input
-                type="date"
-                value={form.purchaseDate}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, purchaseDate: e.target.value }))
-                }
-                className={inputCls}
-              />
-            </Field>
-            <Field label="Return by (optional)">
-              <input
-                type="date"
-                value={form.returnByDate ?? ""}
-                onChange={(e) =>
-                  setForm((f) => ({
-                    ...f,
-                    returnByDate: e.target.value || null,
-                  }))
-                }
-                className={inputCls}
-              />
-            </Field>
-            <Field label="Warranty expires (optional)">
-              <input
-                type="date"
-                value={form.warrantyExpiresAt ?? ""}
-                onChange={(e) =>
-                  setForm((f) => ({
-                    ...f,
-                    warrantyExpiresAt: e.target.value || null,
-                  }))
-                }
-                className={inputCls}
-              />
-            </Field>
-            <Field label="Notes" className="sm:col-span-2">
-              <input
-                value={form.notes}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, notes: e.target.value }))
-                }
-                placeholder="Store, serial number, etc."
-                className={inputCls}
-              />
-            </Field>
-          </div>
-          <div className="mt-4 flex gap-2">
-            <button
-              onClick={handleAdd}
-              disabled={!form.label.trim()}
-              className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-500 disabled:opacity-40"
-            >
-              Save
-            </button>
-            <button
-              onClick={() => {
-                setShowAdd(false);
-                setForm({ ...EMPTY });
-              }}
-              className="rounded-lg border border-zinc-700 px-4 py-2 text-sm text-zinc-400 hover:bg-zinc-800"
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
+        <FormPanel
+          title="New item"
+          onClose={() => {
+            setShowAdd(false);
+            setForm({ ...EMPTY });
+          }}
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleAdd();
+            }}
+          >
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Item name">
+                {(id) => (
+                  <input
+                    id={id}
+                    required
+                    value={form.label}
+                    onChange={(e) => setForm((f) => ({ ...f, label: e.target.value }))}
+                    placeholder="e.g. Laptop, Mixer grinder"
+                    className={inputCls}
+                  />
+                )}
+              </Field>
+              <Field label="Bought on">
+                {(id) => (
+                  <input
+                    id={id}
+                    type="date"
+                    required
+                    value={form.purchaseDate}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, purchaseDate: e.target.value }))
+                    }
+                    className={inputCls}
+                  />
+                )}
+              </Field>
+              <Field label="Return by (optional)">
+                {(id) => (
+                  <input
+                    id={id}
+                    type="date"
+                    value={form.returnByDate ?? ""}
+                    onChange={(e) =>
+                      setForm((f) => ({
+                        ...f,
+                        returnByDate: e.target.value || null,
+                      }))
+                    }
+                    className={inputCls}
+                  />
+                )}
+              </Field>
+              <Field label="Warranty ends (optional)">
+                {(id) => (
+                  <input
+                    id={id}
+                    type="date"
+                    value={form.warrantyExpiresAt ?? ""}
+                    onChange={(e) =>
+                      setForm((f) => ({
+                        ...f,
+                        warrantyExpiresAt: e.target.value || null,
+                      }))
+                    }
+                    className={inputCls}
+                  />
+                )}
+              </Field>
+              <Field label="Notes" className="sm:col-span-2">
+                {(id) => (
+                  <input
+                    id={id}
+                    value={form.notes}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, notes: e.target.value }))
+                    }
+                    placeholder="Store, serial number, invoice no."
+                    className={inputCls}
+                  />
+                )}
+              </Field>
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <ActionButton
+                variant="glass"
+                onClick={() => {
+                  setShowAdd(false);
+                  setForm({ ...EMPTY });
+                }}
+              >
+                Cancel
+              </ActionButton>
+              <ActionButton type="submit" disabled={!form.label.trim() || savingAdd}>
+                {savingAdd ? "Saving…" : "Save item"}
+              </ActionButton>
+            </div>
+          </form>
+        </FormPanel>
       )}
 
       {loading ? (
-        <p className="text-sm text-zinc-500">Loading…</p>
+        <SkeletonList rows={3} label="Loading warranties" />
       ) : items.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-zinc-700/60 py-12 text-center">
-          <p className="text-4xl">🛡️</p>
-          <p className="mt-3 text-sm text-zinc-400">No warranty entries yet.</p>
-          <p className="mt-1 text-xs text-zinc-600">
-            Add items manually or import from a scanned receipt.
-          </p>
+        <div className="glass rounded-[28px]">
+          <EmptyState
+            icon="🛡️"
+            title="Nothing tracked yet"
+            text="Add a purchase and we'll remind you before its return window or warranty runs out."
+            action={showAdd ? undefined : { label: "Add an item", onClick: openAdd }}
+            secondaryAction={
+              receipts.length > 0 && !showImport
+                ? { label: "Import from a receipt", onClick: openImport }
+                : undefined
+            }
+          />
         </div>
       ) : (
         <>
@@ -314,7 +364,7 @@ export function WarrantyTab() {
             </Section>
           )}
           {rest.length > 0 && (
-            <Section title={needsAttention.length > 0 ? "All active" : undefined}>
+            <Section title={needsAttention.length > 0 ? "All good" : undefined}>
               {rest.map((w) => (
                 <WarrantyCard key={w._id} w={w} onDelete={() => remove(w._id)} />
               ))}
@@ -334,14 +384,10 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <div>
-      {title && (
-        <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-zinc-500">
-          {title}
-        </p>
-      )}
-      <div className="flex flex-col gap-3">{children}</div>
-    </div>
+    <section className="flex flex-col gap-3">
+      {title && <ListLabel>{title}</ListLabel>}
+      <ul className="flex flex-col gap-3">{children}</ul>
+    </section>
   );
 }
 
@@ -352,48 +398,57 @@ function WarrantyCard({
   w: WarrantyEntry;
   onDelete: () => void;
 }) {
+  const urgent =
+    w.returnStatus === "missed-return" ||
+    w.warrantyStatus === "warranty-expired" ||
+    w.returnStatus === "return-soon" ||
+    w.warrantyStatus === "warranty-soon";
   return (
-    <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/40 p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex-1 min-w-0">
-          <p className="font-medium text-zinc-100">{w.label}</p>
-          <p className="text-xs text-zinc-500">
-            Purchased {formatDay(w.purchaseDate)}
+    <li className="glass rounded-2xl py-3 pl-4 pr-2">
+      <div className="flex items-start gap-3">
+        <span
+          aria-hidden="true"
+          className="mt-0.5 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[13px] bg-white/[0.07] text-xl shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]"
+        >
+          {urgent ? "⏳" : "🛡️"}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-medium text-zinc-100">{w.label}</p>
+          <p className="truncate text-xs text-zinc-400">
+            Bought {formatDay(w.purchaseDate)}
             {w.notes ? ` · ${w.notes}` : ""}
           </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {w.returnByDate && (
+              <Badge
+                label="Return by"
+                date={w.returnByDate}
+                days={w.daysUntilReturn}
+                status={w.returnStatus}
+              />
+            )}
+            {w.warrantyExpiresAt && (
+              <Badge
+                label="Warranty"
+                date={w.warrantyExpiresAt}
+                days={w.daysUntilWarranty}
+                status={w.warrantyStatus}
+              />
+            )}
+            {!w.returnByDate && !w.warrantyExpiresAt && (
+              <span className="rounded-full bg-white/[0.06] px-2.5 py-0.5 text-xs text-zinc-400">
+                No dates set
+              </span>
+            )}
+          </div>
         </div>
-        <button
-          onClick={onDelete}
-          className="shrink-0 text-xs text-zinc-600 hover:text-red-400"
-        >
-          Delete
-        </button>
+        <RowMenu
+          label={`Actions for ${w.label}`}
+          title={w.label}
+          items={[{ label: "Stop tracking", icon: "🗑️", destructive: true, onSelect: onDelete }]}
+        />
       </div>
-
-      <div className="mt-3 flex flex-wrap gap-2">
-        {w.returnByDate && (
-          <Badge
-            label="Return by"
-            date={w.returnByDate}
-            days={w.daysUntilReturn}
-            status={w.returnStatus}
-          />
-        )}
-        {w.warrantyExpiresAt && (
-          <Badge
-            label="Warranty"
-            date={w.warrantyExpiresAt}
-            days={w.daysUntilWarranty}
-            status={w.warrantyStatus}
-          />
-        )}
-        {!w.returnByDate && !w.warrantyExpiresAt && (
-          <span className="rounded-full border border-zinc-700/50 bg-zinc-800/50 px-2.5 py-0.5 text-xs text-zinc-500">
-            No dates set
-          </span>
-        )}
-      </div>
-    </div>
+    </li>
   );
 }
 
@@ -410,24 +465,25 @@ function Badge({
 }) {
   const colors =
     status === "missed-return" || status === "warranty-expired"
-      ? "border-red-500/40 bg-red-500/10 text-red-400"
+      ? "bg-[#ff6b8a]/15 text-[#ff9fb4]"
       : status === "return-soon" || status === "warranty-soon"
-      ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
-      : "border-emerald-500/30 bg-emerald-500/8 text-emerald-400";
+      ? "bg-amber-400/15 text-amber-200"
+      : "bg-[#5cf2b5]/10 text-[#5cf2b5]";
 
+  const plural = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
   const countdown =
     days === null
       ? ""
       : days < 0
-      ? ` · expired ${Math.abs(days)}d ago`
+      ? ` · ended ${plural(Math.abs(days))} ago`
       : days === 0
-      ? " · today!"
-      : ` · ${days}d left`;
+      ? " · last day today"
+      : ` · ${plural(days)} left`;
 
   return (
     <span
       className={cn(
-        "rounded-full border px-2.5 py-0.5 text-xs font-medium",
+        "rounded-full px-2.5 py-1 text-xs font-medium",
         colors
       )}
     >
@@ -442,15 +498,16 @@ function Field({
   className,
 }: {
   label: string;
-  children: React.ReactNode;
+  children: (id: string) => React.ReactNode;
   className?: string;
 }) {
+  const id = useId();
   return (
     <div className={cn("flex flex-col gap-1.5", className)}>
-      <label className="text-xs font-medium uppercase tracking-wide text-zinc-500">
+      <label htmlFor={id} className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
         {label}
       </label>
-      {children}
+      {children(id)}
     </div>
   );
 }

@@ -1,11 +1,16 @@
 import { Text, View } from "react-native";
-import Animated, { FadeInDown } from "react-native-reanimated";
+import Animated, { FadeInDown, useReducedMotion } from "react-native-reanimated";
 import type { Summary } from "../lib/types";
 import { Donut } from "./Donut";
 import { BarChart, LineChart } from "./SvgCharts";
 import { categoryColor, personalVsGroupSlices } from "../lib/colors";
 import { formatMoney } from "../lib/currency";
 import { formatDay } from "../lib/dates";
+import { headlineMoney } from "../lib/format";
+import { theme, useTheme } from "../lib/theme";
+import { Avatar } from "./Avatar";
+import { CategoryBadge } from "./CategoryBadge";
+import { ProgressBar } from "./screens/ProgressBar";
 
 import { Glass } from "./glass";
 const MONTHS = [
@@ -13,6 +18,7 @@ const MONTHS = [
   "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const DOW_LONG = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 /**
  * Shared report renderer — stat tiles + SVG charts + tables.
@@ -25,7 +31,9 @@ export function ReportBody({
   summary: Summary;
   baseCurrency?: string;
 }) {
+  const theme = useTheme();
   const fmt = (n: number) => formatMoney(n, baseCurrency);
+  const big = (n: number) => headlineMoney(n, baseCurrency);
 
   const maxGroup = Math.max(...(summary.byGroup?.map((g) => g.total) ?? [0]), 1);
   const maxPayer = Math.max(...(summary.topPayers?.map((p) => p.total) ?? [0]), 1);
@@ -35,7 +43,12 @@ export function ReportBody({
   const dowData = (summary.byDayOfWeek ?? []).map((x) => ({
     label: DOW[x.day],
     value: x.total,
+    day: x.day,
   }));
+  const busiestDay = dowData.reduce<(typeof dowData)[number] | null>(
+    (best, d) => (d.value > (best?.value ?? 0) ? d : best),
+    null
+  );
   const monthData = (summary.byMonth ?? []).map((m) => ({
     label: `${MONTHS[m.month - 1]} '${String(m.year).slice(2)}`,
     value: m.total,
@@ -45,67 +58,81 @@ export function ReportBody({
     month: m.month,
   }));
   const maxMonth = Math.max(...monthData.map((m) => m.value), 1);
+  const net = summary.netAmount ?? 0;
+  const topCategory = summary.byCategory[0];
 
   return (
     <>
       {/* ── Stat tiles ── */}
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
-        <Stat label="Total" value={fmt(summary.totalAmount)} hint={`${summary.totalCount} entries`} />
-        <Stat label="My share" value={fmt(summary.myShare)} />
-        <Stat label="Paid by me" value={fmt(summary.paidByMe)} />
-        <Stat label="Paid by others" value={fmt(summary.paidByOthers)} />
+        <Stat label="Total spent" value={big(summary.totalAmount)} hint={`${summary.totalCount} ${summary.totalCount === 1 ? "entry" : "entries"}`} tone={theme.accent.violet} />
+        <Stat label="My share" value={big(summary.myShare)} tone={theme.accent.cyan} />
+        <Stat label="Paid by me" value={big(summary.paidByMe)} />
+        <Stat label="Paid by others" value={big(summary.paidByOthers)} />
         <Stat
           label="Avg / day"
-          value={fmt(summary.averagePerDay)}
-          mine={fmt(summary.myAveragePerDay ?? 0)}
-          hint={`${summary.daysCovered} days`}
+          value={big(summary.averagePerDay)}
+          mine={big(summary.myAveragePerDay ?? 0)}
+          hint={`over ${summary.daysCovered} ${summary.daysCovered === 1 ? "day" : "days"}`}
         />
         <Stat
-          label="Avg / txn"
-          value={fmt(summary.averagePerTransaction)}
-          mine={fmt(summary.myAveragePerTransaction ?? 0)}
-          hint={`${summary.myCount ?? 0} of ${summary.totalCount} include me`}
+          label="Avg / entry"
+          value={big(summary.averagePerTransaction)}
+          mine={big(summary.myAveragePerTransaction ?? 0)}
+          hint={`${summary.myCount ?? 0} of ${summary.totalCount} include you`}
         />
         {(summary.incomeAmount ?? 0) > 0 && (
           <>
-            <Stat label="Income" value={fmt(summary.incomeAmount)} hint={`${summary.incomeCount ?? 0} entries`} accent="emerald" />
-            <Stat label="Net flow" value={fmt(summary.netAmount ?? 0)} accent="emerald" />
+            <Stat label="Income" value={big(summary.incomeAmount)} hint={`${summary.incomeCount ?? 0} entries`} tone={theme.money.owed} money="owed" />
+            <Stat
+              label="Net flow"
+              value={`${net > 0 ? "+" : ""}${big(net)}`}
+              hint={net >= 0 ? "You kept more than you spent" : "Spent more than came in"}
+              tone={net >= 0 ? theme.money.owed : theme.money.owe}
+              money={net >= 0 ? "owed" : "owe"}
+            />
           </>
         )}
       </View>
 
       {/* ── Largest expense ── */}
       {summary.largest && (
-        <Panel title="Largest expense">
-          <View className="flex-row items-center justify-between">
-            <Text className="flex-1 font-medium text-zinc-100" numberOfLines={1}>
-              {summary.largest.description}
+        <Panel title="Biggest single spend">
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+            <CategoryBadge category={summary.largest.category} size="md" />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text numberOfLines={1} style={{ color: theme.ink.primary, fontSize: 15, fontWeight: "600" }}>
+                {summary.largest.description}
+              </Text>
+              <Text numberOfLines={1} style={{ color: theme.ink.muted, fontSize: 12, marginTop: 2 }}>
+                {summary.largest.category} · {summary.largest.paidBy} · {formatDay(summary.largest.date)}
+              </Text>
+            </View>
+            <Text style={{ color: theme.ink.primary, fontSize: 15, fontWeight: "700" }}>
+              {fmt(summary.largest.amount)}
             </Text>
-            <Text className="font-semibold text-zinc-100">{fmt(summary.largest.amount)}</Text>
           </View>
-          <Text className="mt-0.5 text-xs text-zinc-500">
-            {summary.largest.category} · {summary.largest.paidBy} ·{" "}
-            {formatDay(summary.largest.date)}
-          </Text>
         </Panel>
       )}
 
       {/* ── Top payers (group reports) ── */}
       {hasPayers && (
-        <Panel title="Top payers in this group">
-          <View className="gap-2.5">
+        <Panel title="Who paid the most">
+          <View style={{ gap: 14 }}>
             {summary.topPayers!.map((p) => (
-              <View key={p.id}>
-                <View className="flex-row justify-between">
-                  <Text className="text-xs text-zinc-300">
-                    {p.name} <Text className="text-zinc-600">({p.count})</Text>
-                  </Text>
-                  <Text className="text-xs text-zinc-300">
-                    {fmt(p.total)} ·{" "}
-                    {((p.total / (summary.totalAmount || 1)) * 100).toFixed(0)}%
-                  </Text>
+              <View key={p.id} style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+                <Avatar name={p.name} seed={p.id} size="sm" decorative />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+                    <Text numberOfLines={1} style={{ flexShrink: 1, color: theme.ink.primary, fontSize: 13, fontWeight: "600" }}>
+                      {p.name} <Text style={{ color: theme.ink.muted, fontWeight: "400" }}>· {p.count}</Text>
+                    </Text>
+                    <Text style={{ color: theme.ink.secondary, fontSize: 13 }}>
+                      {fmt(p.total)} · {((p.total / (summary.totalAmount || 1)) * 100).toFixed(0)}%
+                    </Text>
+                  </View>
+                  <ProgressBar value={p.total / maxPayer} height={6} style={{ marginTop: 6 }} />
                 </View>
-                <HBar pct={(p.total / maxPayer) * 100} />
               </View>
             ))}
           </View>
@@ -114,12 +141,13 @@ export function ReportBody({
 
       {/* ── Personal vs Group donut ── */}
       {!hasPayers && summary.personalTotal > 0 && summary.groupTotal > 0 && (
-        <Panel title="Personal vs Group">
+        <Panel title="Personal vs group">
           {/* The group slice is split into my share and what the other members
               carry — personal spend is mine by definition. */}
           <DonutWithLegend
             data={personalVsGroupSlices(summary)}
             fmt={fmt}
+            centre={big(summary.personalTotal + summary.groupTotal)}
           />
         </Panel>
       )}
@@ -127,17 +155,19 @@ export function ReportBody({
       {/* ── Top groups ── */}
       {!hasPayers && (summary.byGroup?.length ?? 0) > 0 && (
         <Panel title="Top groups">
-          <View className="gap-2.5">
+          <View style={{ gap: 14 }}>
             {summary.byGroup.map((g) => (
               <View key={g.groupId}>
-                <View className="flex-row justify-between">
-                  <Text className="text-xs text-zinc-300">{g.groupName}</Text>
-                  <Text className="text-xs text-zinc-300">
+                <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+                  <Text numberOfLines={1} style={{ flexShrink: 1, color: theme.ink.primary, fontSize: 13, fontWeight: "600" }}>
+                    {g.groupName}
+                  </Text>
+                  <Text style={{ color: theme.ink.secondary, fontSize: 13 }}>
                     {fmt(g.total)}{" "}
-                    <Text className="text-fuchsia-300">({fmt(g.myShare)})</Text>
+                    <Text style={{ color: theme.accent.pink }}>({fmt(g.myShare)} yours)</Text>
                   </Text>
                 </View>
-                <HBar pct={(g.total / maxGroup) * 100} />
+                <ProgressBar value={g.total / maxGroup} height={6} colors={[theme.accent.indigo, theme.accent.pink]} style={{ marginTop: 6 }} />
               </View>
             ))}
           </View>
@@ -146,20 +176,33 @@ export function ReportBody({
 
       {/* ── Day of week — SVG bar chart ── */}
       {dowData.some((x) => x.value > 0) && (
-        <Panel title="Spending by day of week">
+        <Panel
+          title="Spending by day of week"
+          note={busiestDay ? `${DOW_LONG[busiestDay.day]}s are your biggest spending day.` : undefined}
+        >
           <BarChart
             data={dowData}
             height={170}
-            gradFrom="#22d3ee"
+            gradFrom={theme.accent.cyan}
             gradTo="#0891b2"
             gradId="dow_grad"
+            accessibilityLabel={`Spending by day of week. ${dowData
+              .map((d) => `${DOW_LONG[d.day]} ${fmt(d.value)}`)
+              .join(", ")}`}
           />
         </Panel>
       )}
 
       {/* ── By category donut ── */}
       {summary.byCategory.length > 0 && (
-        <Panel title="By category">
+        <Panel
+          title="Where it went"
+          note={
+            topCategory && summary.totalAmount > 0
+              ? `${topCategory.category} took ${Math.round((topCategory.total / summary.totalAmount) * 100)}% of the total.`
+              : undefined
+          }
+        >
           <DonutWithLegend
             data={summary.byCategory.map((c) => ({
               label: c.category,
@@ -167,6 +210,8 @@ export function ReportBody({
               color: categoryColor(c.category),
             }))}
             fmt={fmt}
+            centre={big(summary.totalAmount)}
+            categories
           />
         </Panel>
       )}
@@ -175,48 +220,49 @@ export function ReportBody({
       {monthData.length > 0 && (
         <Panel title="Monthly trend">
           {monthData.length >= 2 && (
-            <View className="mb-3">
+            <View style={{ marginBottom: 14 }}>
               <LineChart
                 data={monthData}
                 compare={monthData.map((m) => ({ value: m.mine }))}
-                height={80}
+                height={90}
                 color="#a78bfa"
-                compareColor="#34d399"
+                compareColor={theme.money.owed}
                 gradId="month_area"
+                accessibilityLabel={`Monthly trend. ${monthData
+                  .map((m) => `${MONTHS[m.month - 1]} ${m.year}: ${fmt(m.value)}, your share ${fmt(m.mine)}`)
+                  .join("; ")}`}
               />
-              <View className="mt-2 flex-row justify-center gap-4">
+              <View style={{ marginTop: 8, flexDirection: "row", justifyContent: "center", gap: 16 }}>
                 {[
                   { label: "Overall", color: "#a78bfa" },
-                  { label: "My share", color: "#34d399" },
+                  { label: "My share", color: theme.money.owed },
                 ].map((l) => (
-                  <View key={l.label} className="flex-row items-center gap-1.5">
-                    <View
-                      style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: l.color }}
-                    />
-                    <Text className="text-[12px] text-zinc-400">{l.label}</Text>
+                  <View key={l.label} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                    <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: l.color }} />
+                    <Text style={{ color: theme.ink.secondary, fontSize: 12 }}>{l.label}</Text>
                   </View>
                 ))}
               </View>
             </View>
           )}
-          <View className="gap-2.5">
+          <View style={{ gap: 12 }}>
             {monthData.map((m) => (
               <View key={`${m.year}-${m.month}`}>
-                <View className="flex-row justify-between">
-                  <Text className="text-xs text-zinc-400">
+                <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+                  <Text style={{ color: theme.ink.secondary, fontSize: 13 }}>
                     {MONTHS[m.month - 1]} {m.year}
                   </Text>
-                  <Text className="text-xs font-medium text-zinc-200">
+                  <Text style={{ color: theme.ink.primary, fontSize: 13, fontWeight: "600" }}>
                     {fmt(m.value)}{" "}
-                    <Text className="text-zinc-600">({m.count})</Text>
+                    <Text style={{ color: theme.ink.muted, fontWeight: "400" }}>({m.count})</Text>
                     {m.mine > 0 && m.mine < m.value ? (
-                      <Text className="text-emerald-300"> · {fmt(m.mine)} mine</Text>
+                      <Text style={{ color: theme.money.owed, fontWeight: "500" }}> · {fmt(m.mine)} mine</Text>
                     ) : null}
                   </Text>
                 </View>
-                <HBar pct={(m.value / maxMonth) * 100} colorHex="#a78bfa" />
+                <ProgressBar value={m.value / maxMonth} height={6} colors={["#8b7cff", "#a78bfa"]} style={{ marginTop: 6 }} />
                 {m.mine > 0 && m.mine < m.value && (
-                  <HBar pct={(m.mine / maxMonth) * 100} colorHex="#34d399" />
+                  <ProgressBar value={m.mine / maxMonth} height={4} colors={[theme.money.owed, "#34d399"]} style={{ marginTop: 3 }} />
                 )}
               </View>
             ))}
@@ -227,24 +273,35 @@ export function ReportBody({
       {/* ── Category breakdown ── */}
       {summary.byCategory.length > 0 && (
         <Panel title="Category breakdown">
-          <View className="gap-2.5">
+          <View style={{ gap: 14 }}>
             {summary.byCategory.map((c) => {
-              const pct = (c.total / (summary.totalAmount || 1)) * 100;
+              const share = c.total / (summary.totalAmount || 1);
+              const color = categoryColor(c.category);
               return (
-                <View key={c.category}>
-                  <View className="flex-row justify-between">
-                    <Text className="text-xs text-zinc-300">
-                      {c.category}{" "}
-                      <Text className="text-zinc-600">({c.count})</Text>
-                    </Text>
-                    <Text className="text-xs text-zinc-300">
-                      {fmt(c.total)} · {pct.toFixed(1)}%
+                <View
+                  key={c.category}
+                  accessible
+                  accessibilityLabel={`${c.category}, ${fmt(c.total)}, ${(share * 100).toFixed(1)} percent, ${c.count} ${c.count === 1 ? "entry" : "entries"}${
+                    c.myShare > 0 && c.myShare < c.total ? `, ${fmt(c.myShare)} yours` : ""
+                  }`}
+                  style={{ flexDirection: "row", alignItems: "center", gap: 12 }}
+                >
+                  <CategoryBadge category={c.category} size="md" />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+                      <Text numberOfLines={1} style={{ flexShrink: 1, color: theme.ink.primary, fontSize: 13, fontWeight: "600" }}>
+                        {c.category} <Text style={{ color: theme.ink.muted, fontWeight: "400" }}>· {c.count}</Text>
+                      </Text>
+                      <Text style={{ color: theme.ink.primary, fontSize: 13, fontWeight: "600" }}>{fmt(c.total)}</Text>
+                    </View>
+                    <ProgressBar value={share} height={6} colors={[`${color}99`, color]} style={{ marginTop: 6 }} />
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 4 }}>
+                      <Text style={{ color: theme.ink.muted, fontSize: 11 }}>{(share * 100).toFixed(1)}%</Text>
                       {c.myShare > 0 && c.myShare < c.total ? (
-                        <Text className="text-emerald-300"> · {fmt(c.myShare)} mine</Text>
+                        <Text style={{ color: theme.money.owed, fontSize: 11 }}>{fmt(c.myShare)} mine</Text>
                       ) : null}
-                    </Text>
+                    </View>
                   </View>
-                  <HBar pct={pct} colorHex={categoryColor(c.category)} />
                 </View>
               );
             })}
@@ -260,39 +317,63 @@ export function ReportBody({
 function DonutWithLegend({
   data,
   fmt,
+  centre,
+  categories,
 }: {
   data: { label: string; value: number; color: string }[];
   fmt: (n: number) => string;
+  /** The figure in the hole, e.g. the total. */
+  centre?: string;
+  /** Legend rows lead with the category icon rather than a dot. */
+  categories?: boolean;
 }) {
+  const theme = useTheme();
   const slices = data.filter((d) => d.value > 0);
-  if (slices.length === 0) return <Text className="text-xs text-zinc-500">No data</Text>;
+  if (slices.length === 0) {
+    return <Text style={{ color: theme.ink.muted, fontSize: 12 }}>Nothing to chart yet</Text>;
+  }
+  const total = slices.reduce((s, d) => s + d.value, 0) || 1;
   return (
-    <View className="items-center gap-4">
-      <Donut data={slices.map((d) => ({ value: d.value, color: d.color }))} />
-      <View className="w-full flex-row flex-wrap justify-center gap-x-4 gap-y-1.5">
+    <View style={{ alignItems: "center", gap: 16 }}>
+      <Donut data={slices.map((d) => ({ value: d.value, color: d.color }))}>
+        {centre ? (
+          <View style={{ alignItems: "center" }}>
+            <Text style={{ color: theme.ink.muted, fontSize: 11, fontWeight: "600" }}>Total</Text>
+            <Text
+              adjustsFontSizeToFit
+              numberOfLines={1}
+              style={{ color: theme.ink.primary, fontSize: 18, fontWeight: "800", maxWidth: 110 }}
+            >
+              {centre}
+            </Text>
+          </View>
+        ) : null}
+      </Donut>
+      <View style={{ width: "100%", gap: 8 }}>
         {slices.map((d) => (
-          <View key={d.label} className="flex-row items-center gap-1.5">
-            <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: d.color }} />
-            <Text className="text-xs text-zinc-400">{d.label}</Text>
-            <Text className="text-xs text-zinc-300">{fmt(d.value)}</Text>
+          <View
+            key={d.label}
+            accessible
+            accessibilityLabel={`${d.label}, ${fmt(d.value)}, ${Math.round((d.value / total) * 100)} percent`}
+            style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 28 }}
+          >
+            {categories ? (
+              <CategoryBadge category={d.label} size="sm" />
+            ) : (
+              <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: d.color, marginHorizontal: 9 }} />
+            )}
+            <Text numberOfLines={1} style={{ flex: 1, color: theme.ink.secondary, fontSize: 13 }}>
+              {d.label}
+            </Text>
+            <Text style={{ color: theme.ink.muted, fontSize: 12, minWidth: 34, textAlign: "right" }}>
+              {Math.round((d.value / total) * 100)}%
+            </Text>
+            <Text style={{ color: theme.ink.primary, fontSize: 13, fontWeight: "600", minWidth: 84, textAlign: "right" }}>
+              {fmt(d.value)}
+            </Text>
           </View>
         ))}
       </View>
-    </View>
-  );
-}
-
-function HBar({ pct, colorHex }: { pct: number; colorHex?: string }) {
-  return (
-    <View className="mt-1 h-1.5 overflow-hidden rounded-full bg-zinc-800">
-      <View
-        className={colorHex ? "h-full rounded-full" : "h-full rounded-full bg-brand-500"}
-        style={
-          colorHex
-            ? { width: `${Math.min(100, pct)}%`, backgroundColor: colorHex }
-            : { width: `${Math.min(100, pct)}%` }
-        }
-      />
     </View>
   );
 }
@@ -302,46 +383,84 @@ function Stat({
   value,
   mine,
   hint,
-  accent,
+  tone,
+  money,
 }: {
   label: string;
   value: string;
   // The same figure restricted to the viewer's own share, shown beneath.
   mine?: string;
   hint?: string;
-  accent?: "emerald";
+  /** A soft wash through the tile. */
+  tone?: string;
+  /** Colours the figure as money coming in or going out. */
+  money?: "owed" | "owe";
 }) {
+  const theme = useTheme();
   return (
-    <View
-      className={`rounded-2xl border p-4 ${
-        accent === "emerald"
-          ? "border-emerald-500/30 bg-emerald-500/[0.06]"
-          : "border-white/10 bg-white/[0.04]"
-      }`}
-      style={{ flexBasis: "47%", flexGrow: 1 }}
+    <Glass
+      radius={theme.radius.lg}
+      tint={tone ? `${tone}14` : undefined}
+      style={{ flexBasis: "47%", flexGrow: 1, padding: 16 }}
     >
-      <Text className="text-[12px] uppercase tracking-wider text-zinc-500">{label}</Text>
-      <Text className={`mt-1 text-xl font-bold ${accent === "emerald" ? "text-emerald-400" : "text-zinc-50"}`}>
+      <Text
+        style={{
+          color: theme.ink.muted,
+          fontSize: 11,
+          fontWeight: "700",
+          letterSpacing: 0.9,
+          textTransform: "uppercase",
+        }}
+      >
+        {label}
+      </Text>
+      <Text
+        adjustsFontSizeToFit
+        numberOfLines={1}
+        style={{
+          marginTop: 4,
+          fontSize: 22,
+          fontWeight: "800",
+          letterSpacing: -0.3,
+          color: money ? theme.money[money] : theme.ink.primary,
+        }}
+      >
         {value}
       </Text>
       {mine !== undefined && (
-        <View className="mt-1 flex-row items-center gap-1.5">
-          <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: "#34d399" }} />
-          <Text className="text-[13px] font-semibold text-emerald-300">{mine}</Text>
-          <Text className="text-[11px] text-zinc-500">mine</Text>
+        <View style={{ marginTop: 4, flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: theme.money.owed }} />
+          <Text style={{ color: theme.money.owed, fontSize: 13, fontWeight: "700" }}>{mine}</Text>
+          <Text style={{ color: theme.ink.muted, fontSize: 11 }}>mine</Text>
         </View>
       )}
-      {hint && <Text className="mt-0.5 text-[12px] text-zinc-500">{hint}</Text>}
-    </View>
+      {hint && <Text style={{ marginTop: 3, color: theme.ink.muted, fontSize: 12 }}>{hint}</Text>}
+    </Glass>
   );
 }
 
-function Panel({ title, children }: { title: string; children: React.ReactNode }) {
+function Panel({
+  title,
+  note,
+  children,
+}: {
+  title: string;
+  /** A one-line takeaway under the title. */
+  note?: string;
+  children: React.ReactNode;
+}) {
+  const theme = useTheme();
+  const reduce = useReducedMotion();
   return (
-    <Animated.View entering={FadeInDown.duration(350)}>
-      <Glass className="p-4">
-        <Text className="mb-3 text-sm font-semibold text-zinc-100">{title}</Text>
-        {children}
+    <Animated.View entering={reduce ? undefined : FadeInDown.duration(350)}>
+      <Glass radius={theme.radius.lg} style={{ padding: 16 }}>
+        <Text accessibilityRole="header" style={{ color: theme.ink.primary, fontSize: 15, fontWeight: "700" }}>
+          {title}
+        </Text>
+        {note ? (
+          <Text style={{ color: theme.ink.secondary, fontSize: 12, marginTop: 2 }}>{note}</Text>
+        ) : null}
+        <View style={{ marginTop: 14 }}>{children}</View>
       </Glass>
     </Animated.View>
   );

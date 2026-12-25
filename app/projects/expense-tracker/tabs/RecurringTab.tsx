@@ -1,11 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { cn, localISODate } from "../../../../lib/utils";
 import { useAuth } from "../../../../lib/authContext";
 import { CATEGORIES, INCOME_CATEGORIES } from "../../../../modules/expense-tracker/schemas";
 import { SUPPORTED_CURRENCIES, formatMoney } from "../../../../modules/expense-tracker/currencies";
 import { showAlert, confirmDialog } from "../dialog";
+import {
+  CategoryBadge,
+  EmptyState,
+  RowMenu,
+  SkeletonList,
+  categoryIcon,
+  dayLabel,
+  headlineMoney,
+} from "../ui";
+import { ActionButton, FormPanel, TabHeader } from "../components/tabs/TabChrome";
 
 type Rule = {
   _id: string;
@@ -32,6 +42,19 @@ type AccountLite = { _id: string; name: string };
 const fmtDate = (s: string) =>
   new Date(s).toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
+const CADENCE_LABEL: Record<Rule["cadence"], string> = {
+  weekly: "Every week",
+  monthly: "Every month",
+  yearly: "Every year",
+};
+
+// What one occurrence costs per month, to sum rules of mixed cadence.
+const PER_MONTH: Record<Rule["cadence"], number> = {
+  weekly: 52 / 12,
+  monthly: 1,
+  yearly: 1 / 12,
+};
+
 export function RecurringTab() {
   const { authFetch } = useAuth();
   const [rules, setRules] = useState<Rule[]>([]);
@@ -46,10 +69,15 @@ export function RecurringTab() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const res = await authFetch("/api/projects/expense-tracker/recurring");
-    const data = await res.json().catch(() => ({}));
-    setRules(data.recurring ?? []);
-    setLoading(false);
+    try {
+      const res = await authFetch("/api/projects/expense-tracker/recurring");
+      const data = await res.json().catch(() => ({}));
+      setRules(data.recurring ?? []);
+    } catch {
+      // network failure — keep the last list
+    } finally {
+      setLoading(false);
+    }
   }, [authFetch]);
 
   useEffect(() => {
@@ -72,7 +100,7 @@ export function RecurringTab() {
       const res = await authFetch(`/api/projects/expense-tracker/recurring/${id}/post`, { method: "POST" });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        showAlert(data.error ?? "Failed to post");
+        showAlert(data.error ?? "Couldn’t post this bill");
       }
       await load();
     } catch {
@@ -99,7 +127,7 @@ export function RecurringTab() {
   }
   async function remove(id: string) {
     if (busyId) return;
-    if (!await confirmDialog("Delete this recurring rule? Already-posted transactions stay.")) return;
+    if (!await confirmDialog("Delete this recurring bill? Anything it already posted stays.")) return;
     setBusyId(id);
     try {
       await authFetch(`/api/projects/expense-tracker/recurring/${id}`, { method: "DELETE" });
@@ -111,27 +139,67 @@ export function RecurringTab() {
     }
   }
 
-  const dueCount = rules.filter((r) => r.due && !r.autoPost).length;
+  const dueCount = rules.filter((r) => r.due && r.active && !r.autoPost).length;
+  // A monthly figure only when every active bill shares one currency — there
+  // is no conversion here, and a mixed sum would be made up. Group rules post
+  // the whole bill, not the user's share, so they stay out of it.
+  const activeBills = rules.filter(
+    (r) => r.active && r.template.direction === "expense" && !r.groupName
+  );
+  const billCurrencies = new Set(activeBills.map((r) => r.template.currency));
+  const monthlyBills =
+    activeBills.length > 0 && billCurrencies.size === 1
+      ? {
+          total: activeBills.reduce((s, r) => s + r.template.amount * PER_MONTH[r.cadence], 0),
+          currency: activeBills[0].template.currency,
+        }
+      : null;
+
+  function openAdd() {
+    setEditing(null);
+    setShowAdd(true);
+  }
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold text-zinc-100">Recurring & subscriptions</h2>
-          <p className="mt-0.5 text-sm text-zinc-500">
-            Rent, EMIs, subscriptions — auto-posted daily, or confirm them yourself.
+      <TabHeader
+        title="Recurring & subscriptions"
+        subtitle={
+          <>
+            Rent, EMIs and subscriptions — posted for you, or waiting for a tap.
             {dueCount > 0 && (
-              <span className="ml-1 text-amber-400">{dueCount} due now.</span>
+              <span className="ml-1 font-medium text-amber-300">
+                {dueCount === 1 ? "1 bill is due now." : `${dueCount} bills are due now.`}
+              </span>
             )}
-          </p>
+          </>
+        }
+        actions={
+          <ActionButton
+            onClick={() => (showAdd && !editing ? setShowAdd(false) : openAdd())}
+            aria-expanded={showAdd && !editing}
+          >
+            <span aria-hidden="true">+</span> Add recurring
+          </ActionButton>
+        }
+      />
+
+      {monthlyBills && (
+        <div className="glass flex items-center gap-4 rounded-2xl px-5 py-4">
+          <span aria-hidden="true" className="text-2xl">🔁</span>
+          <div className="min-w-0">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-400">
+              Your bills each month
+            </div>
+            <div className="text-2xl font-semibold tabular-nums tracking-tight text-zinc-50">
+              ≈ {headlineMoney(monthlyBills.total, monthlyBills.currency)}
+            </div>
+          </div>
+          <div className="ml-auto text-right text-xs text-zinc-400">
+            {activeBills.length} active {activeBills.length === 1 ? "bill" : "bills"}
+          </div>
         </div>
-        <button
-          onClick={() => { setEditing(null); setShowAdd((v) => !v); }}
-          className="rounded-lg border border-brand-500/40 bg-brand-500/15 px-4 py-2 text-sm font-semibold text-brand-300 hover:bg-brand-500/25"
-        >
-          + Add recurring
-        </button>
-      </div>
+      )}
 
       {showAdd && (
         <RuleForm
@@ -145,90 +213,113 @@ export function RecurringTab() {
         />
       )}
 
-      {loading ? (
-        <div className="grid gap-3">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className="h-20 animate-pulse rounded-xl border border-zinc-800/60 bg-zinc-900/30" />
-          ))}
-        </div>
+      {loading && rules.length === 0 ? (
+        <SkeletonList rows={4} label="Loading recurring bills" />
       ) : rules.length === 0 ? (
-        <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/40 p-12 text-center text-sm text-zinc-400">
-          No recurring rules yet. Add rent, a subscription, or any repeating bill.
+        <div className="glass rounded-[28px]">
+          <EmptyState
+            icon="🔁"
+            title="No repeating bills yet"
+            text="Add rent, an EMI or a subscription like Netflix once — Splitzy remembers it every week, month or year."
+            action={showAdd ? undefined : { label: "Add a recurring bill", onClick: openAdd }}
+          />
         </div>
       ) : (
-        <div className="grid gap-3">
-          {rules.map((r) => (
-            <div
-              key={r._id}
-              className={cn(
-                "rounded-xl border bg-gradient-to-b from-zinc-900/60 to-zinc-950/40 p-4",
-                !r.active ? "border-zinc-800/60 opacity-60" : r.due ? "border-amber-500/40" : "border-zinc-800/80"
-              )}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold text-zinc-100">{r.template.description}</span>
+        <ul className="flex flex-col gap-3" aria-busy={loading || undefined}>
+          {rules.map((r) => {
+            const income = r.template.direction === "income";
+            const dueNow = r.due && r.active;
+            return (
+              <li
+                key={r._id}
+                className={cn(
+                  "glass flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl py-3 pl-4 pr-2",
+                  !r.active && "opacity-60"
+                )}
+                style={dueNow ? { borderColor: "rgba(251, 191, 36, 0.45)" } : undefined}
+              >
+                <CategoryBadge category={r.template.category} size="md" decorative />
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="truncate font-semibold text-zinc-100">{r.template.description}</span>
                     {r.groupName && (
-                      <span className="rounded-full bg-brand-500/10 px-2 py-0.5 text-[10px] font-medium text-brand-300 ring-1 ring-brand-500/30">
+                      <span className="rounded-full bg-brand-500/15 px-2 py-0.5 text-[10px] font-medium text-brand-300">
                         {r.groupName}
                       </span>
                     )}
-                    {r.template.direction === "income" && (
-                      <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-400 ring-1 ring-emerald-500/30">income</span>
+                    {income && (
+                      <span className="rounded-full bg-[#5cf2b5]/10 px-2 py-0.5 text-[10px] font-medium text-[#5cf2b5]">income</span>
                     )}
                     {r.autoPost && (
-                      <span className="rounded-full bg-brand-500/10 px-2 py-0.5 text-[10px] font-medium text-brand-400 ring-1 ring-brand-500/30">auto</span>
+                      <span className="rounded-full bg-brand-500/15 px-2 py-0.5 text-[10px] font-medium text-brand-300">auto</span>
                     )}
                     {!r.active && (
-                      <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-[10px] font-medium text-zinc-400">paused</span>
+                      <span className="rounded-full bg-white/[0.08] px-2 py-0.5 text-[10px] font-medium text-zinc-300">paused</span>
                     )}
                   </div>
-                  <div className="mt-0.5 text-xs text-zinc-500">
-                    {r.template.category} · {r.cadence} ·{" "}
-                    {r.active ? `next ${fmtDate(r.nextRunAt)}` : "paused"}
-                    {r.due && r.active && <span className="ml-1 text-amber-400">· due</span>}
-                    {r.endDate && <span className="ml-1">· ends {fmtDate(r.endDate)}</span>}
+                  <div className="mt-0.5 text-xs text-zinc-400">
+                    {r.template.category} · {CADENCE_LABEL[r.cadence].toLowerCase()} ·{" "}
+                    {r.active ? (
+                      dueNow ? (
+                        <span className="font-medium text-amber-300">due now</span>
+                      ) : (
+                        `next ${dayLabel(r.nextRunAt) || fmtDate(r.nextRunAt)}`
+                      )
+                    ) : (
+                      "paused"
+                    )}
+                    {r.endDate && <span> · ends {fmtDate(r.endDate)}</span>}
                   </div>
                 </div>
-                <div className="flex items-center gap-3">
-                  <span
-                    className={cn(
-                      "font-mono text-base font-semibold tabular-nums",
-                      r.template.direction === "income" ? "text-emerald-400" : "text-zinc-100"
-                    )}
-                  >
-                    {r.template.direction === "income" ? "+" : ""}
-                    {formatMoney(r.template.amount, r.template.currency)}
-                  </span>
-                  <div className="flex items-center gap-2 text-xs">
-                    {r.due && r.active && !r.autoPost && (
-                      <button
-                        onClick={() => post(r._id)}
-                        disabled={busyId !== null}
-                        className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 font-medium text-amber-300 hover:bg-amber-500/20 disabled:opacity-50"
-                      >
-                        {busyId === r._id ? "Posting…" : "Post now"}
-                      </button>
-                    )}
-                    <button onClick={() => toggleActive(r)} className="text-zinc-500 hover:text-zinc-200">
-                      {r.active ? "Pause" : "Resume"}
-                    </button>
+                <span
+                  className={cn(
+                    "shrink-0 text-base font-semibold tabular-nums",
+                    income ? "text-[#5cf2b5]" : "text-zinc-100"
+                  )}
+                >
+                  {income ? "+" : ""}
+                  {formatMoney(r.template.amount, r.template.currency)}
+                </span>
+                <div className="flex shrink-0 items-center gap-1">
+                  {dueNow && !r.autoPost && (
                     <button
-                      onClick={() => { setEditing(r); setShowAdd(true); }}
-                      className="text-zinc-500 hover:text-brand-400"
+                      type="button"
+                      onClick={() => post(r._id)}
+                      disabled={busyId !== null}
+                      className="min-h-[44px] rounded-xl bg-amber-400/15 px-3 text-xs font-semibold text-amber-200 transition-colors hover:bg-amber-400/25 disabled:opacity-50"
                     >
-                      Edit
+                      {busyId === r._id ? "Posting…" : "Post now"}
                     </button>
-                    <button onClick={() => remove(r._id)} className="text-zinc-500 hover:text-red-400">
-                      Delete
-                    </button>
-                  </div>
+                  )}
+                  <RowMenu
+                    label={`Actions for ${r.template.description}`}
+                    title={r.template.description}
+                    items={[
+                      {
+                        label: r.active ? "Pause" : "Resume",
+                        icon: r.active ? "⏸️" : "▶️",
+                        disabled: busyId !== null,
+                        onSelect: () => toggleActive(r),
+                      },
+                      {
+                        label: "Edit",
+                        icon: "✏️",
+                        onSelect: () => { setEditing(r); setShowAdd(true); },
+                      },
+                      {
+                        label: "Delete",
+                        icon: "🗑️",
+                        destructive: true,
+                        disabled: busyId !== null,
+                        onSelect: () => remove(r._id),
+                      },
+                    ]}
+                  />
                 </div>
-              </div>
-            </div>
-          ))}
-        </div>
+              </li>
+            );
+          })}
+        </ul>
       )}
     </div>
   );
@@ -260,6 +351,16 @@ function RuleForm({
   const [autoPost, setAutoPost] = useState(editing?.autoPost ?? false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const ids = {
+    amount: useId(),
+    category: useId(),
+    description: useId(),
+    account: useId(),
+    cadence: useId(),
+    start: useId(),
+    end: useId(),
+    endHint: useId(),
+  };
 
   const categoryList = direction === "income" ? INCOME_CATEGORIES : CATEGORIES;
   // An archived account is missing from the picker list but the rule still
@@ -284,8 +385,8 @@ function RuleForm({
 
   async function submit() {
     const amt = parseFloat(amount);
-    if (!amt || amt <= 0) return setError("Enter a valid amount");
-    if (!description.trim()) return setError("Enter a description");
+    if (!amt || amt <= 0) return setError("Enter an amount above zero");
+    if (!description.trim()) return setError("Add a short description, like “Rent”");
     // An end date before the first/next run leaves the rule with no occurrences
     // at all — the engine just retires it on the next sweep.
     if (endDate && endDate < startDate) {
@@ -330,80 +431,111 @@ function RuleForm({
       );
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
-        throw new Error(d.error ?? "Failed to save rule");
+        throw new Error(d.error ?? "Couldn't save the rule");
       }
       onSaved();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to save rule");
+      setError(e instanceof Error ? e.message : "Couldn't save the rule");
       setSaving(false);
     }
   }
 
-  const input = "w-full rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-200 placeholder:text-zinc-600 focus:border-brand-500 focus:outline-none";
+  const input = "w-full min-h-[44px] rounded-xl border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-200 placeholder:text-zinc-500 focus:border-brand-500 focus:outline-none";
+  const labelCls = "mb-1 block text-[11px] uppercase tracking-wider text-zinc-400";
 
   return (
-    <div className="relative overflow-hidden rounded-xl border border-zinc-800/80 bg-gradient-to-b from-zinc-900/60 to-zinc-950/40 p-5">
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-brand-500/40 to-transparent" />
-      <div className="mb-4 flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-zinc-100">
-          {editing ? `Edit ${editing.template.description}` : "Add recurring rule"}
-        </h3>
-        <button onClick={onClose} className="text-xs text-zinc-500 hover:text-zinc-200">Close</button>
-      </div>
-      <div className="flex flex-col gap-3">
+    <FormPanel
+      title={editing ? `Edit ${editing.template.description}` : "New recurring bill"}
+      onClose={onClose}
+    >
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
         {editing ? (
-          <div className="rounded-lg border border-zinc-800 bg-zinc-950/40 px-3 py-2 text-xs text-zinc-400">
-            <span className="capitalize text-zinc-300">{editing.template.direction}</span> ·{" "}
+          <div className="rounded-xl bg-white/[0.04] px-3 py-2 text-xs text-zinc-400">
+            <span className="capitalize text-zinc-200">{editing.template.direction}</span> ·{" "}
             {editing.template.currency} · next {fmtDate(editing.nextRunAt)} · posts to{" "}
             {editingAccount ?? "no account"}
-            <div className="mt-0.5 text-[11px] text-zinc-600">
-              Delete and re-add the rule to change these.
+            <div className="mt-0.5 text-[11px] text-zinc-500">
+              To change these, delete the rule and add it again.
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-2">
+          <div role="radiogroup" aria-label="Type" className="grid grid-cols-2 gap-2">
             {(["expense", "income"] as const).map((d) => (
               <button
                 key={d}
                 type="button"
+                role="radio"
+                aria-checked={direction === d}
                 onClick={() => changeDirection(d)}
                 className={cn(
-                  "rounded-lg border px-3 py-2 text-xs font-semibold capitalize transition-all",
+                  "min-h-[44px] rounded-xl px-3 py-2 text-sm font-semibold capitalize transition-all",
                   direction === d
                     ? d === "income"
-                      ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-400"
-                      : "border-brand-500/60 bg-brand-500/15 text-brand-400"
-                    : "border-zinc-800 bg-zinc-900/40 text-zinc-400"
+                      ? "bg-[#5cf2b5]/15 text-[#5cf2b5]"
+                      : "glass-active text-white"
+                    : "bg-white/[0.04] text-zinc-400 hover:text-zinc-200"
                 )}
               >
-                {d}
+                {d === "income" ? "💰 Income" : "💸 Expense"}
               </button>
             ))}
           </div>
         )}
 
-        <div className="grid grid-cols-2 gap-3">
-          <div className="flex">
-            <input type="number" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Amount" className={cn(input, !editing && "rounded-r-none")} />
-            {!editing && (
-              <select value={currency} onChange={(e) => setCurrency(e.target.value)} className="rounded-r-lg border border-l-0 border-zinc-800 bg-zinc-900/80 px-2 text-xs text-zinc-300 focus:border-brand-500 focus:outline-none">
-                {SUPPORTED_CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
-              </select>
-            )}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label htmlFor={ids.amount} className={labelCls}>Amount</label>
+            <div className="flex">
+              <input
+                id={ids.amount}
+                type="number"
+                inputMode="decimal"
+                step="0.01"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                placeholder="0.00"
+                className={cn(input, !editing && "rounded-r-none")}
+              />
+              {!editing && (
+                <select
+                  value={currency}
+                  onChange={(e) => setCurrency(e.target.value)}
+                  aria-label="Currency"
+                  className="min-h-[44px] rounded-r-xl border border-l-0 border-zinc-800 bg-zinc-900/80 px-2 text-xs text-zinc-300 focus:border-brand-500 focus:outline-none"
+                >
+                  {SUPPORTED_CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+              )}
+            </div>
           </div>
-          <select value={category} onChange={(e) => setCategory(e.target.value)} className={input}>
-            {categoryList.map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
+          <div>
+            <label htmlFor={ids.category} className={labelCls}>Category</label>
+            <div className="flex items-center gap-2">
+              <CategoryBadge category={category} size="md" decorative />
+              <select id={ids.category} value={category} onChange={(e) => setCategory(e.target.value)} className={input}>
+                {categoryList.map((c) => <option key={c} value={c}>{categoryIcon(c)} {c}</option>)}
+              </select>
+            </div>
+          </div>
         </div>
 
-        <input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Description (e.g. Netflix, Rent)" className={input} />
+        <div>
+          <label htmlFor={ids.description} className={labelCls}>Description</label>
+          <input id={ids.description} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. Netflix, Rent, Car EMI" className={input} />
+        </div>
 
         {!editing && accounts.length > 0 && (
           <div>
-            <label className="mb-1 block text-[11px] uppercase tracking-wider text-zinc-500">
-              Account <span className="normal-case text-zinc-600">(each posted bill moves its balance)</span>
+            <label htmlFor={ids.account} className={labelCls}>
+              Account <span className="normal-case text-zinc-500">(each bill moves its balance)</span>
             </label>
-            <select value={accountId} onChange={(e) => setAccountId(e.target.value)} className={input}>
+            <select id={ids.account} value={accountId} onChange={(e) => setAccountId(e.target.value)} className={input}>
               <option value="">No account</option>
               {accounts.map((a) => (
                 <option key={a._id} value={a._id}>{a.name}</option>
@@ -412,46 +544,63 @@ function RuleForm({
           </div>
         )}
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid gap-3 sm:grid-cols-3">
           <div>
-            <label className="mb-1 block text-[11px] uppercase tracking-wider text-zinc-500">Repeats</label>
-            <select value={cadence} onChange={(e) => setCadence(e.target.value as typeof cadence)} className={input}>
-              <option value="weekly">Weekly</option>
-              <option value="monthly">Monthly</option>
-              <option value="yearly">Yearly</option>
+            <label htmlFor={ids.cadence} className={labelCls}>Repeats</label>
+            <select id={ids.cadence} value={cadence} onChange={(e) => setCadence(e.target.value as typeof cadence)} className={input}>
+              <option value="weekly">Every week</option>
+              <option value="monthly">Every month</option>
+              <option value="yearly">Every year</option>
             </select>
           </div>
           {!editing && (
             <div>
-              <label className="mb-1 block text-[11px] uppercase tracking-wider text-zinc-500">Starts on</label>
-              <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className={input} />
+              <label htmlFor={ids.start} className={labelCls}>Starts on</label>
+              <input id={ids.start} type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className={input} />
             </div>
           )}
           <div>
-            <label className="mb-1 block text-[11px] uppercase tracking-wider text-zinc-500">
-              Ends on <span className="normal-case text-zinc-600">(optional)</span>
+            <label htmlFor={ids.end} className={labelCls}>
+              Ends on <span className="normal-case text-zinc-500">(optional)</span>
             </label>
-            <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className={input} />
-            <p className="mt-1 text-[11px] text-zinc-600">
-              Last day a bill can post — the rule pauses itself once it passes.
-            </p>
+            <input
+              id={ids.end}
+              type="date"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+              aria-describedby={ids.endHint}
+              className={input}
+            />
           </div>
         </div>
+        <p id={ids.endHint} className="-mt-1 text-[11px] text-zinc-500">
+          The last day a bill can post — the rule pauses itself after that.
+        </p>
 
-        <label className="flex items-center gap-2 text-xs text-zinc-400">
-          <input type="checkbox" checked={autoPost} onChange={(e) => setAutoPost(e.target.checked)} className="accent-brand-500" />
-          Auto-post (create the transaction automatically each period)
+        <label className="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-xl bg-white/[0.04] px-3 text-sm text-zinc-300">
+          <input
+            type="checkbox"
+            checked={autoPost}
+            onChange={(e) => setAutoPost(e.target.checked)}
+            className="h-5 w-5 accent-brand-500"
+          />
+          <span>
+            Post it for me automatically
+            <span className="block text-[11px] text-zinc-500">
+              Otherwise it waits here with a “Post now” button.
+            </span>
+          </span>
         </label>
 
-        {error && <p className="text-xs text-red-400">{error}</p>}
+        {error && <p role="alert" className="text-xs text-[#ff8fab]">{error}</p>}
 
         <div className="flex justify-end gap-2 pt-1">
-          <button onClick={onClose} className="rounded-lg border border-zinc-800 px-4 py-2 text-sm text-zinc-400 hover:border-zinc-700">Cancel</button>
-          <button onClick={submit} disabled={saving} className="rounded-lg bg-gradient-to-r from-brand-600 to-brand-500 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50">
+          <ActionButton variant="glass" onClick={onClose}>Cancel</ActionButton>
+          <ActionButton type="submit" disabled={saving}>
             {saving ? "Saving…" : editing ? "Save changes" : "Add rule"}
-          </button>
+          </ActionButton>
         </div>
-      </div>
-    </div>
+      </form>
+    </FormPanel>
   );
 }

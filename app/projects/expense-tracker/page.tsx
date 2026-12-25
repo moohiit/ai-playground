@@ -7,17 +7,23 @@ const PLAY_URL =
 const PAGE_URL = "https://aiplayground.mohitpatel.org/projects/expense-tracker";
 
 // iPhone Safari: draw edge to edge (safe areas are padded in globals.css) and
-// tint the browser chrome to the aurora's black.
+// tint the browser chrome to the aurora: near-black in dark mode, the pale
+// wash in light mode (see "Splitzy · light mode" in globals.css).
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#04050b",
+  themeColor: [
+    { media: "(prefers-color-scheme: dark)", color: "#04050b" },
+    { media: "(prefers-color-scheme: light)", color: "#f4f5fb" },
+  ],
 };
 
 export const metadata: Metadata = {
   // Add to Home Screen on iPhone opens Splitzy full screen, like an app.
-  appleWebApp: { capable: true, title: "Splitzy", statusBarStyle: "black-translucent" },
+  // "default" lets iOS draw the clock dark or light to suit the theme colour;
+  // "black-translucent" always drew it white, unreadable over the light aurora.
+  appleWebApp: { capable: true, title: "Splitzy", statusBarStyle: "default" },
   icons: { apple: "/icon-192.png" },
   title: "Splitzy AI — Expense Tracker, Bill Split & Budget App",
   description:

@@ -1,10 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { cn, formatDay, localISODate } from "../../../../lib/utils";
+import { useCallback, useEffect, useId, useState } from "react";
+import { cn, localISODate } from "../../../../lib/utils";
 import { useAuth } from "../../../../lib/authContext";
 import { formatMoney } from "../../../../modules/expense-tracker/currencies";
 import { showAlert, confirmDialog } from "../dialog";
+import { EmptyState, RowMenu, Skeleton, SkeletonList, dayLabel, headlineMoney } from "../ui";
+import { ActionButton, FormPanel, ListLabel, TextToggle } from "../components/tabs/TabChrome";
 
 type Account = {
   _id: string;
@@ -37,6 +39,9 @@ const KINDS: { id: Account["kind"]; label: string; icon: string }[] = [
 ];
 
 const kindMeta = (k: string) => KINDS.find((x) => x.id === k) ?? KINDS[0];
+
+const FIELD =
+  "w-full min-h-[44px] rounded-xl border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-200 placeholder:text-zinc-500 focus:border-brand-500 focus:outline-none";
 
 export function AccountsTab() {
   const { authFetch } = useAuth();
@@ -135,43 +140,72 @@ export function AccountsTab() {
     load();
   }
 
+  function openAdd() {
+    // Always open a blank form — reusing a half-finished edit here would
+    // silently PATCH the wrong account.
+    setEditing(null);
+    setShowAdd(true);
+  }
+
+  const canTransfer = active.length >= 2;
+
   return (
     <div className="flex flex-col gap-6">
-      <div className="grid gap-4 sm:grid-cols-3">
-        <StatCard
-          label="Net worth"
-          value={formatMoney(netWorth, base)}
-          hint={`${active.length} active ${active.length === 1 ? "account" : "accounts"}`}
-          accent={netWorth < 0 ? "from-red-500/40" : "from-emerald-500/40"}
-        />
-        <button
-          onClick={() => {
-            // Always open a blank form — reusing a half-finished edit here
-            // would silently PATCH the wrong account.
-            if (showAdd) closeForm();
-            else {
-              setEditing(null);
-              setShowAdd(true);
-            }
+      <section
+        aria-label="Net worth"
+        aria-busy={loading || undefined}
+        className="glass relative overflow-hidden rounded-[28px] p-5 sm:p-6"
+      >
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-24 left-1/2 h-64 w-64 -translate-x-1/2 rounded-full opacity-50 blur-3xl"
+          style={{
+            background: `radial-gradient(circle, ${
+              netWorth < 0 ? "rgba(255,107,138,0.45)" : "rgba(92,242,181,0.35)"
+            }, transparent 70%)`,
           }}
-          className="flex items-center justify-between rounded-xl border border-brand-500/40 bg-gradient-to-br from-brand-600/30 to-fuchsia-500/20 p-5 text-left transition-all hover:-translate-y-0.5 hover:border-brand-500"
-        >
+        />
+        <div className="relative flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <div className="text-xs uppercase tracking-wider text-zinc-300">Account</div>
-            <div className="mt-1 text-lg font-semibold text-white">+ Add account</div>
+            <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-400">
+              Net worth
+            </div>
+            {loading && accounts.length === 0 ? (
+              <Skeleton className="mt-2 h-10 w-48 rounded-xl" />
+            ) : (
+              <div
+                className={cn(
+                  "mt-1 text-4xl font-semibold tabular-nums tracking-tight",
+                  netWorth < 0 ? "text-[#ff8fab]" : "text-zinc-50"
+                )}
+                title={formatMoney(netWorth, base)}
+              >
+                {headlineMoney(netWorth, base)}
+              </div>
+            )}
+            <div className="mt-1 text-sm text-zinc-400">
+              Across {active.length} active {active.length === 1 ? "account" : "accounts"}
+            </div>
           </div>
-        </button>
-        <button
-          onClick={() => setShowTransfer((v) => !v)}
-          disabled={active.length < 2}
-          className="flex items-center justify-between rounded-xl border border-zinc-700 bg-zinc-900/40 p-5 text-left transition-all hover:-translate-y-0.5 hover:border-zinc-500 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          <div>
-            <div className="text-xs uppercase tracking-wider text-zinc-400">Move money</div>
-            <div className="mt-1 text-lg font-semibold text-zinc-100">⇄ Transfer</div>
+          <div className="flex flex-wrap gap-2">
+            <ActionButton
+              onClick={() => (showAdd && !editing ? closeForm() : openAdd())}
+              aria-expanded={showAdd && !editing}
+            >
+              <span aria-hidden="true">+</span> Add account
+            </ActionButton>
+            <ActionButton
+              variant="glass"
+              onClick={() => setShowTransfer((v) => !v)}
+              disabled={!canTransfer}
+              aria-expanded={showTransfer && canTransfer}
+              title={canTransfer ? undefined : "Add two accounts to move money between them"}
+            >
+              <span aria-hidden="true">⇄</span> Transfer
+            </ActionButton>
           </div>
-        </button>
-      </div>
+        </div>
+      </section>
 
       {showAdd && (
         // Remount on a different record so the fields re-initialise — clicking
@@ -188,7 +222,7 @@ export function AccountsTab() {
         />
       )}
 
-      {showTransfer && active.length >= 2 && (
+      {showTransfer && canTransfer && (
         <TransferForm
           accounts={active}
           base={base}
@@ -200,27 +234,40 @@ export function AccountsTab() {
         />
       )}
 
-      <div className="flex items-center justify-between">
-        <div className="text-[11px] uppercase tracking-wider text-zinc-500">
-          {showArchived ? "All accounts" : "Active accounts"}
-        </div>
-        <button
-          onClick={() => setShowArchived((v) => !v)}
-          className="text-xs text-zinc-500 transition-colors hover:text-zinc-200"
-        >
-          {showArchived ? "Hide archived" : "Show archived"}
-        </button>
-      </div>
+      <ListLabel
+        right={
+          <TextToggle pressed={showArchived} onClick={() => setShowArchived((v) => !v)}>
+            {showArchived ? "Hide archived" : "Show archived"}
+          </TextToggle>
+        }
+      >
+        {showArchived ? "All accounts" : "Active accounts"}
+      </ListLabel>
 
       {loading ? (
-        <div className="grid gap-2">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className="h-20 animate-pulse rounded-xl border border-zinc-800/60 bg-zinc-900/30" />
+        <div role="status" aria-label="Loading accounts" className="grid gap-3 sm:grid-cols-2">
+          {Array.from({ length: 2 }, (_, i) => (
+            <div key={i} className="glass flex flex-col gap-3 rounded-2xl p-5">
+              <div className="flex items-center gap-3">
+                <Skeleton className="h-11 w-11 rounded-[14px]" />
+                <div className="flex flex-col gap-2">
+                  <Skeleton className="h-3.5 w-28" />
+                  <Skeleton className="h-3 w-14" />
+                </div>
+              </div>
+              <Skeleton className="h-7 w-36 rounded-xl" />
+            </div>
           ))}
+          <span className="sr-only">Loading accounts…</span>
         </div>
       ) : accounts.length === 0 ? (
-        <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/40 p-12 text-center text-sm text-zinc-400">
-          No accounts yet. Add a bank, cash, card, or wallet to track balances.
+        <div className="glass rounded-[28px]">
+          <EmptyState
+            icon="🏦"
+            title={showArchived ? "No accounts here" : "No accounts yet"}
+            text="Add your bank, cash, card or wallet to see every balance — and your net worth — in one place."
+            action={showAdd ? undefined : { label: "Add your first account", onClick: openAdd }}
+          />
         </div>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
@@ -229,53 +276,53 @@ export function AccountsTab() {
             return (
               <div
                 key={a._id}
-                className={cn(
-                  "group relative overflow-hidden rounded-xl border bg-gradient-to-b from-zinc-900/60 to-zinc-950/40 p-5",
-                  a.archived ? "border-zinc-800/50 opacity-60" : "border-zinc-800/80"
-                )}
+                className={cn("glass relative rounded-2xl p-5", a.archived && "opacity-60")}
               >
-                <div className="flex items-start justify-between">
-                  <div className="flex items-center gap-3">
-                    <span className="text-2xl">{meta.icon}</span>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold text-zinc-100">{a.name}</span>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span
+                      aria-hidden="true"
+                      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] bg-white/[0.07] text-2xl shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]"
+                    >
+                      {meta.icon}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="truncate font-semibold text-zinc-100">{a.name}</span>
                         {a.archived && (
-                          <span className="rounded-full border border-zinc-700 bg-zinc-900/60 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-zinc-400">
+                          <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
                             archived
                           </span>
                         )}
                       </div>
-                      <div className="text-[11px] uppercase tracking-wider text-zinc-500">
-                        {meta.label}
-                      </div>
+                      <div className="text-xs text-zinc-400">{meta.label}</div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <button
-                      onClick={() => openEdit(a)}
-                      className="text-xs text-zinc-600 opacity-0 transition-opacity hover:text-brand-400 group-hover:opacity-100"
-                    >
-                      Edit
-                    </button>
-                    <button
-                      onClick={() => handleDelete(a._id, a.name)}
-                      className="text-xs text-zinc-600 opacity-0 transition-opacity hover:text-red-400 group-hover:opacity-100"
-                    >
-                      Delete
-                    </button>
-                  </div>
+                  <RowMenu
+                    label={`Actions for ${a.name}`}
+                    title={a.name}
+                    className="-mr-3 -mt-3"
+                    items={[
+                      { label: "Edit account", icon: "✏️", onSelect: () => openEdit(a) },
+                      {
+                        label: "Delete account",
+                        icon: "🗑️",
+                        destructive: true,
+                        onSelect: () => handleDelete(a._id, a.name),
+                      },
+                    ]}
+                  />
                 </div>
                 <div
                   className={cn(
-                    "mt-4 font-mono text-2xl font-bold tabular-nums",
-                    a.balance < 0 ? "text-red-400" : "text-zinc-100"
+                    "mt-4 text-2xl font-semibold tabular-nums tracking-tight",
+                    a.balance < 0 ? "text-[#ff8fab]" : "text-zinc-50"
                   )}
                 >
                   {formatMoney(a.balance, base)}
                 </div>
-                <div className="mt-0.5 text-[11px] text-zinc-500">
-                  opening {formatMoney(a.openingBalance, base)}
+                <div className="mt-0.5 text-xs text-zinc-400">
+                  Started at {formatMoney(a.openingBalance, base)}
                 </div>
               </div>
             );
@@ -283,48 +330,63 @@ export function AccountsTab() {
         </div>
       )}
 
-      <div>
-        <div className="mb-2 text-[11px] uppercase tracking-wider text-zinc-500">
-          Transfer history
-        </div>
+      <section className="flex flex-col gap-3">
+        <ListLabel>Transfer history</ListLabel>
         {loading ? (
-          <div className="h-24 animate-pulse rounded-xl border border-zinc-800/60 bg-zinc-900/30" />
+          <SkeletonList rows={2} label="Loading transfers" />
         ) : transfers.length === 0 ? (
-          <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/40 p-8 text-center text-sm text-zinc-400">
-            No transfers yet. Use ⇄ Transfer to move money between accounts.
+          <div className="glass rounded-2xl">
+            <EmptyState
+              compact
+              icon="⇄"
+              title="No transfers yet"
+              text={
+                canTransfer
+                  ? "Paid a credit card from your bank, or topped up a wallet? Record it here."
+                  : "Once you have two accounts, you can move money between them here."
+              }
+              action={
+                canTransfer && !showTransfer
+                  ? { label: "Make a transfer", onClick: () => setShowTransfer(true) }
+                  : undefined
+              }
+            />
           </div>
         ) : (
-          <div className="divide-y divide-zinc-800/60 overflow-hidden rounded-xl border border-zinc-800/80 bg-gradient-to-b from-zinc-900/60 to-zinc-950/40">
+          <ul className="glass divide-y divide-white/[0.06] rounded-2xl">
             {transfers.map((t) => (
-              <div
-                key={t._id}
-                className="group flex items-center justify-between gap-4 px-5 py-3"
-              >
+              <li key={t._id} className="flex items-center justify-between gap-3 py-2 pl-5 pr-2">
                 <div className="min-w-0">
                   <div className="truncate text-sm font-medium text-zinc-100">
-                    {t.fromName} → {t.toName}
+                    {t.fromName} <span aria-label="to">→</span> {t.toName}
                   </div>
-                  <div className="mt-0.5 text-[11px] text-zinc-500">
-                    {formatDay(t.date)}
+                  <div className="mt-0.5 truncate text-xs text-zinc-400">
+                    {dayLabel(t.date)}
                     {t.note ? ` · ${t.note}` : ""}
                   </div>
                 </div>
-                <div className="flex shrink-0 items-center gap-3">
-                  <span className="font-mono text-sm tabular-nums text-zinc-200">
+                <div className="flex shrink-0 items-center gap-1">
+                  <span className="text-sm font-semibold tabular-nums text-zinc-100">
                     {formatMoney(t.amount, base)}
                   </span>
-                  <button
-                    onClick={() => handleDeleteTransfer(t)}
-                    className="text-xs text-zinc-600 opacity-0 transition-opacity hover:text-red-400 group-hover:opacity-100"
-                  >
-                    Delete
-                  </button>
+                  <RowMenu
+                    label={`Actions for the transfer from ${t.fromName} to ${t.toName}`}
+                    title={`${t.fromName} → ${t.toName}`}
+                    items={[
+                      {
+                        label: "Undo transfer",
+                        icon: "↩️",
+                        destructive: true,
+                        onSelect: () => handleDeleteTransfer(t),
+                      },
+                    ]}
+                  />
                 </div>
-              </div>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
-      </div>
+      </section>
     </div>
   );
 }
@@ -347,7 +409,7 @@ function AccountForm({
   const [error, setError] = useState<string | null>(null);
 
   async function submit() {
-    if (!name.trim()) return setError("Enter an account name");
+    if (!name.trim()) return setError("Give the account a name");
     setSaving(true);
     setError(null);
     try {
@@ -387,7 +449,7 @@ function AccountForm({
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="e.g. HDFC Savings"
-            className="w-full rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-200 placeholder:text-zinc-600 focus:border-brand-500 focus:outline-none"
+            className={FIELD}
           />
         </Labeled>
         <Labeled label="Opening balance">
@@ -396,25 +458,27 @@ function AccountForm({
             step="0.01"
             value={opening}
             onChange={(e) => setOpening(e.target.value)}
-            className="w-full rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-200 focus:border-brand-500 focus:outline-none"
+            className={FIELD}
           />
-          <p className="mt-1 text-[11px] text-zinc-500">
+          <span className="mt-1 block text-[11px] text-zinc-400">
             Use a minus sign for money owed, e.g. -4500 on a credit card.
-          </p>
+          </span>
         </Labeled>
       </div>
-      <Labeled label="Type">
-        <div className="flex flex-wrap gap-2">
+      <Labeled label="Type" group>
+        <div role="radiogroup" aria-label="Account type" className="flex flex-wrap gap-2">
           {KINDS.map((k) => (
             <button
               key={k.id}
               type="button"
+              role="radio"
+              aria-checked={kind === k.id}
               onClick={() => setKind(k.id)}
               className={cn(
-                "rounded-lg border px-3 py-1.5 text-xs font-medium transition-all",
+                "min-h-[44px] rounded-xl px-4 text-sm font-medium transition-all",
                 kind === k.id
-                  ? "border-brand-500/60 bg-brand-500/15 text-brand-400"
-                  : "border-zinc-800 bg-zinc-900/40 text-zinc-400 hover:border-zinc-600"
+                  ? "glass-active text-white"
+                  : "bg-white/[0.04] text-zinc-400 hover:text-zinc-200"
               )}
             >
               {k.icon} {k.label}
@@ -424,8 +488,8 @@ function AccountForm({
       </Labeled>
       {editing && (
         <div className="grid gap-3 sm:grid-cols-2">
-          <Labeled label="Status">
-            <div className="flex gap-2">
+          <Labeled label="Status" group>
+            <div role="radiogroup" aria-label="Account status" className="flex gap-2">
               {(
                 [
                   [false, "Active"],
@@ -435,32 +499,34 @@ function AccountForm({
                 <button
                   key={label}
                   type="button"
+                  role="radio"
+                  aria-checked={archived === value}
                   onClick={() => setArchived(value)}
                   className={cn(
-                    "flex-1 rounded-lg border px-3 py-1.5 text-xs font-medium transition-all",
+                    "min-h-[44px] flex-1 rounded-xl px-3 text-sm font-medium transition-all",
                     archived === value
-                      ? "border-brand-500/60 bg-brand-500/15 text-brand-400"
-                      : "border-zinc-800 bg-zinc-900/40 text-zinc-400 hover:border-zinc-600"
+                      ? "glass-active text-white"
+                      : "bg-white/[0.04] text-zinc-400 hover:text-zinc-200"
                   )}
                 >
                   {label}
                 </button>
               ))}
             </div>
-            <p className="mt-1 text-[11px] text-zinc-500">
-              Archiving keeps the account's history but drops it out of net worth and transfers.
+            <p className="mt-1 text-[11px] text-zinc-400">
+              Archiving keeps the account's history but leaves it out of net worth and transfers.
             </p>
           </Labeled>
           {/* Currency is fixed once the account exists — the update endpoint
               won't take it — but it decides how the balances read. */}
-          <Labeled label="Currency">
-            <div className="rounded-lg border border-zinc-800 bg-zinc-900/40 px-3 py-2 text-sm text-zinc-400">
+          <Labeled label="Currency" group>
+            <div className="flex min-h-[44px] items-center rounded-xl bg-white/[0.04] px-3 text-sm text-zinc-400">
               {editing.currency}
             </div>
           </Labeled>
         </div>
       )}
-      {error && <p className="text-xs text-red-400">{error}</p>}
+      {error && <p role="alert" className="text-xs text-[#ff8fab]">{error}</p>}
       <FormActions
         saving={saving}
         onClose={onClose}
@@ -494,7 +560,7 @@ function TransferForm({
   async function submit() {
     if (from === to) return setError("Pick two different accounts");
     const amt = parseFloat(amount);
-    if (!amt || amt <= 0) return setError("Enter a valid amount");
+    if (!amt || amt <= 0) return setError("Enter an amount above zero");
     setSaving(true);
     setError(null);
     try {
@@ -515,13 +581,13 @@ function TransferForm({
   }
 
   return (
-    <FormCard title={`Transfer (${base})`} onClose={onClose}>
+    <FormCard title={`Move money (${base})`} onClose={onClose}>
       <div className="grid gap-3 sm:grid-cols-2">
         <Labeled label="From">
           <select
             value={from}
             onChange={(e) => setFrom(e.target.value)}
-            className="w-full rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-200 focus:border-brand-500 focus:outline-none"
+            className={FIELD}
           >
             {accounts.map((a) => (
               <option key={a._id} value={a._id}>
@@ -534,7 +600,7 @@ function TransferForm({
           <select
             value={to}
             onChange={(e) => setTo(e.target.value)}
-            className="w-full rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-200 focus:border-brand-500 focus:outline-none"
+            className={FIELD}
           >
             {accounts.map((a) => (
               <option key={a._id} value={a._id}>
@@ -546,11 +612,12 @@ function TransferForm({
         <Labeled label="Amount">
           <input
             type="number"
+            inputMode="decimal"
             step="0.01"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
             placeholder="0.00"
-            className="w-full rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-200 focus:border-brand-500 focus:outline-none"
+            className={FIELD}
           />
         </Labeled>
         <Labeled label="Date">
@@ -558,7 +625,7 @@ function TransferForm({
             type="date"
             value={date}
             onChange={(e) => setDate(e.target.value)}
-            className="w-full rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-200 focus:border-brand-500 focus:outline-none"
+            className={FIELD}
           />
         </Labeled>
       </div>
@@ -567,10 +634,10 @@ function TransferForm({
           value={note}
           onChange={(e) => setNote(e.target.value)}
           placeholder="e.g. Credit card payment"
-          className="w-full rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-200 placeholder:text-zinc-600 focus:border-brand-500 focus:outline-none"
+          className={FIELD}
         />
       </Labeled>
-      {error && <p className="text-xs text-red-400">{error}</p>}
+      {error && <p role="alert" className="text-xs text-[#ff8fab]">{error}</p>}
       <FormActions saving={saving} onClose={onClose} onSubmit={submit} label="Transfer" />
     </FormCard>
   );
@@ -586,27 +653,39 @@ function FormCard({
   children: React.ReactNode;
 }) {
   return (
-    <div className="relative overflow-hidden rounded-xl border border-zinc-800/80 bg-gradient-to-b from-zinc-900/60 to-zinc-950/40 p-5">
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-brand-500/40 to-transparent" />
-      <div className="mb-4 flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-zinc-100">{title}</h3>
-        <button onClick={onClose} className="text-xs text-zinc-500 hover:text-zinc-200">
-          Close
-        </button>
-      </div>
+    <FormPanel title={title} onClose={onClose}>
       <div className="flex flex-col gap-3">{children}</div>
-    </div>
+    </FormPanel>
   );
 }
 
-function Labeled({ label, children }: { label: string; children: React.ReactNode }) {
+/** Wraps a field so its label is tied to it; `group` for a set of buttons. */
+function Labeled({
+  label,
+  children,
+  group,
+}: {
+  label: string;
+  children: React.ReactNode;
+  group?: boolean;
+}) {
+  const id = useId();
+  const text = "mb-1 block text-[11px] uppercase tracking-wider text-zinc-400";
+  if (group) {
+    return (
+      <div role="group" aria-labelledby={id}>
+        <span id={id} className={text}>
+          {label}
+        </span>
+        {children}
+      </div>
+    );
+  }
   return (
-    <div>
-      <label className="mb-1 block text-[11px] uppercase tracking-wider text-zinc-500">
-        {label}
-      </label>
+    <label className="block">
+      <span className={text}>{label}</span>
       {children}
-    </div>
+    </label>
   );
 }
 
@@ -623,40 +702,12 @@ function FormActions({
 }) {
   return (
     <div className="flex justify-end gap-2 pt-1">
-      <button
-        onClick={onClose}
-        className="rounded-lg border border-zinc-800 px-4 py-2 text-sm text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
-      >
+      <ActionButton variant="glass" onClick={onClose}>
         Cancel
-      </button>
-      <button
-        onClick={onSubmit}
-        disabled={saving}
-        className="rounded-lg bg-gradient-to-r from-brand-600 to-brand-500 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50"
-      >
+      </ActionButton>
+      <ActionButton onClick={onSubmit} disabled={saving}>
         {saving ? "Saving…" : label}
-      </button>
-    </div>
-  );
-}
-
-function StatCard({
-  label,
-  value,
-  hint,
-  accent,
-}: {
-  label: string;
-  value: string;
-  hint?: string;
-  accent?: string;
-}) {
-  return (
-    <div className="relative overflow-hidden rounded-xl border border-zinc-800/80 bg-gradient-to-b from-zinc-900/60 to-zinc-950/40 p-5">
-      <div className={cn("pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r to-transparent", accent ?? "from-brand-500/40")} />
-      <div className="text-[11px] uppercase tracking-wider text-zinc-500">{label}</div>
-      <div className="mt-1 text-2xl font-bold tabular-nums text-zinc-100">{value}</div>
-      {hint && <div className="mt-0.5 text-xs text-zinc-500">{hint}</div>}
+      </ActionButton>
     </div>
   );
 }

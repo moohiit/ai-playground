@@ -1,15 +1,5 @@
-import {
- useCallback, useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Modal,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  Text,
-  View,
-} from "react-native";
+import { useCallback, useState } from "react";
+import { Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { showAlert } from "../../../lib/dialog";
 import { SafeAreaView } from "react-native-safe-area-context";
 import DateTimePicker from "@react-native-community/datetimepicker";
@@ -17,9 +7,21 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useAuth } from "../../../lib/auth";
 import { formatDay, localISODate } from "../../../lib/dates";
 import { AppBackground, GradientButton, Input } from "../../../components/ui";
-import { formatMoney } from "../../../lib/currency";
-
+import { haptic } from "../../../lib/haptics";
+import { showActions } from "../../../lib/actions";
+import { theme, useTheme } from "../../../lib/theme";
 import { Glass } from "../../../components/glass";
+import { EmptyState } from "../../../components/EmptyState";
+import { SkeletonList } from "../../../components/Skeleton";
+import { HeaderButton, ScreenHeader, SectionLabel } from "../../../components/screens/ScreenHeader";
+import { IconTile } from "../../../components/screens/IconTile";
+import {
+  ClearLink,
+  FIELD_CLASS,
+  PickerField,
+  SheetField,
+  SheetFrame,
+} from "../../../components/screens/SheetFrame";
 type WarrantyEntry = {
   _id: string;
   label: string;
@@ -50,9 +52,11 @@ const EMPTY = {
 };
 
 export default function WarrantyScreen() {
+  const theme = useTheme();
   const { authFetch } = useAuth();
   const router = useRouter();
-  const [items, setItems] = useState<WarrantyEntry[]>([]);
+  // null until the first answer, so first load shows placeholders.
+  const [items, setItems] = useState<WarrantyEntry[] | null>(null);
   const [receipts, setReceipts] = useState<ReceiptExpense[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
@@ -70,6 +74,7 @@ export default function WarrantyScreen() {
       setReceipts((await rRes.json().catch(() => ({}))).expenses ?? []);
     } catch {
       /* keep */
+      setItems((i) => i ?? []);
     }
   }, [authFetch]);
 
@@ -122,6 +127,7 @@ export default function WarrantyScreen() {
         showAlert("Couldn't save", data.error ?? "Check the dates and try again.");
         return;
       }
+      haptic.success();
       setForm({ ...EMPTY });
       setShowAdd(false);
       load();
@@ -155,6 +161,7 @@ export default function WarrantyScreen() {
     );
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
+      haptic.success();
       showAlert(
         "Imported",
         `Added ${data.created} item(s) from "${desc}"${data.skipped ? `. ${data.skipped} already tracked.` : "."}`
@@ -167,7 +174,7 @@ export default function WarrantyScreen() {
   }
 
   function confirmDelete(w: WarrantyEntry) {
-    showAlert("Delete", `Delete "${w.label}"?`, [
+    showAlert("Stop tracking", `Delete "${w.label}"? Its reminders stop too.`, [
       { text: "Cancel", style: "cancel" },
       {
         text: "Delete",
@@ -188,190 +195,179 @@ export default function WarrantyScreen() {
     ]);
   }
 
+  function closeAdd() {
+    setShowAdd(false);
+    setForm({ ...EMPTY });
+  }
+
+  const list = items ?? [];
+  const attention = list.filter(
+    (w) =>
+      w.returnStatus === "return-soon" ||
+      w.warrantyStatus === "warranty-soon"
+  ).length;
+
   return (
     <SafeAreaView className="flex-1" edges={["top"]}>
       <AppBackground />
-      <View className="flex-row items-center justify-between px-5 pb-2 pt-2">
-        <View className="flex-row items-center gap-2">
-          <Pressable onPress={() => router.back()} hitSlop={8}>
-            <Text className="text-2xl text-zinc-400">‹</Text>
-          </Pressable>
-          <Text className="text-xl font-bold text-zinc-50">Warranties</Text>
-        </View>
-        <View className="flex-row gap-2">
-          {receipts.length > 0 && (
-            <Pressable
-              onPress={() => setShowImport(true)}
-              className="rounded-lg border border-zinc-700 bg-zinc-800/60 px-3 py-1.5"
-            >
-              <Text className="text-xs font-medium text-zinc-300">📥 Receipt</Text>
-            </Pressable>
-          )}
-          <Pressable
-            onPress={() => setShowAdd(true)}
-            className="rounded-lg border border-brand-500/50 bg-brand-500/10 px-3 py-1.5"
-          >
-            <Text className="text-xs font-semibold text-brand-400">+ Add</Text>
-          </Pressable>
-        </View>
-      </View>
+      <ScreenHeader
+        title="Warranties"
+        subtitle={attention > 0 ? `${attention} ${attention === 1 ? "deadline is" : "deadlines are"} coming up` : "Return windows and warranty expiry"}
+        onBack={() => router.back()}
+        right={
+          <>
+            {receipts.length > 0 && (
+              <HeaderButton label="Receipt" icon="📥" onPress={() => setShowImport(true)} accessibilityLabel="Import from a receipt" />
+            )}
+            <HeaderButton label="Add" icon="＋" prominent onPress={() => setShowAdd(true)} accessibilityLabel="Add warranty item" />
+          </>
+        }
+      />
 
       <ScrollView
-        contentContainerStyle={{ padding: 16, paddingTop: 8, gap: 10 }}
+        contentContainerStyle={{ padding: 16, paddingTop: 4, paddingBottom: 40, gap: 10 }}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#6366f1" />
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.accent.indigo} />
         }
       >
-        {items.length === 0 ? (
-          <Glass className="items-center py-14">
-            <Text className="text-4xl">🛡️</Text>
-            <Text className="mt-3 text-sm text-zinc-400">
-              No warranty entries yet
-            </Text>
-            <Text className="mt-1 text-xs text-zinc-600">
-              Add items or import from a scanned receipt
-            </Text>
-          </Glass>
+        {items === null ? (
+          <SkeletonList rows={3} header={false} />
+        ) : list.length === 0 ? (
+          <EmptyState
+            emoji="🛡️"
+            title="No warranties tracked yet"
+            text={
+              receipts.length > 0
+                ? "Add what you buy, or pull items straight from a scanned receipt. We'll count down return windows and warranty expiry."
+                : "Add what you buy and we'll count down return windows and warranty expiry, so nothing slips by."
+            }
+            action={
+              receipts.length > 0
+                ? { label: "Import from a receipt", onPress: () => setShowImport(true) }
+                : { label: "Add an item", onPress: () => setShowAdd(true) }
+            }
+            tone={theme.accent.cyan}
+          />
         ) : (
-          items.map((w) => (
-            <WarrantyCard key={w._id} w={w} onDelete={() => confirmDelete(w)} />
-          ))
+          <>
+            <SectionLabel>{`Tracking · ${list.length}`}</SectionLabel>
+            {list.map((w) => (
+              <WarrantyCard key={w._id} w={w} onDelete={() => confirmDelete(w)} />
+            ))}
+            <Text style={{ textAlign: "center", color: theme.ink.muted, fontSize: 11, paddingHorizontal: 4 }}>
+              Long-press an item for more
+            </Text>
+          </>
         )}
       </ScrollView>
 
-      {/* Add modal */}
-      <Modal
-        visible={showAdd}
-        animationType="slide"
-        transparent
-        onRequestClose={() => {
-          setShowAdd(false);
-          setForm({ ...EMPTY });
-        }}
-      >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
-          style={{ flex: 1 }}
+      {/* Add sheet */}
+      <SheetFrame visible={showAdd} title="Track a purchase" subtitle="We'll remind you before the dates pass." onClose={closeAdd}>
+        <SheetField label="Item name">
+          <Input
+            value={form.label}
+            onChangeText={(v) => setForm((f) => ({ ...f, label: v }))}
+            placeholder="e.g. Laptop, iPhone case"
+            accessibilityLabel="Item name"
+            className={FIELD_CLASS}
+          />
+        </SheetField>
+        {/* Typed dates went straight to a schema that only accepts
+            parseable ones — "20/08/2026" was a silent 400. */}
+        <SheetField label="Bought on">
+          <PickerField
+            value={form.purchaseDate ? formatDay(form.purchaseDate) : ""}
+            placeholder="Pick a date"
+            onPress={() => setPicker("purchase")}
+            accessibilityLabel="Purchase date"
+          />
+        </SheetField>
+        <SheetField
+          label="Return by (optional)"
+          right={form.returnByDate ? <ClearLink onPress={() => setForm((f) => ({ ...f, returnByDate: "" }))} /> : undefined}
         >
-        <View className="flex-1 justify-end bg-black/60">
-          <View className="rounded-t-3xl border-t border-white/10 bg-zinc-950 px-5 pb-10 pt-5">
-            <Text className="mb-4 text-base font-bold text-zinc-100">
-              New warranty entry
-            </Text>
-            <View className="gap-3">
-              <LabeledInput
-                label="Item name *"
-                value={form.label}
-                onChange={(v) => setForm((f) => ({ ...f, label: v }))}
-                placeholder="e.g. Laptop, iPhone case"
-              />
-              {/* Typed dates went straight to a schema that only accepts
-                  parseable ones — "20/08/2026" was a silent 400. */}
-              <DateRow
-                label="Purchase date *"
-                value={form.purchaseDate}
-                onPress={() => setPicker("purchase")}
-              />
-              <DateRow
-                label="Return by (optional)"
-                value={form.returnByDate}
-                onPress={() => setPicker("return")}
-                onClear={() => setForm((f) => ({ ...f, returnByDate: "" }))}
-              />
-              <DateRow
-                label="Warranty expires (optional)"
-                value={form.warrantyExpiresAt}
-                onPress={() => setPicker("warranty")}
-                onClear={() => setForm((f) => ({ ...f, warrantyExpiresAt: "" }))}
-              />
-              <LabeledInput
-                label="Notes (optional)"
-                value={form.notes}
-                onChange={(v) => setForm((f) => ({ ...f, notes: v }))}
-                placeholder="Store name, serial number…"
-              />
-            </View>
-            {picker && (
-              <DateTimePicker
-                value={
-                  (picker === "purchase" && form.purchaseDate) ||
-                  (picker === "return" && form.returnByDate) ||
-                  (picker === "warranty" && form.warrantyExpiresAt)
-                    ? new Date(
-                        picker === "purchase"
-                          ? form.purchaseDate
-                          : picker === "return"
-                            ? form.returnByDate
-                            : form.warrantyExpiresAt
-                      )
-                    : new Date()
-                }
-                mode="date"
-                onChange={onPickDate}
-              />
-            )}
+          <PickerField
+            value={form.returnByDate ? formatDay(form.returnByDate) : ""}
+            placeholder="No return window"
+            onPress={() => setPicker("return")}
+            accessibilityLabel="Return by date"
+          />
+        </SheetField>
+        <SheetField
+          label="Warranty expires (optional)"
+          right={form.warrantyExpiresAt ? <ClearLink onPress={() => setForm((f) => ({ ...f, warrantyExpiresAt: "" }))} /> : undefined}
+        >
+          <PickerField
+            value={form.warrantyExpiresAt ? formatDay(form.warrantyExpiresAt) : ""}
+            placeholder="No warranty date"
+            onPress={() => setPicker("warranty")}
+            accessibilityLabel="Warranty expiry date"
+          />
+        </SheetField>
+        <SheetField label="Notes (optional)">
+          <Input
+            value={form.notes}
+            onChangeText={(v) => setForm((f) => ({ ...f, notes: v }))}
+            placeholder="Store name, serial number…"
+            accessibilityLabel="Notes"
+            className={FIELD_CLASS}
+          />
+        </SheetField>
+        {picker && (
+          <DateTimePicker
+            value={
+              (picker === "purchase" && form.purchaseDate) ||
+              (picker === "return" && form.returnByDate) ||
+              (picker === "warranty" && form.warrantyExpiresAt)
+                ? new Date(
+                    picker === "purchase"
+                      ? form.purchaseDate
+                      : picker === "return"
+                        ? form.returnByDate
+                        : form.warrantyExpiresAt
+                  )
+                : new Date()
+            }
+            mode="date"
+            onChange={onPickDate}
+          />
+        )}
+        <GradientButton label="Save" onPress={handleAdd} loading={saving} disabled={!form.label.trim()} />
+      </SheetFrame>
 
-            <View className="mt-5 gap-2">
-              <GradientButton
-                label="Save"
-                onPress={handleAdd}
-                loading={saving}
-              />
-              <Pressable
-                onPress={() => {
-                  setShowAdd(false);
-                  setForm({ ...EMPTY });
-                }}
-                className="items-center py-2"
-              >
-                <Text className="text-sm text-zinc-500">Cancel</Text>
-              </Pressable>
-            </View>
-          </View>
-        </View>
-        </KeyboardAvoidingView>
-      </Modal>
-
-      {/* Import from receipt modal */}
-      <Modal
+      {/* Import from receipt sheet */}
+      <SheetFrame
         visible={showImport}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setShowImport(false)}
+        title="Import from a receipt"
+        subtitle="Pick a scanned bill. Each item on it becomes an entry here."
+        onClose={() => setShowImport(false)}
       >
-        <View className="flex-1 justify-end bg-black/60">
-          <View className="max-h-[70%] rounded-t-3xl border-t border-white/10 bg-zinc-950 px-5 pb-10 pt-5">
-            <Text className="mb-4 text-base font-bold text-zinc-100">
-              Import from receipt
-            </Text>
-            <ScrollView contentContainerStyle={{ gap: 10 }}>
-              {receipts.map((r) => (
-                <Pressable
-                  key={r._id}
-                  onPress={() => handleImport(r._id, r.description)}
-                  className="rounded-xl border border-white/10 bg-white/[0.04] p-4"
-                >
-                  <Text className="font-medium text-zinc-100">
-                    {r.description}
-                  </Text>
-                  <Text className="mt-0.5 text-xs text-zinc-500">
-                    {formatDay(r.date)} ·{" "}
-                    {r.itemCount} item{r.itemCount !== 1 ? "s" : ""}:{" "}
-                    {r.itemNames.slice(0, 3).join(", ")}
-                    {r.itemNames.length > 3 ? "…" : ""}
-                  </Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-            <Pressable
-              onPress={() => setShowImport(false)}
-              className="mt-4 items-center py-2"
-            >
-              <Text className="text-sm text-zinc-500">Cancel</Text>
-            </Pressable>
-          </View>
-        </View>
-      </Modal>
+        {receipts.map((r) => (
+          <Pressable
+            key={r._id}
+            accessibilityRole="button"
+            accessibilityLabel={`${r.description}, ${formatDay(r.date)}, ${r.itemCount} item${r.itemCount !== 1 ? "s" : ""}`}
+            accessibilityState={{ disabled: saving }}
+            disabled={saving}
+            onPress={() => handleImport(r._id, r.description)}
+            style={({ pressed }) => ({ opacity: saving ? 0.5 : pressed ? 0.8 : 1 })}
+          >
+            <Glass radius={theme.radius.md} style={{ padding: 14, flexDirection: "row", alignItems: "center", gap: 12 }}>
+              <IconTile color={theme.accent.cyan} size={40} emoji="🧾" />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text numberOfLines={1} style={{ color: theme.ink.primary, fontSize: 15, fontWeight: "600" }}>
+                  {r.description}
+                </Text>
+                <Text numberOfLines={2} style={{ color: theme.ink.muted, fontSize: 12, marginTop: 2 }}>
+                  {formatDay(r.date)} · {r.itemCount} item{r.itemCount !== 1 ? "s" : ""}: {r.itemNames.slice(0, 3).join(", ")}
+                  {r.itemNames.length > 3 ? "…" : ""}
+                </Text>
+              </View>
+              <Text style={{ color: theme.ink.muted, fontSize: 18 }}>›</Text>
+            </Glass>
+          </Pressable>
+        ))}
+      </SheetFrame>
     </SafeAreaView>
   );
 }
@@ -383,22 +379,45 @@ function WarrantyCard({
   w: WarrantyEntry;
   onDelete: () => void;
 }) {
+  const theme = useTheme();
+  const expired = w.returnStatus === "missed-return" || w.warrantyStatus === "warranty-expired";
+  const soon = w.returnStatus === "return-soon" || w.warrantyStatus === "warranty-soon";
+  const anyActive = w.returnStatus === "active" || w.warrantyStatus === "active";
+  const tone = soon ? theme.accent.amber : anyActive ? theme.money.owed : expired ? theme.ink.muted : theme.accent.violet;
   return (
-    <Glass className="p-4">
-      <View className="flex-row items-start justify-between">
-        <View className="flex-1">
-          <Text className="font-semibold text-zinc-100">{w.label}</Text>
-          <Text className="mt-0.5 text-xs text-zinc-500">
-            Bought {formatDay(w.purchaseDate)}
-            {w.notes ? ` · ${w.notes}` : ""}
-          </Text>
-        </View>
-        <Pressable onPress={onDelete} hitSlop={8}>
-          <Text className="text-xs text-zinc-600">✕</Text>
+    <Glass radius={theme.radius.lg} tint={soon ? "rgba(255,196,107,0.07)" : undefined} style={{ padding: 14 }}>
+      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}>
+        <Pressable
+          accessibilityRole="summary"
+          accessibilityLabel={`${w.label}, bought ${formatDay(w.purchaseDate)}${w.notes ? `, ${w.notes}` : ""}`}
+          accessibilityHint="Long-press for options"
+          onLongPress={() =>
+            showActions(w.label, [{ label: "Stop tracking", destructive: true, onPress: onDelete }])
+          }
+          style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 12 }}
+        >
+          <IconTile color={tone} size={40} emoji="🛡️" />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text numberOfLines={1} style={{ color: theme.ink.primary, fontSize: 15, fontWeight: "600" }}>
+              {w.label}
+            </Text>
+            <Text numberOfLines={2} style={{ color: theme.ink.muted, fontSize: 12, marginTop: 2 }}>
+              Bought {formatDay(w.purchaseDate)}
+              {w.notes ? ` · ${w.notes}` : ""}
+            </Text>
+          </View>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Delete ${w.label}`}
+          onPress={onDelete}
+          style={{ width: 44, height: 44, marginTop: -6, marginRight: -8, alignItems: "center", justifyContent: "center" }}
+        >
+          <Text style={{ color: theme.ink.muted, fontSize: 14 }}>✕</Text>
         </Pressable>
       </View>
 
-      <View className="mt-3 flex-row flex-wrap gap-2">
+      <View style={{ marginTop: 10, flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
         {w.returnByDate && (
           <CountdownBadge
             label="Return"
@@ -416,8 +435,8 @@ function WarrantyCard({
           />
         )}
         {!w.returnByDate && !w.warrantyExpiresAt && (
-          <View className="rounded-full border border-zinc-700/50 bg-zinc-800/50 px-3 py-1">
-            <Text className="text-xs text-zinc-500">No dates set</Text>
+          <View style={{ borderRadius: 999, paddingHorizontal: 12, paddingVertical: 5, backgroundColor: "rgba(255,255,255,0.06)" }}>
+            <Text style={{ color: theme.ink.muted, fontSize: 12 }}>No dates set</Text>
           </View>
         )}
       </View>
@@ -436,26 +455,12 @@ function CountdownBadge({
   status: string | null;
   date: string;
 }) {
+  const theme = useTheme();
   const isExpired =
     status === "missed-return" || status === "warranty-expired";
   const isSoon =
     status === "return-soon" || status === "warranty-soon";
-
-  const borderColor = isExpired
-    ? "border-red-500/40"
-    : isSoon
-    ? "border-amber-500/40"
-    : "border-emerald-500/30";
-  const bgColor = isExpired
-    ? "bg-red-500/10"
-    : isSoon
-    ? "bg-amber-500/10"
-    : "bg-emerald-500/5";
-  const textColor = isExpired
-    ? "text-red-400"
-    : isSoon
-    ? "text-amber-300"
-    : "text-emerald-400";
+  const color = isExpired ? theme.money.owe : isSoon ? theme.accent.amber : theme.money.owed;
 
   const countdown =
     days === null
@@ -464,79 +469,22 @@ function CountdownBadge({
       ? ` · ${Math.abs(days)}d ago`
       : days === 0
       ? " · today!"
-      : ` · ${days}d`;
+      : ` · ${days}d left`;
 
   return (
     <View
-      className={`rounded-full border ${borderColor} ${bgColor} px-3 py-1`}
+      style={{
+        borderRadius: 999,
+        paddingHorizontal: 12,
+        paddingVertical: 5,
+        backgroundColor: `${color}1a`,
+        borderWidth: 1,
+        borderColor: `${color}55`,
+      }}
     >
-      <Text className={`text-xs font-medium ${textColor}`}>
+      <Text style={{ color, fontSize: 12, fontWeight: "600" }}>
         {label}: {formatDay(date)}{countdown}
       </Text>
-    </View>
-  );
-}
-
-/** A tappable date row — the value is always a valid YYYY-MM-DD from the
- *  picker, so the API can never reject it as unparseable. */
-function DateRow({
-  label,
-  value,
-  onPress,
-  onClear,
-}: {
-  label: string;
-  value: string;
-  onPress: () => void;
-  onClear?: () => void;
-}) {
-  return (
-    <View className="gap-1.5">
-      <Text className="text-[13px] uppercase tracking-wider text-zinc-500">
-        {label}
-      </Text>
-      <View className="flex-row items-center gap-2">
-        <Pressable
-          onPress={onPress}
-          className="flex-1 rounded-xl border border-white/10 bg-zinc-950/60 px-4 py-3"
-        >
-          <Text className={value ? "text-zinc-100" : "text-zinc-500"}>
-            {value ? formatDay(value) : "Pick a date"}
-          </Text>
-        </Pressable>
-        {onClear && value ? (
-          <Pressable onPress={onClear} hitSlop={8}>
-            <Text className="text-base text-zinc-500">✕</Text>
-          </Pressable>
-        ) : null}
-      </View>
-    </View>
-  );
-}
-
-function LabeledInput({
-  label,
-  value,
-  onChange,
-  placeholder,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  placeholder?: string;
-}) {
-  return (
-    <View className="gap-1.5">
-      <Text className="text-xs uppercase tracking-wider text-zinc-500">
-        {label}
-      </Text>
-      <Input
-        value={value}
-        onChangeText={onChange}
-        placeholder={placeholder}
-        placeholderTextColor="#52525b"
-        className="rounded-xl border border-white/10 bg-zinc-950/60 px-4 py-3 text-zinc-100"
-      />
     </View>
   );
 }

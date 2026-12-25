@@ -1,14 +1,5 @@
 import { useCallback, useState } from "react";
-import {
-  ActivityIndicator,
-  Image,
-  Linking,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-  Switch,
-} from "react-native";
+import { Image, Linking, Text, View, Switch } from "react-native";
 import { showAlert } from "../../../lib/dialog";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -18,7 +9,16 @@ import { invalidatePrefs } from "../../../lib/prefs";
 import { WEB_BASE_URL } from "../../../lib/api";
 import { AppBackground, Input, KeyboardAwareScreen } from "../../../components/ui";
 import { SUPPORTED_CURRENCIES, currencySymbol } from "../../../lib/currency";
-import { Glass } from "../../../components/glass";
+import { Glass, GlassSegmented } from "../../../components/glass";
+import { Avatar } from "../../../components/Avatar";
+import { EmptyState } from "../../../components/EmptyState";
+import { SkeletonCard } from "../../../components/Skeleton";
+import { HeaderButton, ScreenHeader } from "../../../components/screens/ScreenHeader";
+import { ChoiceChip } from "../../../components/screens/ChoiceChip";
+import { IconTile } from "../../../components/screens/IconTile";
+import { FIELD_CLASS } from "../../../components/screens/SheetFrame";
+import { haptic } from "../../../lib/haptics";
+import { theme, useTheme } from "../../../lib/theme";
 import { biometricLabel, isAppLockEnabled, setAppLockEnabled, unlock } from "../../../lib/appLock";
 const WEB_APP_URL = `${WEB_BASE_URL}/projects/expense-tracker`;
 
@@ -36,6 +36,7 @@ type Profile = {
 };
 
 export default function SettingsScreen() {
+  const theme = useTheme();
   const { authFetch, user, logout, updateUserName, applyAuth } = useAuth();
   const router = useRouter();
   const [prefs, setPrefs] = useState<Prefs | null>(null);
@@ -105,6 +106,7 @@ export default function SettingsScreen() {
       setPrefs(updated);
       // Every other screen reads the base currency from the session cache.
       invalidatePrefs();
+      haptic.success();
       setNote(`Base set to ${next}. Existing entries re-converted from ${prev}.`);
     } catch {
       showAlert("Couldn't change base currency", "Please try again.");
@@ -136,6 +138,7 @@ export default function SettingsScreen() {
     }
     await setAppLockEnabled(next);
     setLockOn(next);
+    haptic.select();
   }
 
   const [upiText, setUpiText] = useState("");
@@ -305,166 +308,146 @@ export default function SettingsScreen() {
     );
   }
 
+  const nameUnchanged = !name.trim() || name.trim() === profile?.name;
+  const upiUnchanged = upiText.trim() === (prefs?.upiId ?? "");
+  const displayName = profile?.name ?? user?.name ?? "";
+
   return (
     <SafeAreaView className="flex-1" edges={["top"]}>
       <AppBackground />
-      <View className="flex-row items-center gap-2 px-5 pb-2 pt-2">
-        <Pressable onPress={() => router.back()} hitSlop={8}>
-          <Text className="text-2xl text-zinc-400">‹</Text>
-        </Pressable>
-        <Text className="text-xl font-bold text-zinc-50">Settings</Text>
-      </View>
+      <ScreenHeader title="Settings" subtitle="Make Splitzy yours" onBack={() => router.back()} />
 
-      {loading || !prefs ? (
-        <View className="items-center py-16">
-          <ActivityIndicator color="#6366f1" />
-        </View>
+      {!prefs ? (
+        loading ? (
+          <View style={{ padding: 16, gap: 16 }}>
+            <SkeletonCard lines={1} />
+            <SkeletonCard lines={2} />
+            <SkeletonCard lines={1} />
+          </View>
+        ) : (
+          <EmptyState
+            emoji="📡"
+            title="Couldn't load your settings"
+            text="Check your connection and try again."
+            action={{ label: "Try again", onPress: load }}
+            tone={theme.accent.cyan}
+          />
+        )
       ) : (
-        <KeyboardAwareScreen contentContainerStyle={{ padding: 16, gap: 16 }}>
+        <KeyboardAwareScreen contentContainerStyle={{ padding: 16, paddingTop: 4, paddingBottom: 48, gap: 16 }}>
           {/* Profile */}
-          <Glass className="p-4">
-            <View className="flex-row items-center gap-3">
+          <Glass radius={theme.radius.xl} tint="rgba(139,124,255,0.10)" style={{ padding: 18 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
               {profile?.profilePhotoUrl ? (
                 <Image
                   source={{ uri: profile.profilePhotoUrl }}
-                  className="h-14 w-14 rounded-full"
+                  accessibilityIgnoresInvertColors
+                  accessibilityLabel="Your profile photo"
+                  style={{ width: 64, height: 64, borderRadius: 32, borderWidth: 2, borderColor: theme.glass.rim }}
                 />
               ) : (
-                <View className="h-14 w-14 items-center justify-center rounded-full border border-white/10 bg-brand-500/15">
-                  <Text className="text-xl font-bold text-brand-300">
-                    {(profile?.name ?? user?.name ?? "?").charAt(0).toUpperCase()}
-                  </Text>
-                </View>
+                <Avatar name={displayName || "?"} seed={user?.userId} size="xl" decorative />
               )}
-              <View className="flex-1">
-                <Text className="text-base font-semibold text-zinc-100">
-                  {profile?.name ?? user?.name}
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text numberOfLines={1} style={{ color: theme.ink.primary, fontSize: 18, fontWeight: "700" }}>
+                  {displayName}
                 </Text>
-                <View className="mt-0.5 flex-row items-center gap-2">
-                  <Text className="text-xs text-zinc-500">{profile?.email ?? user?.email}</Text>
-                  {profile && (
-                    <Text
-                      className={`text-[10px] font-medium ${
-                        profile.emailVerified ? "text-emerald-400" : "text-amber-400"
-                      }`}
-                    >
-                      {profile.emailVerified ? "✓ verified" : "unverified"}
-                    </Text>
-                  )}
-                </View>
-                <View className="mt-2 flex-row items-center gap-3">
-                  <Pressable onPress={pickPhoto} disabled={photoBusy} hitSlop={6}>
-                    <Text
-                      className={`text-xs font-medium text-brand-400 ${
-                        photoBusy ? "opacity-50" : ""
-                      }`}
-                    >
-                      {photoBusy ? "Working…" : profile?.profilePhotoUrl ? "Change photo" : "Add photo"}
-                    </Text>
-                  </Pressable>
-                  {profile?.profilePhotoUrl && !photoBusy && (
-                    <Pressable onPress={removePhoto} hitSlop={6}>
-                      <Text className="text-xs font-medium text-zinc-500">Remove</Text>
-                    </Pressable>
-                  )}
-                </View>
+                <Text numberOfLines={1} style={{ color: theme.ink.secondary, fontSize: 13, marginTop: 2 }}>
+                  {profile?.email ?? user?.email}
+                </Text>
+                {profile && (
+                  <Text
+                    style={{
+                      marginTop: 3,
+                      fontSize: 11,
+                      fontWeight: "700",
+                      color: profile.emailVerified ? theme.money.owed : theme.accent.amber,
+                    }}
+                  >
+                    {profile.emailVerified ? "✓ Email verified" : "Email not verified yet"}
+                  </Text>
+                )}
               </View>
             </View>
+            <View style={{ flexDirection: "row", gap: 8, marginTop: 14 }}>
+              <HeaderButton
+                compact
+                label={photoBusy ? "Working…" : profile?.profilePhotoUrl ? "Change photo" : "Add photo"}
+                icon="📷"
+                disabled={photoBusy}
+                onPress={pickPhoto}
+              />
+              {profile?.profilePhotoUrl && !photoBusy && (
+                <HeaderButton compact label="Remove" onPress={removePhoto} accessibilityLabel="Remove photo" />
+              )}
+            </View>
 
-            <Text className="mb-1.5 mt-4 text-[12px] uppercase tracking-wider text-zinc-500">
+            <Text style={{ marginTop: 18, marginBottom: 6, color: theme.ink.muted, fontSize: 11, fontWeight: "700", letterSpacing: 0.9, textTransform: "uppercase" }}>
               Display name
             </Text>
-            <View className="flex-row gap-2">
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
               <Input
                 value={name}
                 onChangeText={setName}
                 placeholder="Your name"
-                placeholderTextColor="#52525b"
-                className="flex-1 rounded-lg border border-white/10 bg-zinc-950/60 px-3 py-2 text-sm text-zinc-100"
+                accessibilityLabel="Display name"
+                className={`flex-1 ${FIELD_CLASS}`}
               />
-              <Pressable
+              <HeaderButton
+                label={savingName ? "…" : "Save"}
+                prominent
+                disabled={savingName || nameUnchanged}
                 onPress={saveName}
-                disabled={savingName || !name.trim() || name.trim() === profile?.name}
-                className={`rounded-lg bg-brand-600 px-4 py-2 ${
-                  savingName || !name.trim() || name.trim() === profile?.name
-                    ? "opacity-40"
-                    : ""
-                }`}
-              >
-                <Text className="text-sm font-semibold text-white">
-                  {savingName ? "…" : "Save"}
-                </Text>
-              </Pressable>
+                accessibilityLabel="Save name"
+              />
             </View>
           </Glass>
 
           <Card
+            icon="💱"
+            tone={theme.accent.cyan}
             title="Base currency"
             description="Every total and report is shown in this currency. Changing it re-converts all your existing entries at current rates."
           >
-            <View className="flex-row flex-wrap gap-2">
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
               {SUPPORTED_CURRENCIES.map((c) => (
-                <Pressable
+                <ChoiceChip
                   key={c}
+                  label={`${currencySymbol(c)} ${c}`}
+                  active={prefs.baseCurrency === c}
                   disabled={savingBase}
                   onPress={() => changeBase(c)}
-                  className={`rounded-lg border px-3 py-1.5 ${
-                    prefs.baseCurrency === c
-                      ? "border-brand-500/60 bg-brand-500/15"
-                      : "border-white/10 bg-zinc-900/40"
-                  } ${savingBase ? "opacity-50" : ""}`}
-                >
-                  <Text
-                    className={`text-xs font-medium ${
-                      prefs.baseCurrency === c ? "text-brand-400" : "text-zinc-400"
-                    }`}
-                  >
-                    {currencySymbol(c)} {c}
-                  </Text>
-                </Pressable>
+                />
               ))}
             </View>
             {savingBase && (
-              <Text className="mt-2 text-xs text-zinc-500">
+              <Text style={{ marginTop: 10, color: theme.ink.secondary, fontSize: 12 }}>
                 Re-converting your entries…
               </Text>
             )}
             {note && (
-              <Text className="mt-2 rounded-md border border-brand-500/30 bg-brand-500/10 px-3 py-2 text-xs text-brand-200">
-                {note}
-              </Text>
+              <Glass radius={theme.radius.sm} tint="rgba(99,102,241,0.14)" style={{ marginTop: 10, paddingHorizontal: 12, paddingVertical: 10 }}>
+                <Text style={{ color: theme.ink.primary, fontSize: 12 }}>{note}</Text>
+              </Glass>
             )}
           </Card>
 
-          <Card title="Week starts on" description="Used by weekly views and reports.">
-            <View className="flex-row gap-2">
-              {([
-                [1, "Monday"],
-                [0, "Sunday"],
-              ] as const).map(([val, label]) => (
-                <Pressable
-                  key={val}
-                  disabled={savingWeek}
-                  onPress={() => changeWeek(val)}
-                  className={`rounded-lg border px-4 py-2 ${
-                    prefs.weekStart === val
-                      ? "border-brand-500/60 bg-brand-500/15"
-                      : "border-white/10 bg-zinc-900/40"
-                  } ${savingWeek ? "opacity-50" : ""}`}
-                >
-                  <Text
-                    className={`text-sm font-medium ${
-                      prefs.weekStart === val ? "text-brand-400" : "text-zinc-400"
-                    }`}
-                  >
-                    {label}
-                  </Text>
-                </Pressable>
-              ))}
+          <Card icon="📅" tone={theme.accent.violet} title="Week starts on" description="Used by weekly views and reports.">
+            <View style={{ opacity: savingWeek ? 0.5 : 1 }} pointerEvents={savingWeek ? "none" : "auto"}>
+              <GlassSegmented
+                options={[
+                  { id: "1", label: "Monday" },
+                  { id: "0", label: "Sunday" },
+                ]}
+                value={String(prefs.weekStart) as "0" | "1"}
+                onChange={(id) => changeWeek(id === "1" ? 1 : 0)}
+              />
             </View>
           </Card>
 
           <Card
+            icon="🔒"
+            tone={theme.money.owed}
             title="App lock"
             description={
               lockLabel
@@ -472,117 +455,105 @@ export default function SettingsScreen() {
                 : "Needs Face ID or a fingerprint set up on this phone."
             }
           >
-            <View className="flex-row items-center justify-between">
-              <Text className="text-sm text-zinc-200">
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 44 }}>
+              <Text style={{ color: theme.ink.primary, fontSize: 15, fontWeight: "600" }}>
                 {lockOn ? "On" : "Off"}
               </Text>
-              <Switch value={lockOn} onValueChange={toggleLock} />
+              <Switch
+                accessibilityLabel="App lock"
+                value={lockOn}
+                onValueChange={toggleLock}
+                trackColor={{ true: theme.accent.indigo }}
+              />
             </View>
           </Card>
 
           <Card
+            icon="📲"
+            tone={theme.accent.amber}
             title="UPI ID (optional)"
             description="Only people who owe you in a rupee group see it, on their Settle Up row, so they can pay you in one tap."
           >
-            <View className="flex-row items-center gap-2">
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
               <Input
                 value={upiText}
                 onChangeText={setUpiText}
                 onSubmitEditing={saveUpi}
                 placeholder="name@okhdfcbank"
+                accessibilityLabel="UPI ID"
                 autoCapitalize="none"
                 autoCorrect={false}
                 returnKeyType="done"
-                className="flex-1 rounded-xl border border-white/10 bg-zinc-950/60 px-3 py-2.5 text-zinc-100"
+                className={`flex-1 ${FIELD_CLASS}`}
               />
-              <Pressable
+              <HeaderButton
+                label={savingUpi ? "…" : "Save"}
+                prominent
+                disabled={savingUpi || upiUnchanged}
                 onPress={saveUpi}
-                disabled={savingUpi || upiText.trim() === (prefs.upiId ?? "")}
-                className={`rounded-xl bg-brand-600 px-4 py-2.5 ${
-                  savingUpi || upiText.trim() === (prefs.upiId ?? "") ? "opacity-50" : ""
-                }`}
-              >
-                <Text className="text-sm font-semibold text-white">
-                  {savingUpi ? "…" : "Save"}
-                </Text>
-              </Pressable>
+                accessibilityLabel="Save UPI ID"
+              />
             </View>
           </Card>
 
           <Card
+            icon="🔑"
+            tone={theme.accent.pink}
             title="Change password"
-            description="Enter your current password and a new one (min 6 characters)."
+            description="Enter your current password and a new one (at least 6 characters)."
           >
-            <View className="gap-2">
+            <View style={{ gap: 10 }}>
               <Input
                 value={currentPw}
                 onChangeText={setCurrentPw}
                 placeholder="Current password"
-                placeholderTextColor="#52525b"
+                accessibilityLabel="Current password"
                 secureTextEntry
-                className="rounded-lg border border-white/10 bg-zinc-950/60 px-3 py-2 text-sm text-zinc-100"
+                className={FIELD_CLASS}
               />
               <Input
                 value={newPw}
                 onChangeText={setNewPw}
                 placeholder="New password"
-                placeholderTextColor="#52525b"
+                accessibilityLabel="New password"
                 secureTextEntry
-                className="rounded-lg border border-white/10 bg-zinc-950/60 px-3 py-2 text-sm text-zinc-100"
+                className={FIELD_CLASS}
               />
               {pwMsg && (
                 <Text
-                  className={`text-xs ${pwMsg.ok ? "text-emerald-400" : "text-red-400"}`}
+                  accessibilityLiveRegion="polite"
+                  style={{ fontSize: 12, color: pwMsg.ok ? theme.money.owed : theme.money.owe }}
                 >
                   {pwMsg.text}
                 </Text>
               )}
-              <Pressable
-                onPress={changePassword}
-                disabled={savingPw}
-                className={`self-start rounded-lg bg-brand-600 px-4 py-2 ${
-                  savingPw ? "opacity-50" : ""
-                }`}
-              >
-                <Text className="text-sm font-semibold text-white">
-                  {savingPw ? "Saving…" : "Update password"}
-                </Text>
-              </Pressable>
+              <View style={{ flexDirection: "row" }}>
+                <HeaderButton
+                  label={savingPw ? "Saving…" : "Update password"}
+                  disabled={savingPw}
+                  onPress={changePassword}
+                />
+              </View>
             </View>
           </Card>
 
           <Card
+            icon="🌐"
+            tone={theme.accent.indigo}
             title="Open on the web"
-            description="Use the full Splitzy AI in your browser — same account, same data."
+            description="Use the full Splitzy AI in your browser: same account, same data."
           >
-            <Pressable
-              onPress={() => Linking.openURL(WEB_APP_URL)}
-              className="self-start rounded-lg border border-brand-500/40 bg-brand-500/10 px-4 py-2"
-            >
-              <Text className="text-sm font-semibold text-white">
-                Open web app ↗
-              </Text>
-            </Pressable>
+            <View style={{ flexDirection: "row" }}>
+              <HeaderButton label="Open web app ↗" onPress={() => Linking.openURL(WEB_APP_URL)} />
+            </View>
           </Card>
 
-          <Card title="Account" description={user?.email ?? ""}>
-            <View className="flex-row flex-wrap gap-3">
-              <Pressable
-                onPress={logout}
-                className="rounded-lg border border-white/10 bg-zinc-900/40 px-4 py-2"
-              >
-                <Text className="text-sm font-medium text-zinc-300">Log out</Text>
-              </Pressable>
-              <Pressable
-                onPress={confirmDeleteAccount}
-                className="rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-2"
-              >
-                <Text className="text-sm font-medium text-red-300">
-                  Delete account
-                </Text>
-              </Pressable>
+          <Card icon="👤" tone={theme.ink.muted} title="Account" description={user?.email ?? ""}>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+              <HeaderButton label="Log out" onPress={logout} />
+              <HeaderButton label="Delete account" tone={theme.money.owe} onPress={confirmDeleteAccount} />
             </View>
-            <Text className="mt-3 text-[11px] text-zinc-600">
+            <Text style={{ marginTop: 12, color: theme.ink.muted, fontSize: 11, lineHeight: 16 }}>
               Deleting your account permanently removes your personal expenses.
               Groups you created pass to another member, or are deleted if no one
               else is in them. This cannot be undone.
@@ -595,21 +566,33 @@ export default function SettingsScreen() {
 }
 
 function Card({
+  icon,
+  tone,
   title,
   description,
   children,
 }: {
+  icon: string;
+  tone: string;
   title: string;
   description: string;
   children: React.ReactNode;
 }) {
+  const theme = useTheme();
   return (
-    <Glass className="p-4">
-      <Text className="text-sm font-semibold text-zinc-100">{title}</Text>
+    <Glass radius={theme.radius.lg} style={{ padding: 16 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+        <IconTile color={tone} size={36} emoji={icon} />
+        <Text accessibilityRole="header" style={{ flex: 1, color: theme.ink.primary, fontSize: 16, fontWeight: "700" }}>
+          {title}
+        </Text>
+      </View>
       {description ? (
-        <Text className="mb-3 mt-0.5 text-xs text-zinc-500">{description}</Text>
+        <Text style={{ marginTop: 8, marginBottom: 12, color: theme.ink.secondary, fontSize: 12, lineHeight: 17 }}>
+          {description}
+        </Text>
       ) : (
-        <View className="mb-3" />
+        <View style={{ height: 12 }} />
       )}
       {children}
     </Glass>

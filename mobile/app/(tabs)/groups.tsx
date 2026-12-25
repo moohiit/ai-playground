@@ -1,12 +1,5 @@
 import { useCallback, useState } from "react";
-import {
-  ActivityIndicator,
-  FlatList,
-  Pressable,
-  RefreshControl,
-  Text,
-  View,
-} from "react-native";
+import { FlatList, Pressable, RefreshControl, Text, View } from "react-native";
 import { showAlert } from "../../lib/dialog";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Animated, { FadeInDown } from "react-native-reanimated";
@@ -14,11 +7,13 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useAuth } from "../../lib/auth";
 import type { Group, KnownPerson } from "../../lib/types";
 import { AppBackground, GradientButton, Input } from "../../components/ui";
-import { relativeTime } from "../../lib/dates";
-import { formatMoney } from "../../lib/currency";
 import { getBaseCurrency } from "../../lib/prefs";
+import { theme } from "../../lib/theme";
+import { Glass, GlassButton } from "../../components/glass";
+import { Avatar } from "../../components/Avatar";
+import { EmptyState } from "../../components/EmptyState";
+import { GroupCard, GroupCardSkeleton } from "../../components/group/GroupCard";
 
-import { Glass } from "../../components/glass";
 type Invite = {
   _id: string;
   groupName: string;
@@ -169,21 +164,21 @@ export default function GroupsTab() {
     <SafeAreaView className="flex-1" edges={["top"]}>
       <AppBackground />
       <View className="flex-row items-center justify-between px-5 pb-2 pt-2">
-        <Text className="text-xl font-bold text-zinc-50">Groups</Text>
-        <Pressable
+        <Text accessibilityRole="header" className="text-xl font-bold text-zinc-50">
+          Groups
+        </Text>
+        <GlassButton
+          prominent={!showForm}
+          label={showForm ? "Close" : "+ New group"}
+          accessibilityLabel={showForm ? "Close the new group form" : "New group"}
           onPress={() => setShowForm((s) => !s)}
-          className="rounded-lg bg-brand-600 px-3 py-1.5"
-        >
-          <Text className="text-xs font-semibold text-white">
-            {showForm ? "Close" : "+ New Group"}
-          </Text>
-        </Pressable>
+        />
       </View>
 
       <FlatList
         data={groups}
         keyExtractor={(g) => g._id}
-        contentContainerStyle={{ padding: 16, paddingTop: 8, gap: 8 }}
+        contentContainerStyle={{ padding: 16, paddingTop: 8, paddingBottom: 32, gap: 10 }}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -196,47 +191,65 @@ export default function GroupsTab() {
           {invites.length > 0 && (
             <View className="mb-3 gap-2">
               {invites.map((inv) => (
-                <View
+                <Glass
                   key={inv._id}
-                  className="rounded-2xl border border-brand-500/40 bg-brand-500/[0.08] p-4"
+                  radius={theme.radius.lg}
+                  tint="rgba(99,102,241,0.14)"
+                  style={{ padding: 16 }}
                 >
-                  <Text className="text-sm text-zinc-200">
-                    <Text className="font-semibold">{inv.invitedBy.name}</Text>
-                    {" invited you to join "}
-                    <Text className="font-semibold text-brand-300">
-                      {inv.groupName}
-                    </Text>
-                  </Text>
-                  {!!inv.guestName && (
-                    <Text className="mt-1 text-xs text-zinc-400">
-                      as {inv.guestName} — you'll take over the expenses recorded for them
-                    </Text>
-                  )}
+                  <View className="flex-row items-center gap-3">
+                    <Avatar
+                      name={inv.invitedBy.name}
+                      seed={inv.invitedBy.id}
+                      size="lg"
+                      decorative
+                    />
+                    <View className="flex-1">
+                      <Text className="text-sm text-zinc-200">
+                        <Text className="font-semibold text-zinc-50">{inv.invitedBy.name}</Text>
+                        {" invited you to join "}
+                        <Text className="font-semibold text-brand-300">
+                          {inv.groupName}
+                        </Text>
+                      </Text>
+                      {!!inv.guestName && (
+                        <Text className="mt-1 text-xs text-zinc-400">
+                          as {inv.guestName} — you'll take over the expenses recorded for them
+                        </Text>
+                      )}
+                    </View>
+                  </View>
                   <View className="mt-3 flex-row gap-2">
                     <Pressable
                       onPress={() => respondInvite(inv._id, true)}
                       disabled={respondingId !== null}
-                      className={`flex-1 items-center rounded-lg bg-brand-600 py-2 ${
+                      accessibilityRole="button"
+                      accessibilityLabel={`Accept invite to ${inv.groupName}`}
+                      className={`flex-1 items-center justify-center rounded-full bg-brand-600 ${
                         respondingId !== null ? "opacity-50" : ""
                       }`}
+                      style={{ minHeight: 44 }}
                     >
-                      <Text className="text-xs font-semibold text-white">
+                      <Text className="text-sm font-semibold text-white">
                         {respondingId === inv._id ? "…" : "Accept"}
                       </Text>
                     </Pressable>
                     <Pressable
                       onPress={() => respondInvite(inv._id, false)}
                       disabled={respondingId !== null}
-                      className={`flex-1 items-center rounded-lg border border-zinc-700 py-2 ${
+                      accessibilityRole="button"
+                      accessibilityLabel={`Decline invite to ${inv.groupName}`}
+                      className={`flex-1 items-center justify-center rounded-full border border-white/15 ${
                         respondingId !== null ? "opacity-50" : ""
                       }`}
+                      style={{ minHeight: 44 }}
                     >
-                      <Text className="text-xs font-medium text-zinc-400">
+                      <Text className="text-sm font-medium text-zinc-300">
                         Decline
                       </Text>
                     </Pressable>
                   </View>
-                </View>
+                </Glass>
               ))}
             </View>
           )}
@@ -271,21 +284,26 @@ export default function GroupsTab() {
                         <Pressable
                           key={p.userId}
                           onPress={() => addPerson(p.email)}
-                          className="rounded-lg border border-white/10 bg-zinc-900/60 px-2.5 py-1.5"
+                          accessibilityRole="button"
+                          accessibilityLabel={`Add ${p.name}`}
+                          className="flex-row items-center gap-2 rounded-full border border-white/10 bg-white/[0.05] py-1.5 pl-1.5 pr-3"
                         >
-                          <Text className="text-[13px] text-zinc-200">
-                            {p.name}
-                          </Text>
-                          <Text className="text-[11px] text-zinc-500">
-                            {p.sharedGroups} shared{" "}
-                            {p.sharedGroups === 1 ? "group" : "groups"}
-                          </Text>
+                          <Avatar name={p.name} seed={p.userId} size="sm" decorative />
+                          <View>
+                            <Text className="text-[13px] text-zinc-100">
+                              {p.name}
+                            </Text>
+                            <Text className="text-[11px] text-zinc-400">
+                              {p.sharedGroups} shared{" "}
+                              {p.sharedGroups === 1 ? "group" : "groups"}
+                            </Text>
+                          </View>
                         </Pressable>
                       ))}
                   </View>
                 </View>
               )}
-              <Text className="text-[13px] text-zinc-500">
+              <Text className="text-[13px] text-zinc-400">
                 Members must already have an account.
               </Text>
               {error && (
@@ -304,58 +322,30 @@ export default function GroupsTab() {
         }
         renderItem={({ item, index }) => (
           <Animated.View entering={FadeInDown.duration(300).delay(Math.min(index, 8) * 50)}>
-          <Pressable
-            onPress={() =>
-              router.push({ pathname: "/group/[id]", params: { id: item._id } })
-            }
-            className="rounded-2xl border border-white/10 bg-white/[0.04] p-4"
-          >
-            <View className="flex-row items-center justify-between">
-              <Text className="text-base font-semibold text-zinc-100">
-                {item.name}
-              </Text>
-              <Text className="text-zinc-500">›</Text>
-            </View>
-            {item.description ? (
-              <Text className="mt-0.5 text-xs text-zinc-500">
-                {item.description}
-              </Text>
-            ) : null}
-            {netByGroup[item._id] !== undefined && (
-              <Text
-                className={`mt-1 text-sm font-semibold ${
-                  netByGroup[item._id] > 0 ? "text-emerald-300" : "text-red-300"
-                }`}
-              >
-                {netByGroup[item._id] > 0 ? "You're owed " : "You owe "}
-                {formatMoney(Math.abs(netByGroup[item._id]), base)}
-              </Text>
-            )}
-            <Text className="mt-2 text-[13px] text-zinc-500">
-              {item.members.length}{" "}
-              {item.members.length === 1 ? "member" : "members"}
-              {/* undefined = an older API build that doesn't send the field;
-                  say nothing rather than claim the group is empty. */}
-              {item.lastExpenseAt === undefined
-                ? ""
-                : item.lastExpenseAt
-                  ? ` · active ${relativeTime(item.lastExpenseAt)}`
-                  : " · no expenses yet"}
-            </Text>
-          </Pressable>
+            <GroupCard
+              group={item}
+              net={netByGroup[item._id]}
+              currency={base}
+              onPress={() =>
+                router.push({ pathname: "/group/[id]", params: { id: item._id } })
+              }
+            />
           </Animated.View>
         )}
         ListEmptyComponent={
           loading ? (
-            <View className="items-center py-16">
-              <ActivityIndicator color="#6366f1" />
-            </View>
+            <GroupCardSkeleton />
           ) : (
-            <Glass className="items-center py-12">
-              <Text className="text-sm text-zinc-400">
-                No groups yet. Create one to split bills.
-              </Text>
-            </Glass>
+            <EmptyState
+              emoji="👥"
+              title="No groups yet"
+              text="Split bills with friends and flatmates and see who owes whom."
+              action={
+                showForm
+                  ? undefined
+                  : { label: "Create your first group", onPress: () => setShowForm(true) }
+              }
+            />
           )
         }
       />

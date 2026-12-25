@@ -6,6 +6,8 @@ import { formatMoney } from "../../../../modules/expense-tracker/currencies";
 import { cn, formatDay } from "../../../../lib/utils";
 import { showAlert, confirmDialog } from "../dialog";
 import type { KnownPerson } from "../types";
+import { Avatar, EmptyState, RowMenu, Skeleton, SkeletonList, dayKey, dayLabel, headlineMoney } from "../ui";
+import { ActionButton, FormPanel, ListLabel, TabHeader } from "../components/tabs/TabChrome";
 
 type MoneyNote = {
   _id: string;
@@ -49,6 +51,9 @@ const todayLocal = () => {
 
 const shortDate = (iso: string) => formatDay(iso, { day: "numeric", month: "short" });
 
+const FIELD =
+  "w-full min-h-[44px] rounded-xl border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-200 placeholder:text-zinc-500 focus:border-brand-500 focus:outline-none";
+
 export function NotesTab() {
   const { authFetch } = useAuth();
   const [view, setView] = useState<"notes" | "todos">("notes");
@@ -86,6 +91,7 @@ export function NotesTab() {
   const [editTodoText, setEditTodoText] = useState("");
   const [editTodoDue, setEditTodoDue] = useState("");
   const [savingTodo, setSavingTodo] = useState(false);
+  const todoInputRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
     try {
@@ -170,8 +176,10 @@ export function NotesTab() {
   async function addNote() {
     if (savingNote) return;
     const amt = parseFloat(amount);
-    if (!personName.trim()) return showAlert("Who was the money given to?");
-    if (!Number.isFinite(amt) || amt <= 0) return showAlert("Enter an amount greater than 0");
+    if (!personName.trim()) {
+      return showAlert(direction === "lent" ? "Who did you give the money to?" : "Who did you take the money from?");
+    }
+    if (!Number.isFinite(amt) || amt <= 0) return showAlert("Enter an amount above zero");
     // linkedEmail: the address when there is one; null only when an edit
     // cleared an existing link; otherwise left out of the body entirely.
     const email = linkedEmail.trim();
@@ -263,7 +271,7 @@ export function NotesTab() {
         showAlert(data.error ?? `Couldn't send the reminder (HTTP ${res.status})`);
         return;
       }
-      showAlert(`${n.personName} has been nudged.`, "Reminder sent");
+      showAlert(`We've given ${n.personName} a gentle nudge.`, "Reminder sent");
       await load();
     } catch {
       showAlert("Network error — reminder not sent.");
@@ -444,17 +452,35 @@ export function NotesTab() {
     }
     return [...by.entries()].sort((a, b) => b[1] - a[1]);
   };
+  const openTodoCount = todos.filter((t) => !t.done).length;
+  const today = todayLocal();
   const outstandingLent = totalsByCurrency("lent");
   const outstandingBorrowed = totalsByCurrency("borrowed");
 
+  function openNewNote() {
+    // Always open a blank form — reusing a half-finished edit here would
+    // silently PATCH the wrong note.
+    resetNoteForm();
+    setShowAdd(true);
+  }
+
   if (loading) {
-    return <div className="py-16 text-center text-sm text-zinc-500">Loading…</div>;
+    return (
+      <div role="status" aria-label="Loading notes" className="flex flex-col gap-6">
+        <Skeleton className="h-12 w-full max-w-xs rounded-2xl" />
+        <div className="flex flex-col gap-2">
+          <Skeleton className="h-6 w-40" />
+          <Skeleton className="h-4 w-64" />
+        </div>
+        <SkeletonList rows={3} label="Loading notes" />
+      </div>
+    );
   }
 
   return (
     <div className="flex flex-col gap-6">
       {/* Section switcher */}
-      <div className="flex w-full max-w-xs gap-1 rounded-xl border border-zinc-800 bg-zinc-900/50 p-1">
+      <div role="group" aria-label="Show" className="glass flex w-full max-w-xs gap-1 rounded-2xl p-1">
         {(
           [
             ["notes", "Money notes"],
@@ -463,13 +489,21 @@ export function NotesTab() {
         ).map(([v, label]) => (
           <button
             key={v}
+            type="button"
             onClick={() => setView(v)}
+            aria-pressed={view === v}
             className={cn(
-              "flex-1 rounded-lg py-1.5 text-sm font-semibold",
-              view === v ? "bg-brand-600 text-white" : "text-zinc-400 hover:text-zinc-200"
+              "min-h-[44px] flex-1 rounded-xl text-sm font-semibold transition-colors",
+              view === v ? "glass-active text-white" : "text-zinc-400 hover:text-zinc-200"
             )}
           >
             {label}
+            {v === "todos" && openTodoCount > 0 && (
+              <span className="ml-1.5 rounded-full bg-white/[0.12] px-1.5 py-0.5 text-[10px] tabular-nums">
+                {openTodoCount}
+                <span className="sr-only"> open</span>
+              </span>
+            )}
           </button>
         ))}
       </div>
@@ -477,53 +511,65 @@ export function NotesTab() {
       {view === "notes" && (
       <>
       {/* ── Money notes ── */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold text-zinc-100">Money notes</h2>
-          <p className="mt-0.5 text-sm text-zinc-500">
-            Informal loans — who you gave money to, and when they promised to return it.
-          </p>
-        </div>
-        <button
-          onClick={() => {
-            // Always open a blank form — reusing a half-finished edit here
-            // would silently PATCH the wrong note.
-            if (showAdd) { setShowAdd(false); setEditingId(null); }
-            else { resetNoteForm(); setShowAdd(true); }
-          }}
-          className="rounded-lg border border-brand-500/40 bg-brand-500/15 px-4 py-2 text-sm font-semibold text-brand-300 hover:bg-brand-500/25"
-        >
-          {showAdd ? "Close" : "+ New note"}
-        </button>
-      </div>
+      <TabHeader
+        title="Money notes"
+        subtitle="Lent a friend ₹500 or borrowed for a ticket? Note it so nobody forgets."
+        actions={
+          <ActionButton
+            onClick={() => {
+              if (showAdd) { setShowAdd(false); setEditingId(null); }
+              else openNewNote();
+            }}
+            aria-expanded={showAdd}
+          >
+            {showAdd ? "Close" : <><span aria-hidden="true">+</span> New note</>}
+          </ActionButton>
+        }
+      />
 
       {(outstandingLent.length > 0 || outstandingBorrowed.length > 0) && (
         <div className="flex flex-wrap gap-3">
           {outstandingLent.length > 0 && (
-            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] px-4 py-2.5 text-sm">
-              <span className="text-zinc-400">Owed to you: </span>
-              <span className="font-semibold text-emerald-400">
-                {outstandingLent.map(([c, v]) => formatMoney(v, c)).join(" + ")}
-              </span>
+            <div
+              className="glass min-w-[150px] flex-1 rounded-2xl px-4 py-3"
+              style={{ borderColor: "rgba(92, 242, 181, 0.35)" }}
+            >
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                Owed to you
+              </div>
+              <div
+                className="mt-0.5 text-2xl font-semibold tabular-nums tracking-tight text-[#5cf2b5]"
+                title={outstandingLent.map(([c, v]) => formatMoney(v, c)).join(" + ")}
+              >
+                {outstandingLent.map(([c, v]) => headlineMoney(v, c)).join(" + ")}
+              </div>
             </div>
           )}
           {outstandingBorrowed.length > 0 && (
-            <div className="rounded-xl border border-red-500/30 bg-red-500/[0.06] px-4 py-2.5 text-sm">
-              <span className="text-zinc-400">You owe: </span>
-              <span className="font-semibold text-red-400">
-                {outstandingBorrowed.map(([c, v]) => formatMoney(v, c)).join(" + ")}
-              </span>
+            <div
+              className="glass min-w-[150px] flex-1 rounded-2xl px-4 py-3"
+              style={{ borderColor: "rgba(255, 107, 138, 0.35)" }}
+            >
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                You owe
+              </div>
+              <div
+                className="mt-0.5 text-2xl font-semibold tabular-nums tracking-tight text-[#ff8fab]"
+                title={outstandingBorrowed.map(([c, v]) => formatMoney(v, c)).join(" + ")}
+              >
+                {outstandingBorrowed.map(([c, v]) => headlineMoney(v, c)).join(" + ")}
+              </div>
             </div>
           )}
         </div>
       )}
 
       {showAdd && (
-        <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/40 p-4">
-          <h3 className="mb-3 text-sm font-semibold text-zinc-100">
-            {editingId ? "Edit money note" : "New money note"}
-          </h3>
-          <div className="mb-3 flex gap-1 rounded-lg border border-zinc-800 bg-zinc-950/60 p-1">
+        <FormPanel
+          title={editingId ? "Edit money note" : "New money note"}
+          onClose={() => { setShowAdd(false); setEditingId(null); }}
+        >
+          <div role="radiogroup" aria-label="Which way the money went" className="mb-3 flex gap-1 rounded-xl bg-black/20 p-1">
             {(
               [
                 ["lent", "I gave money"],
@@ -532,10 +578,13 @@ export function NotesTab() {
             ).map(([d, label]) => (
               <button
                 key={d}
+                type="button"
+                role="radio"
+                aria-checked={direction === d}
                 onClick={() => setDirection(d)}
                 className={cn(
-                  "flex-1 rounded-md py-1.5 text-sm font-medium",
-                  direction === d ? "bg-brand-600 text-white" : "text-zinc-400"
+                  "min-h-[44px] flex-1 rounded-lg text-sm font-medium transition-colors",
+                  direction === d ? "glass-active text-white" : "text-zinc-400 hover:text-zinc-200"
                 )}
               >
                 {label}
@@ -547,18 +596,21 @@ export function NotesTab() {
               value={personName}
               onChange={(e) => setPersonName(e.target.value)}
               placeholder={direction === "lent" ? "Given to (name)" : "Taken from (name)"}
-              className="rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-200 placeholder:text-zinc-500 focus:border-brand-500 focus:outline-none"
+              aria-label={direction === "lent" ? "Given to" : "Taken from"}
+              className={FIELD}
             />
             <input
               type="number"
+              inputMode="decimal"
               min="0.01"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               placeholder="Amount"
-              className="rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-200 placeholder:text-zinc-500 focus:border-brand-500 focus:outline-none"
+              aria-label="Amount"
+              className={FIELD}
             />
             <div className="sm:col-span-2">
-              <label htmlFor="note-linked-email" className="text-xs text-zinc-500">
+              <label htmlFor="note-linked-email" className="text-xs text-zinc-400">
                 Link to a Splitzy user (optional)
               </label>
               <input
@@ -578,12 +630,12 @@ export function NotesTab() {
                     setLinkFocused(false);
                   }
                 }}
-                className="mt-1 w-full rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-200 placeholder:text-zinc-500 focus:border-brand-500 focus:outline-none"
+                className={cn(FIELD, "mt-1")}
               />
               {/* Suggestions narrow as you type, so the field still accepts an
                   address nobody in your groups has. */}
               {linkFocused && linkSuggestions.length > 0 && (
-                <div className="mt-1 overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950/90">
+                <div className="mt-1 overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950/95">
                   {linkSuggestions.map((p, i) => (
                     <button
                       key={p.userId}
@@ -594,13 +646,14 @@ export function NotesTab() {
                         setLinkFocused(false);
                       }}
                       className={cn(
-                        "flex w-full items-center justify-between gap-3 px-3 py-2 text-left transition-colors hover:bg-brand-500/10",
+                        "flex min-h-[44px] w-full items-center gap-3 px-3 py-2 text-left transition-colors hover:bg-brand-500/10",
                         i > 0 && "border-t border-zinc-800/60"
                       )}
                     >
+                      <Avatar name={p.name} id={p.userId} size="sm" decorative />
                       <span className="min-w-0">
-                        <span className="block text-xs text-zinc-200">{p.name}</span>
-                        <span className="block truncate text-[10px] text-zinc-500">
+                        <span className="block text-sm text-zinc-200">{p.name}</span>
+                        <span className="block truncate text-[11px] text-zinc-400">
                           {p.email}
                         </span>
                       </span>
@@ -608,48 +661,58 @@ export function NotesTab() {
                   ))}
                 </div>
               )}
-              <p className="mt-1 text-[11px] text-zinc-500">
-                They&apos;ll see this note in their own list and can be reminded.
+              <p className="mt-1 text-[11px] text-zinc-400">
+                They&apos;ll see it in their own list, and you can send a reminder.
               </p>
             </div>
             <input
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="What for? (e.g. concert tickets)"
-              className="rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-200 placeholder:text-zinc-500 focus:border-brand-500 focus:outline-none sm:col-span-2"
+              aria-label="What for"
+              className={cn(FIELD, "sm:col-span-2")}
             />
-            <label className="text-xs text-zinc-500">
+            <label className="text-xs text-zinc-400">
               Given on
               <input
                 type="date"
                 value={givenOn}
                 onChange={(e) => setGivenOn(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-200 focus:border-brand-500 focus:outline-none"
+                className={cn(FIELD, "mt-1")}
               />
             </label>
-            <label className="text-xs text-zinc-500">
+            <label className="text-xs text-zinc-400">
               Promised return by (optional)
               <input
                 type="date"
                 value={dueBy}
                 onChange={(e) => setDueBy(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-200 focus:border-brand-500 focus:outline-none"
+                className={cn(FIELD, "mt-1")}
               />
             </label>
           </div>
-          <button
-            onClick={addNote}
-            disabled={savingNote}
-            className="mt-3 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-500 disabled:opacity-50"
-          >
-            {savingNote ? "Saving…" : "Save note"}
-          </button>
-        </div>
+          <div className="mt-4 flex justify-end gap-2">
+            <ActionButton
+              variant="glass"
+              onClick={() => { setShowAdd(false); setEditingId(null); }}
+            >
+              Cancel
+            </ActionButton>
+            <ActionButton onClick={addNote} disabled={savingNote}>
+              {savingNote ? "Saving…" : "Save note"}
+            </ActionButton>
+          </div>
+        </FormPanel>
       )}
 
       {openNotes.length === 0 && settledNotes.length === 0 ? (
-        <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/30 py-10 text-center text-sm text-zinc-500">
-          No money notes yet — track money you've lent or borrowed informally.
+        <div className="glass rounded-[28px]">
+          <EmptyState
+            icon="🤝"
+            title="No money notes yet"
+            text="Keep a friendly record of money you've lent or borrowed — and nudge them when it's due."
+            action={showAdd ? undefined : { label: "Add a money note", onClick: openNewNote }}
+          />
         </div>
       ) : (
         <div className="flex flex-col gap-2">
@@ -669,8 +732,8 @@ export function NotesTab() {
           ))}
           {settledNotes.length > 0 && (
             <>
-              <div className="mt-2 text-[11px] uppercase tracking-wider text-zinc-600">
-                Settled
+              <div className="mt-3">
+                <ListLabel>Settled</ListLabel>
               </div>
               {settledNotes.map((n) => (
                 <NoteRow
@@ -697,20 +760,29 @@ export function NotesTab() {
       {view === "todos" && (
       <>
       {/* ── To-dos ── */}
-      <div>
-        <h2 className="text-lg font-semibold text-zinc-100">To-do list</h2>
-        <p className="mt-0.5 text-sm text-zinc-500">
-          Money chores — bills to pay, people to remind.
-        </p>
-      </div>
+      <TabHeader
+        title="To-do list"
+        subtitle={
+          openTodoCount > 0
+            ? `${openTodoCount} money ${openTodoCount === 1 ? "chore" : "chores"} left — bills to pay, people to remind.`
+            : "Money chores — bills to pay, people to remind."
+        }
+      />
 
-      <div className="flex gap-2">
+      <form
+        className="glass flex flex-wrap gap-2 rounded-2xl p-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          addTodo();
+        }}
+      >
         <input
+          ref={todoInputRef}
           value={todoText}
           onChange={(e) => setTodoText(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && addTodo()}
           placeholder="e.g. Remind Rahul about the ₹2,000"
-          className="flex-1 rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-200 placeholder:text-zinc-500 focus:border-brand-500 focus:outline-none"
+          aria-label="New to-do"
+          className={cn(FIELD, "min-w-[180px] flex-1 basis-full sm:basis-auto")}
         />
         <input
           type="date"
@@ -718,28 +790,30 @@ export function NotesTab() {
           onChange={(e) => setTodoDue(e.target.value)}
           aria-label="Due date (optional)"
           title="Due date (optional)"
-          className="w-36 rounded-lg border border-zinc-800 bg-zinc-950/70 px-2 py-2 text-sm text-zinc-300 focus:border-brand-500 focus:outline-none"
+          className={cn(FIELD, "w-auto flex-1 text-zinc-300 sm:w-40 sm:flex-none")}
         />
-        <button
-          onClick={addTodo}
-          disabled={addingTodo || !todoText.trim()}
-          className="rounded-lg border border-brand-500/40 bg-brand-500/10 px-4 py-2 text-sm font-semibold text-brand-300 hover:bg-brand-500/20 disabled:opacity-50"
-        >
-          {addingTodo ? "…" : "Add"}
-        </button>
-      </div>
+        <ActionButton type="submit" disabled={addingTodo || !todoText.trim()}>
+          {addingTodo ? "Adding…" : "Add"}
+        </ActionButton>
+      </form>
 
       {todos.length === 0 ? (
-        <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/30 py-8 text-center text-sm text-zinc-500">
-          Nothing to do — nice.
+        <div className="glass rounded-[28px]">
+          <EmptyState
+            icon="✅"
+            title="All clear"
+            text="Nothing on your list. Jot down a bill to pay or someone to remind, and tick it off when it's done."
+            action={{ label: "Add a to-do", onClick: () => todoInputRef.current?.focus() }}
+          />
         </div>
       ) : (
-        <div className="flex flex-col gap-1.5">
+        <ul className="flex flex-col gap-2">
           {todos.map((t) =>
             editingTodoId === t._id ? (
-            <div
+            <li
               key={t._id}
-              className="flex flex-col gap-2 rounded-lg border border-brand-500/40 bg-zinc-900/40 px-3 py-2.5"
+              className="glass flex flex-col gap-2 rounded-2xl px-3 py-2.5"
+              style={{ borderColor: "rgba(129, 140, 248, 0.5)" }}
               onKeyDown={(e) => {
                 // Enter saves from the fields only — on Cancel / Clear it must
                 // stay that button's own click.
@@ -756,23 +830,23 @@ export function NotesTab() {
                 onChange={(e) => setEditTodoText(e.target.value)}
                 maxLength={300}
                 aria-label="To-do text"
-                className="w-full rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-sm text-zinc-200 placeholder:text-zinc-500 focus:border-brand-500 focus:outline-none"
+                className={FIELD}
               />
               <div className="flex flex-wrap items-end justify-between gap-2">
-                <label className="text-xs text-zinc-500">
+                <label className="text-xs text-zinc-400">
                   Due date (optional)
                   <span className="mt-1 flex items-center gap-2">
                     <input
                       type="date"
                       value={editTodoDue}
                       onChange={(e) => setEditTodoDue(e.target.value)}
-                      className="rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-1.5 text-sm text-zinc-200 focus:border-brand-500 focus:outline-none"
+                      className={cn(FIELD, "w-auto")}
                     />
                     {editTodoDue && (
                       <button
                         type="button"
                         onClick={() => setEditTodoDue("")}
-                        className="text-[11px] font-medium text-zinc-500 hover:text-zinc-300"
+                        className="min-h-[44px] rounded-lg px-2 text-xs font-medium text-zinc-400 hover:text-zinc-200"
                       >
                         Clear
                       </button>
@@ -780,78 +854,106 @@ export function NotesTab() {
                   </span>
                 </label>
                 <div className="flex items-center gap-2">
-                  <button
-                    type="button"
+                  <ActionButton
+                    variant="glass"
                     onClick={cancelEditTodo}
                     disabled={savingTodo}
-                    className="rounded-md border border-zinc-800 px-2.5 py-1 text-xs font-medium text-zinc-400 transition-colors hover:text-zinc-200 disabled:opacity-50"
+                    className="px-3 text-xs"
                   >
                     Cancel
-                  </button>
-                  <button
-                    type="button"
+                  </ActionButton>
+                  <ActionButton
                     onClick={saveTodo}
                     disabled={savingTodo || !editTodoText.trim()}
-                    className="rounded-md bg-brand-600 px-3 py-1 text-xs font-semibold text-white hover:bg-brand-500 disabled:opacity-50"
+                    className="px-4 text-xs"
                   >
                     {savingTodo ? "Saving…" : "Save"}
-                  </button>
+                  </ActionButton>
                 </div>
               </div>
-            </div>
+            </li>
             ) : (
-            <div
+            <li
               key={t._id}
               className={cn(
-                "flex items-center gap-3 rounded-lg border px-3 py-2.5",
-                t.done
-                  ? "border-zinc-800/60 bg-zinc-950/30 opacity-60"
-                  : "border-zinc-800 bg-zinc-900/40"
+                "glass flex items-center gap-1 rounded-2xl py-1 pl-1 pr-1",
+                t.done && "opacity-60"
               )}
             >
               <button
+                type="button"
+                role="checkbox"
+                aria-checked={t.done}
+                aria-label={t.done ? `Mark "${t.text}" as not done` : `Mark "${t.text}" as done`}
                 onClick={() => toggleTodo(t)}
                 disabled={busyId !== null}
-                className={cn(
-                  "flex h-5 w-5 shrink-0 items-center justify-center rounded border text-[11px]",
-                  t.done
-                    ? "border-emerald-500/60 bg-emerald-500/20 text-emerald-400"
-                    : "border-zinc-700 text-transparent hover:border-brand-500"
-                )}
+                className="group inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl disabled:opacity-60"
               >
-                ✓
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "flex h-6 w-6 items-center justify-center rounded-full border text-[12px] font-bold transition-colors",
+                    t.done
+                      ? "text-[#04050b]"
+                      : "text-transparent group-hover:text-zinc-500"
+                  )}
+                  style={
+                    t.done
+                      ? { background: "#5cf2b5", borderColor: "#5cf2b5" }
+                      : { borderColor: "rgba(255,255,255,0.28)" }
+                  }
+                >
+                  ✓
+                </span>
               </button>
-              <span
-                className={cn(
-                  "flex-1 text-sm",
-                  t.done ? "text-zinc-500 line-through" : "text-zinc-200"
-                )}
-              >
-                {t.text}
+              <span className="min-w-0 flex-1 py-2">
+                <span
+                  className={cn(
+                    "block text-sm",
+                    t.done ? "text-zinc-500 line-through" : "text-zinc-100"
+                  )}
+                >
+                  {t.text}
+                </span>
                 {t.dueDate && (
-                  <span className="ml-2 whitespace-nowrap text-[11px] text-zinc-500">
-                    due {shortDate(t.dueDate)}
+                  <span
+                    className={cn(
+                      "mt-0.5 block text-[11px]",
+                      !t.done && dayKey(t.dueDate) < today
+                        ? "font-medium text-[#ff8fab]"
+                        : !t.done && dayKey(t.dueDate) === today
+                          ? "font-medium text-amber-300"
+                          : "text-zinc-400"
+                    )}
+                  >
+                    {!t.done && dayKey(t.dueDate) < today ? "Overdue · " : "Due "}
+                    {dayLabel(t.dueDate) || shortDate(t.dueDate)}
                   </span>
                 )}
               </span>
-              <button
-                onClick={() => openEditTodo(t)}
-                disabled={busyId !== null || savingTodo}
-                className="rounded-md border border-zinc-800 px-2.5 py-1 text-xs font-medium text-zinc-400 transition-colors hover:border-brand-500/40 hover:text-brand-300 disabled:opacity-50"
-              >
-                Edit
-              </button>
-              <button
-                onClick={() => deleteTodo(t._id)}
-                disabled={busyId !== null}
-                className="text-zinc-600 transition-colors hover:text-red-400"
-              >
-                ✕
-              </button>
-            </div>
+              <RowMenu
+                label={`Actions for "${t.text}"`}
+                title={t.text}
+                items={[
+                  {
+                    label: "Edit",
+                    icon: "✏️",
+                    disabled: busyId !== null || savingTodo,
+                    onSelect: () => openEditTodo(t),
+                  },
+                  {
+                    label: "Delete",
+                    icon: "🗑️",
+                    destructive: true,
+                    disabled: busyId !== null,
+                    onSelect: () => deleteTodo(t._id),
+                  },
+                ]}
+              />
+            </li>
             )
           )}
-        </div>
+        </ul>
       )}
       </>
       )}
@@ -891,72 +993,75 @@ function NoteRow({
     Date.now() - new Date(n.remindedAt).getTime() < REMIND_COOLDOWN_MS;
   return (
     <div
-      className={cn(
-        "rounded-xl border p-4",
-        n.settledAt
-          ? "border-zinc-800/60 bg-zinc-950/30 opacity-70"
-          : n.overdue
-          ? "border-red-500/40 bg-red-500/[0.05]"
-          : lent
-          ? "border-emerald-500/20 bg-emerald-500/[0.03]"
-          : "border-red-500/20 bg-red-500/[0.03]"
-      )}
+      className={cn("glass rounded-2xl py-3 pl-4 pr-2", n.settledAt && "opacity-70")}
+      style={
+        !n.settledAt && n.overdue ? { borderColor: "rgba(255, 107, 138, 0.45)" } : undefined
+      }
     >
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="font-semibold text-zinc-100">{n.personName}</span>
-            {!mirrored && n.linkedUserId && (
-              <span
-                title={n.linkedEmail ?? undefined}
-                className="inline-flex items-center gap-1 rounded-full border border-brand-500/40 bg-brand-500/10 px-2 py-0.5 text-[10px] font-semibold text-brand-300"
-              >
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 24 24"
-                  className="h-2.5 w-2.5"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-1 items-start gap-3">
+          <Avatar
+            name={n.personName}
+            id={n.linkedUserId ?? undefined}
+            size="md"
+            decorative
+            className="mt-0.5"
+          />
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="font-semibold text-zinc-100">{n.personName}</span>
+              {!mirrored && n.linkedUserId && (
+                <span
+                  title={n.linkedEmail ?? undefined}
+                  className="inline-flex items-center gap-1 rounded-full bg-brand-500/15 px-2 py-0.5 text-[10px] font-semibold text-brand-300"
                 >
-                  <path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5" />
-                  <path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5" />
-                </svg>
-                on Splitzy
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 24 24"
+                    className="h-2.5 w-2.5"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5" />
+                    <path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5" />
+                  </svg>
+                  on Splitzy
+                </span>
+              )}
+              {!mirrored && n.linkedUserId && pending && (
+                <span className="rounded-full bg-amber-400/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
+                  {n.hiddenByLinked
+                    ? `${n.linkedName ?? "They"} declined`
+                    : `Waiting for ${n.linkedName ?? "them"} to accept`}
+                </span>
+              )}
+              {mirrored && (
+                <span className="rounded-full bg-white/[0.08] px-2 py-0.5 text-[10px] font-semibold text-zinc-300">
+                  Added by {n.ownerName || n.personName}
+                </span>
+              )}
+              <span className={cn("font-medium", lent ? "text-[#5cf2b5]" : "text-[#ff8fab]")}>
+                {lent ? "owes you" : "you owe"} {formatMoney(n.amount, n.currency)}
               </span>
-            )}
-            {!mirrored && n.linkedUserId && pending && (
-              <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
-                {n.hiddenByLinked
-                  ? `${n.linkedName ?? "They"} declined`
-                  : `Waiting for ${n.linkedName ?? "them"} to accept`}
-              </span>
-            )}
-            {mirrored && (
-              <span className="rounded-full border border-zinc-700 bg-zinc-800/60 px-2 py-0.5 text-[10px] font-semibold text-zinc-300">
-                Added by {n.ownerName || n.personName}
-              </span>
-            )}
-            <span className={lent ? "text-emerald-400" : "text-red-400"}>
-              {lent ? "owes you" : "you owe"} {formatMoney(n.amount, n.currency)}
-            </span>
-            {n.overdue && (
-              <span className="rounded-full border border-red-500/40 bg-red-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase text-red-400">
-                overdue
-              </span>
-            )}
-            {n.settledAt && (
-              <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase text-emerald-400">
-                settled {shortDate(n.settledAt)}
-              </span>
-            )}
-          </div>
-          <div className="mt-1 text-xs text-zinc-500">
-            {n.description && <>{n.description} · </>}
-            given {shortDate(n.givenOn)}
-            {n.dueBy && <> · promised by {shortDate(n.dueBy)}</>}
+              {n.overdue && (
+                <span className="rounded-full bg-[#ff6b8a]/15 px-2 py-0.5 text-[10px] font-semibold uppercase text-[#ff9fb4]">
+                  overdue
+                </span>
+              )}
+              {n.settledAt && (
+                <span className="rounded-full bg-[#5cf2b5]/10 px-2 py-0.5 text-[10px] font-semibold uppercase text-[#5cf2b5]">
+                  settled {shortDate(n.settledAt)}
+                </span>
+              )}
+            </div>
+            <div className="mt-1 text-xs text-zinc-400">
+              {n.description && <>{n.description} · </>}
+              given {shortDate(n.givenOn)}
+              {n.dueBy && <> · promised by {shortDate(n.dueBy)}</>}
+            </div>
           </div>
         </div>
         {mirrored ? (
@@ -966,62 +1071,66 @@ function NoteRow({
           <div className="flex shrink-0 items-center gap-2">
             {pending && !n.settledAt && (
               <button
+                type="button"
                 onClick={onAccept}
                 disabled={busy}
-                className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-50"
+                className="min-h-[44px] rounded-xl bg-[#5cf2b5]/15 px-3 text-xs font-semibold text-[#5cf2b5] transition-colors hover:bg-[#5cf2b5]/25 disabled:opacity-50"
               >
                 {busy ? "…" : "Accept"}
               </button>
             )}
             <button
+              type="button"
               onClick={onHide}
               disabled={busy}
-              className="rounded-md border border-zinc-800 px-2.5 py-1 text-xs font-medium text-zinc-400 transition-colors hover:border-zinc-600 hover:text-zinc-200 disabled:opacity-50"
+              className="min-h-[44px] rounded-xl bg-white/[0.05] px-3 text-xs font-medium text-zinc-300 transition-colors hover:bg-white/[0.09] hover:text-zinc-100 disabled:opacity-50"
             >
               {busy ? "…" : pending ? "Decline" : "Hide"}
             </button>
           </div>
         ) : (
-          <div className="flex flex-wrap items-center justify-end gap-2 sm:shrink-0 sm:flex-nowrap">
+          <div className="ml-auto flex items-center justify-end gap-1.5 sm:shrink-0">
             {canRemind && (
               <button
+                type="button"
                 onClick={onRemind}
                 disabled={busy || reminding || remindedRecently}
                 title={remindedRecently ? "Already reminded in the last 24 hours" : undefined}
                 className={cn(
-                  "rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] font-semibold text-amber-300 hover:bg-amber-500/20 disabled:opacity-50",
+                  "min-h-[44px] rounded-xl bg-amber-400/15 px-3 text-xs font-semibold text-amber-200 transition-colors hover:bg-amber-400/25 disabled:opacity-50",
                   remindedRecently && "cursor-not-allowed"
                 )}
               >
-                {reminding ? "…" : remindedRecently ? "Reminded" : "Remind"}
+                {reminding ? "…" : remindedRecently ? "Reminded ✓" : "🔔 Remind"}
               </button>
             )}
             <button
+              type="button"
               onClick={onSettle}
               disabled={busy}
               className={cn(
-                "rounded-md border px-2.5 py-1 text-xs font-medium disabled:opacity-50",
+                "min-h-[44px] rounded-xl px-3 text-xs font-semibold transition-colors disabled:opacity-50",
                 n.settledAt
-                  ? "border-zinc-700 text-zinc-400 hover:text-zinc-200"
-                  : "border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
+                  ? "bg-white/[0.05] text-zinc-300 hover:bg-white/[0.09] hover:text-zinc-100"
+                  : "bg-[#5cf2b5]/15 text-[#5cf2b5] hover:bg-[#5cf2b5]/25"
               )}
             >
               {busy ? "…" : n.settledAt ? "Reopen" : lent ? "Mark returned" : "Mark repaid"}
             </button>
-            <button
-              onClick={onEdit}
-              disabled={busy}
-              className="rounded-md border border-zinc-800 px-2.5 py-1 text-xs font-medium text-zinc-400 transition-colors hover:border-brand-500/40 hover:text-brand-300 disabled:opacity-50"
-            >
-              Edit
-            </button>
-            <button
-              onClick={onDelete}
-              disabled={busy}
-              className="text-zinc-600 transition-colors hover:text-red-400"
-            >
-              ✕
-            </button>
+            <RowMenu
+              label={`More actions for the note with ${n.personName}`}
+              title={n.personName}
+              items={[
+                { label: "Edit note", icon: "✏️", disabled: busy, onSelect: onEdit },
+                {
+                  label: "Delete note",
+                  icon: "🗑️",
+                  destructive: true,
+                  disabled: busy,
+                  onSelect: onDelete,
+                },
+              ]}
+            />
           </div>
         )}
       </div>

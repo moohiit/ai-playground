@@ -1,5 +1,5 @@
 import { Stack } from "expo-router";
-import { theme } from "../../../lib/theme";
+import { theme, useTheme } from "../../../lib/theme";
 
 /**
  * The More tab is its own stack: the list is the first screen, and Accounts,
@@ -9,6 +9,7 @@ import { theme } from "../../../lib/theme";
  * be opened at all: tapping one fell back to Home.)
  */
 export default function MoreStack() {
+  const theme = useTheme();
   return (
     <Stack
       screenOptions={{

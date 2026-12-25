@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "../../../lib/utils";
 import { useAuth } from "../../../lib/authContext";
 import { Dashboard } from "./tabs/Dashboard";
@@ -15,7 +15,25 @@ import { SettingsTab } from "./tabs/SettingsTab";
 import { WarrantyTab } from "./tabs/WarrantyTab";
 import { NotesTab } from "./tabs/NotesTab";
 import { DialogHost } from "./dialog";
+import { CelebrateHost } from "./ui/celebrate";
+import { prefersReducedMotion, withViewTransition } from "./ui";
 import { PushBanner } from "./components/PushBanner";
+import { AddExpenseModal, type AddExpensePrefill } from "./components/AddExpenseModal";
+import { AddFab } from "./components/shell/AddFab";
+import { FirstRunIntro } from "./components/shell/FirstRunIntro";
+import { HomeScreenTip } from "./components/shell/HomeScreenTip";
+import { useAnySheetOpen } from "./components/shell/useAnySheetOpen";
+import {
+  GROUP_CONTEXT_EVENT,
+  NAVIGATE_EVENT,
+  OPEN_ADD_EVENT,
+  onSplitzyEvent,
+  type GroupContextDetail,
+  type NavigateDetail,
+  type OpenAddDetail,
+} from "./components/shell/events";
+import { CATEGORIES, INCOME_CATEGORIES } from "../../../modules/expense-tracker/schemas";
+import { SUPPORTED_CURRENCIES } from "../../../modules/expense-tracker/currencies";
 import { installWebErrorReporting, setWebScreen } from "./errorReporting";
 
 const TABS = [
@@ -35,6 +53,38 @@ type Tab = (typeof TABS)[number]["id"];
 
 // The phone tab bar shows these four plus More (the rest live in a sheet).
 const PHONE_TABS = ["Dashboard", "Groups", "Budgets", "Notes"] as const;
+
+const OBJECT_ID = /^[a-f0-9]{24}$/i;
+const validGroupId = (id: unknown): string | undefined =>
+  typeof id === "string" && OBJECT_ID.test(id) ? id : undefined;
+
+/** A "splitzy:open-add" prefill reduced to fields the sheet can actually save. */
+function cleanPrefill(raw: unknown, inGroup: boolean): AddExpensePrefill | undefined {
+  if (!raw || typeof raw !== "object") return inGroup ? { type: "group", direction: "expense" } : undefined;
+  const r = raw as Record<string, unknown>;
+  const out: AddExpensePrefill = {};
+  if (r.direction === "expense" || r.direction === "income") out.direction = r.direction;
+  if (r.type === "personal" || r.type === "group") out.type = r.type;
+  // Inside a group it can only be a group expense.
+  if (inGroup) {
+    out.type = "group";
+    out.direction = "expense";
+  }
+  if (typeof r.description === "string" && r.description.trim()) {
+    out.description = r.description.slice(0, 200);
+  }
+  const amount = Number(r.amount);
+  if (Number.isFinite(amount) && amount > 0) out.amount = Math.round(amount * 100) / 100;
+  const categories: readonly string[] = out.direction === "income" ? INCOME_CATEGORIES : CATEGORIES;
+  if (typeof r.category === "string" && categories.includes(r.category)) out.category = r.category;
+  if (typeof r.currency === "string" && (SUPPORTED_CURRENCIES as readonly string[]).includes(r.currency)) {
+    out.currency = r.currency;
+  }
+  if (typeof r.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(r.date)) out.date = r.date;
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+type AddRequest = { key: number; groupId?: string; prefill?: AddExpensePrefill };
 
 function MoreIcon() {
   return (
@@ -73,6 +123,75 @@ export function ExpenseApp() {
   }, [tab]);
   // A clicked notification names a tab and, for group pushes, a group.
   const [openGroupId, setOpenGroupId] = useState<string | null>(null);
+
+  // The tab content's entrance: none after a View Transition (that already
+  // animated the swap), a quick fade where the browser has no transitions.
+  // Opacity only: a transform here would re-anchor `fixed` children.
+  const [enterClass, setEnterClass] = useState("splitzy-fade-in");
+  const switchTab = useCallback((id: Tab) => {
+    const viewTransition =
+      typeof document !== "undefined" &&
+      typeof document.startViewTransition === "function" &&
+      !prefersReducedMotion();
+    withViewTransition(() => {
+      setEnterClass(viewTransition ? "" : "splitzy-fade-in");
+      setTab(id);
+      setMoreOpen(false);
+    });
+  }, []);
+
+  // The one add sheet, opened by the + button, the intro, or any tab via
+  // "splitzy:open-add". The group page reports the group it shows
+  // ("splitzy:group-context") so the + adds straight into it.
+  const [addRequest, setAddRequest] = useState<AddRequest | null>(null);
+  const [groupContext, setGroupContext] = useState<string | null>(null);
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
+  const groupContextRef = useRef(groupContext);
+  groupContextRef.current = groupContext;
+  const openAdd = useCallback((detail: OpenAddDetail = {}) => {
+    const groupId =
+      validGroupId(detail.groupId) ??
+      // Some callers tuck the group into the prefill instead.
+      validGroupId((detail.prefill as { groupId?: unknown } | undefined)?.groupId) ??
+      (tabRef.current === "Groups" ? groupContextRef.current ?? undefined : undefined);
+    setMoreOpen(false);
+    setAddRequest({ key: Date.now(), groupId, prefill: cleanPrefill(detail.prefill, !!groupId) });
+  }, []);
+  const closeAdd = useCallback(() => setAddRequest(null), []);
+
+  useEffect(() => {
+    const offOpen = onSplitzyEvent<OpenAddDetail>(OPEN_ADD_EVENT, (d) => openAdd(d ?? {}));
+    const offGroup = onSplitzyEvent<GroupContextDetail>(GROUP_CONTEXT_EVENT, (d) =>
+      setGroupContext(validGroupId(d?.groupId) ?? null)
+    );
+    const offNav = onSplitzyEvent<NavigateDetail & { groupId?: string }>(NAVIGATE_EVENT, (d) => {
+      const name = d?.tab === "Home" ? "Dashboard" : d?.tab;
+      const match = TABS.find((t) => t.id === name);
+      if (!match) return;
+      const group = validGroupId(d.groupId);
+      if (group) setOpenGroupId(group);
+      switchTab(match.id);
+    });
+    return () => {
+      offOpen();
+      offGroup();
+      offNav();
+    };
+  }, [openAdd, switchTab]);
+
+  const anySheetOpen = useAnySheetOpen();
+  const [introVisible, setIntroVisible] = useState(false);
+
+  // The More sheet closes on Escape like every other sheet.
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMoreOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [moreOpen]);
 
   useEffect(() => {
     const go = (tabName: string | null, group: string | null) => {
@@ -148,12 +267,15 @@ export function ExpenseApp() {
       {/* Tablet and desktop: every section in one sticky glass bar. */}
       <nav
         aria-label="Splitzy sections"
+        // Named so a View Transition leaves the bars in place and only the
+        // page content cross-fades.
+        style={{ viewTransitionName: "splitzy-topnav" }}
         className="glass sticky top-3 z-40 hidden gap-1 overflow-x-auto rounded-2xl p-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex"
       >
         {TABS.map(({ id, icon: Icon }) => (
           <button
             key={id}
-            onClick={() => setTab(id)}
+            onClick={() => switchTab(id)}
             aria-current={tab === id ? "page" : undefined}
             className={cn(
               "relative flex shrink-0 items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition-all duration-300",
@@ -172,6 +294,7 @@ export function ExpenseApp() {
           sections and More, like the app — with the rest in a sheet. */}
       <nav
         aria-label="Splitzy sections"
+        style={{ viewTransitionName: "splitzy-tabbar" }}
         className="splitzy-tabbar glass fixed inset-x-0 z-40 flex px-2 pt-1.5 sm:hidden"
       >
         {PHONE_TABS.map((id) => {
@@ -179,10 +302,7 @@ export function ExpenseApp() {
           return (
             <button
               key={id}
-              onClick={() => {
-                setTab(id);
-                setMoreOpen(false);
-              }}
+              onClick={() => switchTab(id)}
               aria-current={tab === id ? "page" : undefined}
               className={cn(
                 "flex min-h-[52px] flex-1 flex-col items-center justify-center gap-0.5 rounded-[20px] text-[10.5px] font-semibold transition-all duration-300",
@@ -224,10 +344,8 @@ export function ExpenseApp() {
                 ({ id, icon: Icon }) => (
                   <button
                     key={id}
-                    onClick={() => {
-                      setTab(id);
-                      setMoreOpen(false);
-                    }}
+                    onClick={() => switchTab(id)}
+                    aria-current={tab === id ? "page" : undefined}
                     className={cn(
                       "flex min-h-[72px] flex-col items-center justify-center gap-1.5 rounded-2xl text-xs font-medium transition-all",
                       tab === id
@@ -248,7 +366,7 @@ export function ExpenseApp() {
       {/* Outside the keyed wrapper below, so switching tabs does not remount it. */}
       {tab === "Dashboard" && <PushBanner />}
 
-      <div key={tab} className="animate-fade-up">
+      <div key={tab} className={enterClass || undefined}>
         {tab === "Dashboard" && <Dashboard />}
         {tab === "Accounts" && <AccountsTab />}
         {tab === "Budgets" && <BudgetsTab />}
@@ -263,7 +381,36 @@ export function ExpenseApp() {
         {tab === "Notes" && <NotesTab />}
         {tab === "Settings" && <SettingsTab />}
       </div>
+      {/* Room to scroll the last row out from under the floating +. */}
+      <div aria-hidden="true" className="h-14 shrink-0 sm:h-16" />
+      {!anySheetOpen && !moreOpen && !addRequest && (
+        <AddFab
+          onPress={() => openAdd()}
+          label={tab === "Groups" && groupContext ? "Add an expense to this group" : "Add an expense"}
+        />
+      )}
+
+      {addRequest && (
+        <AddExpenseModal
+          key={addRequest.key}
+          preselectedGroupId={addRequest.groupId}
+          prefill={addRequest.prefill}
+          onClose={closeAdd}
+          onSaved={closeAdd}
+        />
+      )}
+
+      <FirstRunIntro
+        userId={user.userId}
+        suppressed={!!addRequest}
+        onAddExpense={() => openAdd()}
+        onGoToGroups={() => switchTab("Groups")}
+        onVisibleChange={setIntroVisible}
+      />
+      <HomeScreenTip suppressed={anySheetOpen || moreOpen || !!addRequest || introVisible} />
+
       <DialogHost />
+      <CelebrateHost />
     </div>
   );
 }

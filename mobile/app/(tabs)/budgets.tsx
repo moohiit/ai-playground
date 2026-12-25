@@ -1,15 +1,5 @@
-import {
- useCallback, useEffect, useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Modal,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  Text,
-  View,
-} from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { showAlert } from "../../lib/dialog";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect } from "expo-router";
@@ -19,8 +9,22 @@ import { AppBackground, GradientButton, Input } from "../../components/ui";
 import { formatMoney, parseAmount } from "../../lib/currency";
 import { categoryColor } from "../../lib/colors";
 import { getBaseCurrency } from "../../lib/prefs";
+import { headlineMoney } from "../../lib/format";
+import { haptic } from "../../lib/haptics";
+import { showActions } from "../../lib/actions";
+import { type Theme, theme, useTheme } from "../../lib/theme";
+import { Glass, GlassSegmented } from "../../components/glass";
+import { CategoryBadge } from "../../components/CategoryBadge";
+import { EmptyState } from "../../components/EmptyState";
+import { Ring } from "../../components/Ring";
+import { SkeletonCard, SkeletonList } from "../../components/Skeleton";
+import { SwipeRow } from "../../components/SwipeRow";
+import { HeaderButton, ScreenHeader, SectionLabel } from "../../components/screens/ScreenHeader";
+import { FIELD_CLASS, SheetField, SheetFrame } from "../../components/screens/SheetFrame";
+import { ChoiceChip } from "../../components/screens/ChoiceChip";
+import { ProgressBar } from "../../components/screens/ProgressBar";
+import { celebrateOnce, readMoment, writeMoment } from "../../components/screens/celebrateOnce";
 
-import { Glass } from "../../components/glass";
 type BudgetItem = {
   _id: string;
   scope: "overall" | "category";
@@ -32,11 +36,12 @@ type BudgetItem = {
   status: "ok" | "warn" | "over";
 };
 
-const BAR: Record<BudgetItem["status"], string> = {
-  ok: "#10b981",
-  warn: "#f59e0b",
-  over: "#ef4444",
-};
+// The server's warn threshold (modules/expense-tracker/budget.ts).
+const WARN_AT = 0.8;
+
+// Per appearance: the light set uses darker shades so the text stays readable.
+const statusColor = (t: Theme, status: BudgetItem["status"]) =>
+  ({ ok: t.money.owed, warn: t.accent.amber, over: t.money.owe })[status];
 
 function thisMonth() {
   // LOCAL month — with getUTC* an IST user opening this on the 1st before
@@ -58,16 +63,34 @@ function monthLabel(m: string) {
     timeZone: "UTC",
   });
 }
+function monthName(m: string) {
+  const [y, mo] = m.split("-").map(Number);
+  return new Date(Date.UTC(y, mo - 1, 1)).toLocaleDateString("en-US", { month: "long", timeZone: "UTC" });
+}
+/** Days left in the current month, today included. */
+function daysLeftThisMonth() {
+  const now = new Date();
+  const last = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  return last - now.getDate() + 1;
+}
+const withinEvery = (items: BudgetItem[]) => items.length > 0 && items.every((b) => b.remaining >= 0);
 
 export default function BudgetsScreen() {
-  const { authFetch } = useAuth();
+  const theme = useTheme();
+  const { authFetch, user } = useAuth();
   const [month, setMonth] = useState(thisMonth());
-  const [budgets, setBudgets] = useState<BudgetItem[]>([]);
+  // null until the first answer, so the screen shows placeholders, not "no budgets".
+  const [budgets, setBudgets] = useState<BudgetItem[] | null>(null);
+  const [totalSpent, setTotalSpent] = useState(0);
+  const [loadedMonth, setLoadedMonth] = useState<string | null>(null);
   const [base, setBase] = useState("INR");
   const [refreshing, setRefreshing] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
   // Set while the sheet is editing an existing budget rather than adding one.
   const [editing, setEditing] = useState<BudgetItem | null>(null);
+  // A finished month the person stayed under every budget in, noticed on open.
+  const [lastMonthWin, setLastMonthWin] = useState<string | null>(null);
+  const lastMonthChecked = useRef<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -77,13 +100,50 @@ export default function BudgetsScreen() {
       ]);
       const bData = await bRes.json().catch(() => ({}));
       setBudgets(bData.budgets ?? []);
+      setTotalSpent(typeof bData.totalSpent === "number" ? bData.totalSpent : 0);
+      setLoadedMonth(month);
       setBase(baseCur);
     } catch {
       // keep last good
+      setBudgets((b) => b ?? []);
+      setLoadedMonth(month);
     }
   }, [authFetch, month]);
 
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  // Once per month per person: if last month ended under every budget, say so.
+  const checkLastMonth = useCallback(async () => {
+    if (!user) return;
+    const prev = shiftMonth(thisMonth(), -1);
+    if (lastMonthChecked.current === prev) return;
+    lastMonthChecked.current = prev;
+    const key = `budget.${user.userId}.${prev}`;
+    if (await readMoment(key)) return;
+    try {
+      const res = await authFetch(`/api/projects/expense-tracker/budgets?month=${prev}`);
+      if (!res.ok) {
+        lastMonthChecked.current = null;
+        return;
+      }
+      const d = await res.json().catch(() => ({}));
+      const items: BudgetItem[] = d.budgets ?? [];
+      // No spending at all (a brand-new account) is not a win worth a party.
+      if (withinEvery(items) && (d.totalSpent ?? 0) > 0) {
+        setLastMonthWin(prev);
+        celebrateOnce(key, { message: `Under budget all ${monthName(prev)} 🎉` });
+      } else {
+        writeMoment(key, "checked");
+      }
+    } catch {
+      lastMonthChecked.current = null;
+    }
+  }, [authFetch, user]);
+
+  useFocusEffect(
+    useCallback(() => {
+      load();
+      checkLastMonth();
+    }, [load, checkLastMonth])
+  );
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -91,12 +151,36 @@ export default function BudgetsScreen() {
     setRefreshing(false);
   }, [load]);
 
-  const overall = budgets.find((b) => b.scope === "overall");
-  const cats = budgets.filter((b) => b.scope === "category");
+  const current = month === thisMonth();
+  const shown = loadedMonth === month ? budgets : null;
+  const finishedWin = !current && !!shown && withinEvery(shown) && totalSpent > 0;
+
+  // Browsing to a finished month that went well counts as seeing it.
+  useEffect(() => {
+    if (finishedWin && user) {
+      celebrateOnce(`budget.${user.userId}.${month}`, {
+        message: `Under budget all ${monthName(month)} 🎉`,
+      });
+    }
+  }, [finishedWin, month, user]);
+
+  const list = shown ?? [];
+  const overall = list.find((b) => b.scope === "overall");
+  const cats = list.filter((b) => b.scope === "category");
   const used = new Set(cats.map((b) => b.category));
 
+  function openAdd() {
+    setEditing(null);
+    setShowAdd(true);
+  }
+  function openEdit(b: BudgetItem) {
+    setEditing(b);
+    setShowAdd(true);
+  }
+
   function confirmDelete(b: BudgetItem) {
-    showAlert("Delete budget", "Remove this budget?", [
+    const name = b.scope === "overall" ? "overall" : b.category ?? "this";
+    showAlert("Delete budget", `Remove the ${name} budget? Your spending stays as it is.`, [
       { text: "Cancel", style: "cancel" },
       {
         text: "Delete", style: "destructive",
@@ -113,59 +197,119 @@ export default function BudgetsScreen() {
     ]);
   }
 
+  function menu(b: BudgetItem) {
+    showActions(b.scope === "overall" ? "Overall budget" : b.category ?? "Budget", [
+      { label: "Change limit", onPress: () => openEdit(b) },
+      { label: "Delete budget", destructive: true, onPress: () => confirmDelete(b) },
+    ]);
+  }
+
+  const next = () => {
+    if (!current) {
+      haptic.select();
+      setMonth((m) => shiftMonth(m, 1));
+    }
+  };
+  const prev = () => {
+    haptic.select();
+    setMonth((m) => shiftMonth(m, -1));
+  };
+
   return (
     <SafeAreaView className="flex-1" edges={["top"]}>
       <AppBackground />
-      <View className="flex-row items-center justify-between px-5 pb-2 pt-2">
-        <Text className="text-xl font-bold text-zinc-50">Budgets</Text>
-        <Pressable onPress={() => { setEditing(null); setShowAdd(true); }} className="rounded-lg bg-brand-600 px-3 py-1.5">
-          <Text className="text-xs font-semibold text-white">+ Add</Text>
-        </Pressable>
-      </View>
+      <ScreenHeader
+        title="Budgets"
+        subtitle="Monthly limits that keep you on track"
+        right={<HeaderButton label="Add" icon="＋" prominent onPress={openAdd} accessibilityLabel="Add budget" />}
+      />
 
-      <View className="flex-row items-center justify-center gap-3 pb-2">
-        <Pressable onPress={() => setMonth((m) => shiftMonth(m, -1))} hitSlop={8}>
-          <Text className="text-xl text-zinc-400">‹</Text>
-        </Pressable>
-        <Text className="min-w-[150px] text-center text-sm font-semibold text-zinc-100">{monthLabel(month)}</Text>
-        <Pressable onPress={() => setMonth((m) => (m < thisMonth() ? shiftMonth(m, 1) : m))} hitSlop={8} disabled={month >= thisMonth()}>
-          <Text className={`text-xl ${month >= thisMonth() ? "text-zinc-700" : "text-zinc-400"}`}>›</Text>
-        </Pressable>
+      {/* Month switcher */}
+      <View style={{ alignItems: "center", paddingBottom: 6 }}>
+        <Glass native radius={theme.radius.pill} style={{ flexDirection: "row", alignItems: "center" }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Previous month"
+            onPress={prev}
+            style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
+          >
+            <Text style={{ color: theme.ink.secondary, fontSize: 22 }}>‹</Text>
+          </Pressable>
+          <Text
+            accessibilityRole="header"
+            style={{ minWidth: 140, textAlign: "center", color: theme.ink.primary, fontSize: 14, fontWeight: "700" }}
+          >
+            {current ? `This month · ${monthName(month)}` : monthLabel(month)}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Next month"
+            accessibilityState={{ disabled: current }}
+            disabled={current}
+            onPress={next}
+            style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
+          >
+            <Text style={{ color: current ? "rgba(255,255,255,0.18)" : theme.ink.secondary, fontSize: 22 }}>›</Text>
+          </Pressable>
+        </Glass>
       </View>
 
       <ScrollView
-        contentContainerStyle={{ padding: 16, paddingTop: 4, gap: 12 }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#6366f1" />}
+        contentContainerStyle={{ padding: 16, paddingTop: 6, paddingBottom: 40, gap: 12 }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.accent.indigo} />}
       >
-        {budgets.length === 0 ? (
-          <Glass className="items-center py-12">
-            <Text className="text-sm text-zinc-400">No budgets yet.</Text>
-            <Text className="mt-1 px-8 text-center text-xs text-zinc-500">
-              Add an overall monthly cap or per-category budgets to track overspending.
-            </Text>
-          </Glass>
+        {shown === null ? (
+          <>
+            <SkeletonCard lines={2} />
+            <SkeletonList rows={3} header={false} />
+          </>
+        ) : list.length === 0 ? (
+          <EmptyState
+            emoji="🎯"
+            title={current ? "No budgets yet" : `No budgets to show for ${monthName(month)}`}
+            text="Set a monthly cap, overall or for one category, and you'll see how much is left before you overspend."
+            action={{ label: "Create a budget", onPress: openAdd }}
+            tone={theme.accent.cyan}
+          />
         ) : (
           <>
-            {overall && (
-              <BudgetCard
+            {finishedWin ? (
+              <WinBanner title="Under budget 🎉" text={`You stayed within every budget in ${monthLabel(month)}. Nicely done.`} />
+            ) : current && lastMonthWin ? (
+              <WinBanner title={`${monthName(lastMonthWin)}: under budget 🎉`} text="Every budget held last month. Keep the streak going." />
+            ) : null}
+
+            {overall ? (
+              <OverallHero
                 b={overall}
                 base={base}
-                onPress={() => { setEditing(overall); setShowAdd(true); }}
-                onLongPress={() => confirmDelete(overall)}
-                highlight
+                current={current}
+                onPress={() => openEdit(overall)}
+                onLongPress={() => menu(overall)}
               />
+            ) : (
+              <CombinedHero items={cats} base={base} current={current} onAddOverall={openAdd} />
             )}
+
+            {cats.length > 0 && <SectionLabel>{`By category · ${cats.length}`}</SectionLabel>}
             {cats.map((b) => (
-              <BudgetCard
+              <SwipeRow
                 key={b._id}
-                b={b}
-                base={base}
-                onPress={() => { setEditing(b); setShowAdd(true); }}
-                onLongPress={() => confirmDelete(b)}
-              />
+                accessibilityLabel={budgetLabel(b, base)}
+                accessibilityHint="Opens the limit editor"
+                onPress={() => openEdit(b)}
+                rightActions={[
+                  { label: "Edit", icon: "✏️", color: theme.accent.indigo, onPress: () => openEdit(b) },
+                  { label: "Delete", icon: "🗑️", color: theme.money.owe, onPress: () => confirmDelete(b) },
+                ]}
+              >
+                <Pressable onPress={() => openEdit(b)} onLongPress={() => menu(b)}>
+                  <CategoryRow b={b} base={base} />
+                </Pressable>
+              </SwipeRow>
             ))}
-            <Text className="px-1 text-center text-[11px] text-zinc-600">
-              Tap a budget to change its limit · long-press to delete.
+            <Text style={{ textAlign: "center", color: theme.ink.muted, fontSize: 11, paddingHorizontal: 4 }}>
+              Tap to change a limit · swipe or long-press for more
             </Text>
           </>
         )}
@@ -176,6 +320,7 @@ export default function BudgetsScreen() {
         editing={editing}
         hasOverall={!!overall}
         used={used}
+        base={base}
         onClose={() => { setShowAdd(false); setEditing(null); }}
         onSaved={() => { setShowAdd(false); setEditing(null); load(); }}
       />
@@ -183,45 +328,172 @@ export default function BudgetsScreen() {
   );
 }
 
-function BudgetCard({ b, base, onPress, onLongPress, highlight }: { b: BudgetItem; base: string; onPress: () => void; onLongPress: () => void; highlight?: boolean }) {
-  const title = b.scope === "overall" ? "Overall" : b.category ?? "Category";
-  const color = b.scope === "category" && b.category ? categoryColor(b.category) : undefined;
-  const widthPct = Math.min(100, Math.round(b.pct * 100));
+function budgetLabel(b: BudgetItem, base: string) {
+  const name = b.scope === "overall" ? "Overall budget" : `${b.category ?? "Category"} budget`;
+  const left =
+    b.remaining < 0
+      ? `${formatMoney(Math.abs(b.remaining), base)} over`
+      : `${formatMoney(b.remaining, base)} left`;
+  return `${name}: ${formatMoney(b.spent, base)} of ${formatMoney(b.limit, base)} spent, ${left}, ${Math.round(b.pct * 100)} percent`;
+}
+
+function WinBanner({ title, text }: { title: string; text: string }) {
+  const theme = useTheme();
+  return (
+    <Glass radius={theme.radius.lg} tint={`${theme.money.owed}1f`} style={{ padding: 16, flexDirection: "row", gap: 12, alignItems: "center" }}>
+      <Text allowFontScaling={false} style={{ fontSize: 30 }}>🏆</Text>
+      <View style={{ flex: 1 }} accessible accessibilityLabel={`${title}. ${text}`}>
+        <Text style={{ color: theme.money.owed, fontSize: 16, fontWeight: "800" }}>{title}</Text>
+        <Text style={{ color: theme.ink.secondary, fontSize: 13, marginTop: 2 }}>{text}</Text>
+      </View>
+    </Glass>
+  );
+}
+
+/** Microcopy under the big number: how the month is going in plain words. */
+function paceLine(remaining: number, status: BudgetItem["status"], current: boolean, base: string) {
+  if (remaining < 0) return current ? "Over the limit. Time to slow down." : "Went over this month.";
+  if (!current) return "Stayed within the limit.";
+  const perDay = remaining / daysLeftThisMonth();
+  const daily = `About ${headlineMoney(perDay, base)} a day for the rest of the month.`;
+  return status === "warn" ? `Getting close. ${daily}` : `On track. ${daily}`;
+}
+
+function OverallHero({ b, base, current, onPress, onLongPress }: {
+  b: BudgetItem; base: string; current: boolean; onPress: () => void; onLongPress: () => void;
+}) {
+  const theme = useTheme();
+  const over = b.remaining < 0;
   return (
     <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={budgetLabel(b, base)}
+      accessibilityHint="Opens the limit editor"
       onPress={onPress}
       onLongPress={onLongPress}
-      className={`rounded-2xl border p-4 ${highlight ? "border-brand-500/30 bg-brand-500/[0.06]" : "border-white/10 bg-white/[0.04]"}`}
+      style={({ pressed }) => ({ opacity: pressed ? 0.9 : 1 })}
     >
-      <View className="flex-row items-center justify-between">
-        <View className="flex-row items-center gap-2">
-          {color && <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: color }} />}
-          <Text className="font-semibold text-zinc-100">{title}</Text>
+      <Glass radius={theme.radius.xl} tint="rgba(99,102,241,0.10)" style={{ padding: 20 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 18 }}>
+          <Ring value={b.pct} size={132} stroke={12} warnAt={WARN_AT}>
+            <Text style={{ color: theme.ink.muted, fontSize: 11, fontWeight: "600" }}>spent</Text>
+            <Text adjustsFontSizeToFit numberOfLines={1} style={{ color: theme.ink.primary, fontSize: 22, fontWeight: "800", maxWidth: 100 }}>
+              {Math.round(b.pct * 100)}%
+            </Text>
+          </Ring>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={{ color: theme.ink.muted, fontSize: 11, fontWeight: "700", letterSpacing: 0.9, textTransform: "uppercase" }}>
+              Overall budget
+            </Text>
+            <Text adjustsFontSizeToFit numberOfLines={1} style={{ color: theme.ink.primary, fontSize: 30, fontWeight: "800", letterSpacing: -0.6, marginTop: 4 }}>
+              {headlineMoney(b.spent, base)}
+            </Text>
+            <Text style={{ color: theme.ink.secondary, fontSize: 13 }}>of {headlineMoney(b.limit, base)}</Text>
+            <Text style={{ color: over ? theme.money.owe : theme.money.owed, fontSize: 15, fontWeight: "700", marginTop: 8 }}>
+              {over ? `${headlineMoney(Math.abs(b.remaining), base)} over` : `${headlineMoney(b.remaining, base)} left`}
+            </Text>
+          </View>
         </View>
-        <Text className="text-xs font-medium" style={{ color: BAR[b.status] }}>
-          {Math.round(b.pct * 100)}%
+        <Text style={{ color: theme.ink.secondary, fontSize: 13, marginTop: 14 }}>
+          {paceLine(b.remaining, b.status, current, base)}
         </Text>
-      </View>
-      <View className="mt-2 flex-row items-end justify-between">
-        <Text className="text-base font-bold text-zinc-100">
-          {formatMoney(b.spent, base)}
-          <Text className="text-xs font-normal text-zinc-500"> of {formatMoney(b.limit, base)}</Text>
-        </Text>
-        <Text className={`text-xs ${b.remaining < 0 ? "text-red-400" : "text-zinc-400"}`}>
-          {b.remaining < 0 ? `${formatMoney(Math.abs(b.remaining), base)} over` : `${formatMoney(b.remaining, base)} left`}
-        </Text>
-      </View>
-      <View className="mt-2 h-2 overflow-hidden rounded-full bg-zinc-800">
-        <View style={{ width: `${widthPct}%`, height: "100%", backgroundColor: BAR[b.status], borderRadius: 999 }} />
-      </View>
+      </Glass>
     </Pressable>
   );
 }
 
-function BudgetSheet({ visible, editing, hasOverall, used, onClose, onSaved }: {
-  visible: boolean; editing: BudgetItem | null; hasOverall: boolean; used: Set<string | null>;
-  onClose: () => void; onSaved: () => void;
+function CombinedHero({ items, base, current, onAddOverall }: {
+  items: BudgetItem[]; base: string; current: boolean; onAddOverall: () => void;
 }) {
+  const theme = useTheme();
+  const limit = items.reduce((s, b) => s + b.limit, 0);
+  const spent = items.reduce((s, b) => s + b.spent, 0);
+  const onTrack = items.filter((b) => b.remaining >= 0).length;
+  const value = limit > 0 ? spent / limit : 0;
+  return (
+    <Glass radius={theme.radius.xl} tint="rgba(94,231,255,0.07)" style={{ padding: 20 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 18 }}>
+        <Ring
+          value={value}
+          size={112}
+          stroke={11}
+          warnAt={WARN_AT}
+          accessibilityLabel={`Spent ${Math.round(value * 100)}% across your category budgets`}
+        >
+          <Text style={{ color: theme.ink.primary, fontSize: 20, fontWeight: "800" }}>{Math.round(value * 100)}%</Text>
+        </Ring>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={{ color: theme.ink.muted, fontSize: 11, fontWeight: "700", letterSpacing: 0.9, textTransform: "uppercase" }}>
+            Across {items.length} {items.length === 1 ? "category" : "categories"}
+          </Text>
+          <Text adjustsFontSizeToFit numberOfLines={1} style={{ color: theme.ink.primary, fontSize: 28, fontWeight: "800", marginTop: 4 }}>
+            {headlineMoney(spent, base)}
+          </Text>
+          <Text style={{ color: theme.ink.secondary, fontSize: 13 }}>of {headlineMoney(limit, base)}</Text>
+          <Text style={{ color: onTrack === items.length ? theme.money.owed : theme.accent.amber, fontSize: 13, fontWeight: "700", marginTop: 6 }}>
+            {onTrack === items.length ? "All within limits" : `${onTrack} of ${items.length} within limits`}
+          </Text>
+        </View>
+      </View>
+      {current ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={onAddOverall}
+          hitSlop={{ top: 10, bottom: 10 }}
+          style={{ marginTop: 14, alignSelf: "flex-start" }}
+        >
+          <Text style={{ color: theme.accent.violet, fontSize: 13, fontWeight: "700" }}>
+            ＋ Add an overall monthly cap
+          </Text>
+        </Pressable>
+      ) : null}
+    </Glass>
+  );
+}
+
+function CategoryRow({ b, base }: { b: BudgetItem; base: string }) {
+  const theme = useTheme();
+  const title = b.category ?? "Category";
+  const over = b.remaining < 0;
+  return (
+    <Glass radius={theme.radius.md} style={{ padding: 14 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+        <CategoryBadge category={title} size="md" />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <Text numberOfLines={1} style={{ flexShrink: 1, color: theme.ink.primary, fontSize: 15, fontWeight: "600" }}>
+              {title}
+            </Text>
+            <Text style={{ color: statusColor(theme, b.status), fontSize: 12, fontWeight: "700" }}>
+              {Math.round(b.pct * 100)}%
+            </Text>
+          </View>
+          <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: 8, marginTop: 2 }}>
+            <Text style={{ color: theme.ink.secondary, fontSize: 13 }}>
+              <Text style={{ color: theme.ink.primary, fontWeight: "700" }}>{formatMoney(b.spent, base)}</Text>
+              {" "}of {formatMoney(b.limit, base)}
+            </Text>
+            <Text style={{ color: over ? theme.money.owe : theme.ink.secondary, fontSize: 12, fontWeight: over ? "700" : "500" }}>
+              {over ? `${formatMoney(Math.abs(b.remaining), base)} over` : `${formatMoney(b.remaining, base)} left`}
+            </Text>
+          </View>
+        </View>
+      </View>
+      <ProgressBar
+        value={b.pct}
+        warnAt={WARN_AT}
+        colors={[`${categoryColor(title)}aa`, categoryColor(title)]}
+        style={{ marginTop: 12 }}
+      />
+    </Glass>
+  );
+}
+
+function BudgetSheet({ visible, editing, hasOverall, used, base, onClose, onSaved }: {
+  visible: boolean; editing: BudgetItem | null; hasOverall: boolean; used: Set<string | null>;
+  base: string; onClose: () => void; onSaved: () => void;
+}) {
+  const theme = useTheme();
   const { authFetch } = useAuth();
   // When editing a category budget its own category is still "available" —
   // it's taken by the very budget being edited.
@@ -272,6 +544,7 @@ function BudgetSheet({ visible, editing, hasOverall, used, onClose, onSaved }: {
         const d = await res.json().catch(() => ({}));
         throw new Error(d.error ?? "Failed");
       }
+      haptic.success();
       onSaved();
     } catch (e) {
       showAlert(
@@ -284,76 +557,63 @@ function BudgetSheet({ visible, editing, hasOverall, used, onClose, onSaved }: {
   }
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
-      <Pressable className="flex-1 justify-end bg-black/60" onPress={onClose}>
-        <Pressable className="rounded-t-3xl border-t border-white/10 bg-[#0a0b14] p-5" onPress={(e) => e.stopPropagation()}>
-          <View className="mb-4 flex-row items-center justify-between">
-            <Text className="text-base font-semibold text-zinc-100">
-              {editing
-                ? `Edit ${editing.scope === "overall" ? "overall" : editing.category} budget`
-                : "Add monthly budget"}
-            </Text>
-            <Pressable onPress={onClose} hitSlop={8}><Text className="text-sm text-zinc-500">Close</Text></Pressable>
-          </View>
-          <View className="gap-3">
-            {/* Scope is fixed for an existing budget — only the limit changes. */}
-            {!editing && (
-            <View className="flex-row gap-2">
-              <Pressable
-                onPress={() => !hasOverall && setScope("overall")}
-                disabled={hasOverall}
-                className={`flex-1 items-center rounded-xl border py-2.5 ${scope === "overall" ? "border-brand-500/60 bg-brand-500/15" : "border-white/10 bg-zinc-900/40"} ${hasOverall ? "opacity-40" : ""}`}
-              >
-                <Text className={`text-sm font-medium ${scope === "overall" ? "text-brand-400" : "text-zinc-400"}`}>
-                  Overall {hasOverall ? "(exists)" : ""}
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => setScope("category")}
-                className={`flex-1 items-center rounded-xl border py-2.5 ${scope === "category" ? "border-brand-500/60 bg-brand-500/15" : "border-white/10 bg-zinc-900/40"}`}
-              >
-                <Text className={`text-sm font-medium ${scope === "category" ? "text-brand-400" : "text-zinc-400"}`}>Category</Text>
-              </Pressable>
-            </View>
-            )}
+    <SheetFrame
+      visible={visible}
+      onClose={onClose}
+      title={
+        editing
+          ? `Edit ${editing.scope === "overall" ? "overall" : editing.category} budget`
+          : "New monthly budget"
+      }
+      subtitle={editing ? "Only the limit can change. Delete and re-add to move it." : `Amounts in ${base}`}
+    >
+      {/* Scope is fixed for an existing budget — only the limit changes. */}
+      {!editing && !hasOverall && (
+        <SheetField label="What to cap">
+          <GlassSegmented
+            options={[
+              { id: "overall", label: "Everything" },
+              { id: "category", label: "One category" },
+            ]}
+            value={scope}
+            onChange={setScope}
+          />
+        </SheetField>
+      )}
 
-            {!editing && scope === "category" && (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-                {available.length === 0 ? (
-                  <Text className="text-xs text-zinc-500">All categories already have budgets.</Text>
-                ) : (
-                  available.map((c) => (
-                    <Pressable
-                      key={c}
-                      onPress={() => setCategory(c)}
-                      className={`rounded-lg border px-3 py-1.5 ${category === c ? "border-brand-500/60 bg-brand-500/15" : "border-white/10 bg-zinc-900/40"}`}
-                    >
-                      <Text className={`text-xs font-medium ${category === c ? "text-brand-400" : "text-zinc-400"}`}>{c}</Text>
-                    </Pressable>
-                  ))
-                )}
-              </ScrollView>
-            )}
+      {!editing && scope === "category" && (
+        <SheetField
+          label="Category"
+          hint={hasOverall ? "You already have an overall budget, so this one caps a single category." : undefined}
+        >
+          {available.length === 0 ? (
+            <Text style={{ color: theme.ink.muted, fontSize: 13 }}>Every category already has a budget.</Text>
+          ) : (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 4 }}>
+              {available.map((c) => (
+                <ChoiceChip key={c} label={c} category={c} active={category === c} onPress={() => setCategory(c)} />
+              ))}
+            </ScrollView>
+          )}
+        </SheetField>
+      )}
 
-            <Input
-              value={amount}
-              onChangeText={setAmount}
-              placeholder="Monthly limit"
-              keyboardType="decimal-pad"
-              placeholderTextColor="#71717a"
-              className="rounded-xl border border-white/10 bg-zinc-950/60 px-4 py-3 text-zinc-100"
-            />
+      <SheetField label="Monthly limit">
+        <Input
+          value={amount}
+          onChangeText={setAmount}
+          placeholder="e.g. 15000"
+          keyboardType="decimal-pad"
+          accessibilityLabel="Monthly limit"
+          className={`${FIELD_CLASS} text-lg`}
+        />
+      </SheetField>
 
-            <GradientButton
-              label={editing ? "Save limit" : "Add budget"}
-              onPress={submit}
-              loading={saving}
-            />
-          </View>
-        </Pressable>
-      </Pressable>
-    </KeyboardAvoidingView>
-    </Modal>
+      <GradientButton
+        label={editing ? "Save limit" : "Create budget"}
+        onPress={submit}
+        loading={saving}
+      />
+    </SheetFrame>
   );
 }

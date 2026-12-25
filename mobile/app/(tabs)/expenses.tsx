@@ -1,16 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  FlatList,
+  LayoutAnimation,
   Pressable,
   RefreshControl,
   ScrollView,
+  SectionList,
+  StyleSheet,
   Text,
   View,
 } from "react-native";
 import { showAlert } from "../../lib/dialog";
 import { SafeAreaView } from "react-native-safe-area-context";
-import Animated, { FadeInDown } from "react-native-reanimated";
+import Animated, { FadeInDown, useReducedMotion } from "react-native-reanimated";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useAuth } from "../../lib/auth";
 import {
@@ -21,13 +23,22 @@ import {
   type Summary,
 } from "../../lib/types";
 import { AppBackground, Input } from "../../components/ui";
-import { categoryColor } from "../../lib/colors";
+import { categoryIcon } from "../../lib/colors";
 import { exportExpensesCsv } from "../../lib/csv";
 import { formatMoney, currencySymbol } from "../../lib/currency";
 import { formatDay, localISODate } from "../../lib/dates";
+import { headlineMoney, toDaySections, type DaySection } from "../../lib/format";
+import { showActions, type ActionOption } from "../../lib/actions";
+import { haptic } from "../../lib/haptics";
 import { getBaseCurrency } from "../../lib/prefs";
+import { theme, useTheme, darkTheme, lightTheme, type Theme } from "../../lib/theme";
 
 import { Glass } from "../../components/glass";
+import { CategoryBadge } from "../../components/CategoryBadge";
+import { EmptyState } from "../../components/EmptyState";
+import { Skeleton, SkeletonList } from "../../components/Skeleton";
+import { SwipeRow, type SwipeAction } from "../../components/SwipeRow";
+
 type ViewMode = "all" | "personal" | "group";
 type DirectionFilter = "expense" | "income" | "all";
 type RangeKey = "all" | "month" | "30d" | "7d";
@@ -59,9 +70,14 @@ function rangeToDateFrom(range: RangeKey): string | null {
   return localISODate(from);
 }
 
+const baseAmount = (e: Expense) => e.amountBase ?? e.amount;
+
 export default function ExpensesScreen() {
+  const theme = useTheme();
+  const styles = STYLES[theme.scheme];
   const { authFetch, user } = useAuth();
   const router = useRouter();
+  const reduceMotion = useReducedMotion();
 
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [total, setTotal] = useState(0);
@@ -81,8 +97,12 @@ export default function ExpensesScreen() {
   const [myShareAmount, setMyShareAmount] = useState(0);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  // False until the first fetch lands, so the first paint is a skeleton and
+  // not "₹0.00 · No expenses".
+  const [loaded, setLoaded] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
   const [base, setBase] = useState("INR");
 
   // Only the latest in-flight fetch may write state — changing a filter on
@@ -134,7 +154,10 @@ export default function ExpensesScreen() {
   useFocusEffect(
     useCallback(() => {
       setLoading(true);
-      fetchExpenses().finally(() => setLoading(false));
+      fetchExpenses().finally(() => {
+        setLoading(false);
+        setLoaded(true);
+      });
     }, [fetchExpenses])
   );
 
@@ -186,244 +209,308 @@ export default function ExpensesScreen() {
     });
   }
 
+  // A fresh entry with the same what/where/how-much, dated today. A group row
+  // opens inside its group so the split defaults to that group's members.
+  function handleRepeat(e: Expense) {
+    const draft: Partial<Expense> = {
+      type: e.type === "group" && e.groupId ? "group" : "personal",
+      direction: e.direction ?? "expense",
+      amount: e.amount,
+      currency: e.currency ?? base,
+      description: e.description,
+      category: e.category,
+    };
+    router.push({
+      pathname: "/add-expense",
+      params:
+        e.type === "group" && e.groupId
+          ? { prefill: JSON.stringify(draft), groupId: e.groupId }
+          : { prefill: JSON.stringify(draft) },
+    });
+  }
+
+  async function deleteNow(e: Expense) {
+    const index = expenses.findIndex((x) => x._id === e._id);
+    // Any fetch already in flight still holds this row; don't let it land.
+    fetchSeqRef.current++;
+    if (!reduceMotion) LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setExpenses((prev) => prev.filter((x) => x._id !== e._id));
+    setTotal((t) => Math.max(0, t - 1));
+    try {
+      const res = await authFetch(`/api/projects/expense-tracker/expenses/${e._id}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) throw new Error();
+      haptic.success();
+      // The last row of a later page: step back rather than show an empty page.
+      if (page > 1 && expenses.length === 1) setPage((p) => Math.max(1, p - 1));
+      else fetchExpenses();
+    } catch {
+      haptic.warning();
+      if (!reduceMotion) LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+      setExpenses((prev) => {
+        if (prev.some((x) => x._id === e._id)) return prev;
+        const at = Math.min(Math.max(0, index), prev.length);
+        return [...prev.slice(0, at), e, ...prev.slice(at)];
+      });
+      setTotal((t) => t + 1);
+      showAlert("Couldn't delete", `"${e.description}" is back in the list. Try again.`);
+    }
+  }
+
   function handleDelete(e: Expense) {
-    showAlert("Delete expense", `Delete "${e.description}"?`, [
+    showAlert("Delete expense", `Delete "${e.description}"? This can't be undone.`, [
       { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: async () => {
-          try {
-            const res = await authFetch(`/api/projects/expense-tracker/expenses/${e._id}`, {
-              method: "DELETE",
-            });
-            if (!res.ok) throw new Error();
-            fetchExpenses();
-          } catch {
-            showAlert("Error", "Failed to delete expense");
-          }
-        },
-      },
+      { text: "Delete", style: "destructive", onPress: () => void deleteNow(e) },
     ]);
   }
 
+  // Settled rows are part of a recorded settlement — the API refuses to edit
+  // or delete them, so don't offer actions that can only fail.
+  const isLocked = (e: Expense) => !!e.settledAt;
+  const canRepeat = (e: Expense) => !e.isSettlement;
+
+  function openMenu(e: Expense) {
+    const options: ActionOption[] = [];
+    if (!isLocked(e)) options.push({ label: "Edit", onPress: () => handleEdit(e) });
+    if (canRepeat(e)) options.push({ label: "Repeat today", onPress: () => handleRepeat(e) });
+    if (!isLocked(e)) options.push({ label: "Delete", destructive: true, onPress: () => handleDelete(e) });
+    const lockNote = isLocked(e)
+      ? `Settled ${new Date(e.settledAt!).toLocaleDateString()} — part of a recorded settlement, so it can't be edited or deleted.`
+      : undefined;
+    if (options.length === 0) {
+      showAlert(e.description, lockNote);
+      return;
+    }
+    showActions(e.description, options, lockNote);
+  }
+
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const hasFilters =
-    view !== "all" ||
-    direction !== "expense" ||
-    category !== "" ||
-    search !== "" ||
-    range !== "all" ||
-    settled !== "false" ||
-    mine;
+  // Filters behind the "Filters" toggle — search and range stay in view.
+  const panelFilterCount =
+    (view !== "all" ? 1 : 0) +
+    (direction !== "expense" ? 1 : 0) +
+    (category !== "" ? 1 : 0) +
+    (settled !== "false" ? 1 : 0) +
+    (mine ? 1 : 0);
+  const hasFilters = panelFilterCount > 0 || search !== "" || range !== "all";
+
+  function clearFilters() {
+    haptic.select();
+    setView("all");
+    setDirection("expense");
+    setCategory("");
+    setSearch("");
+    setRange("all");
+    setSettled("false");
+    setMine(false);
+  }
 
   // Headline follows the active flow filter so it matches the listed rows.
   const headline =
     direction === "income"
-      ? { label: "Total Income", value: incomeAmount }
+      ? { label: "Total income", value: incomeAmount }
       : direction === "all"
         ? { label: "Net (income − spend)", value: netAmount }
-        : { label: hasFilters ? "Filtered Total" : "Total Expenses", value: totalAmount };
+        : { label: hasFilters ? "Filtered total" : "Total expenses", value: totalAmount };
 
-  return (
-    <SafeAreaView className="flex-1" edges={["top"]}>
-      <AppBackground />
-      <View className="flex-row items-center justify-between px-5 pb-2 pt-2">
-        <Text className="text-xl font-bold text-zinc-50">Expenses</Text>
-        <View className="flex-row items-center gap-2">
-          <Pressable
-            onPress={handleExportCsv}
-            disabled={exporting || total === 0}
-            className={`rounded-lg border border-white/10 bg-zinc-900/40 px-3 py-1.5 ${
-              exporting || total === 0 ? "opacity-40" : ""
-            }`}
+  // Day totals follow the flow filter too: spend, income, or net of both.
+  const sections = useMemo(
+    () =>
+      toDaySections(
+        expenses,
+        (e) => e.date,
+        (e) =>
+          direction === "all" && e.direction !== "income" ? -baseAmount(e) : baseAmount(e)
+      ),
+    [expenses, direction]
+  );
+
+  const listHeader = (
+    <View style={{ gap: 12, marginBottom: 8 }}>
+      {!loaded ? (
+        <Glass radius={theme.radius.lg} style={{ padding: 18, gap: 12 }}>
+          <Skeleton width="36%" height={11} />
+          <Skeleton width="55%" height={30} radius={10} />
+          <Skeleton width="70%" height={11} />
+        </Glass>
+      ) : (
+        <Glass radius={theme.radius.lg} tint="rgba(99,102,241,0.08)" style={{ padding: 18 }}>
+          <Text style={styles.eyebrow}>{headline.label}</Text>
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            style={{
+              marginTop: 4,
+              fontSize: 32,
+              fontWeight: "800",
+              letterSpacing: -0.5,
+              fontVariant: ["tabular-nums"],
+              color: direction === "income" ? theme.money.owed : theme.ink.primary,
+            }}
           >
-            <Text className="text-xs font-semibold text-zinc-300">
-              {exporting ? "Exporting…" : "CSV"}
+            {direction === "income" ? "+" : ""}
+            {headlineMoney(headline.value, base)}
+          </Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginTop: 2 }}>
+            <Text style={{ color: theme.ink.secondary, fontSize: 12 }}>
+              {total} {total === 1 ? "entry" : "entries"} · {view}
+              {mine ? " · only mine" : ""}
             </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => router.push("/add-expense")}
-            className="rounded-lg bg-brand-600 px-3 py-1.5"
-          >
-            <Text className="text-xs font-semibold text-white">+ New</Text>
-          </Pressable>
-        </View>
-      </View>
+            {loading ? (
+              <ActivityIndicator size="small" color={theme.ink.muted} accessibilityLabel="Updating" />
+            ) : null}
+          </View>
+          {/* My share of the same filtered rows: personal entries in full,
+              group entries only for my split. */}
+          {direction === "expense" && (
+            <View style={[styles.divided, { flexDirection: "row", alignItems: "center", gap: 6 }]}>
+              <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: theme.money.owed }} />
+              <Text style={{ color: theme.money.owed, fontSize: 15, fontWeight: "700" }}>
+                {formatMoney(myShareAmount, base)}
+              </Text>
+              <Text style={{ color: theme.ink.secondary, fontSize: 12 }}>my share</Text>
+              <Text style={{ color: theme.ink.muted, fontSize: 12 }}>
+                · {sharePct(myShareAmount, totalAmount)} of total
+              </Text>
+            </View>
+          )}
+          {/* Net only means something next to income; with none it's just
+              spend with a minus sign, which reads like an alarm. */}
+          {incomeAmount > 0 && (
+            <View style={[styles.divided, { flexDirection: "row", gap: 16 }]}>
+              <Text style={{ color: theme.ink.secondary, fontSize: 12 }}>
+                Income{" "}
+                <Text style={{ color: theme.money.owed, fontWeight: "700" }}>
+                  {formatMoney(incomeAmount, base)}
+                </Text>
+              </Text>
+              <Text style={{ color: theme.ink.secondary, fontSize: 12 }}>
+                Net{" "}
+                <Text
+                  style={{
+                    color: netAmount < 0 ? theme.money.owe : theme.money.owed,
+                    fontWeight: "700",
+                  }}
+                >
+                  {formatMoney(netAmount, base)}
+                </Text>
+              </Text>
+            </View>
+          )}
+        </Glass>
+      )}
 
-      <FlatList
-        data={expenses}
-        keyExtractor={(e) => e._id}
-        contentContainerStyle={{ padding: 16, paddingTop: 8, gap: 8 }}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            tintColor="#6366f1"
+      {/* Search */}
+      <Glass radius={theme.radius.md} style={{ paddingHorizontal: 14 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 46 }}>
+          <Text accessibilityElementsHidden importantForAccessibility="no" style={{ fontSize: 14 }}>
+            🔍
+          </Text>
+          <Input
+            value={search}
+            onChangeText={setSearch}
+            placeholder="Search description, items, category…"
+            accessibilityLabel="Search expenses"
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="search"
+            style={{ flex: 1, paddingVertical: 10, fontSize: 14 }}
           />
-        }
-        ListHeaderComponent={
-          <View className="mb-2 gap-4">
-            <Glass className="overflow-hidden p-5">
-              <Text className="text-[13px] uppercase tracking-wider text-zinc-500">
-                {headline.label}
-              </Text>
-              <Text
-                className={`mt-1 text-3xl font-bold ${
-                  direction === "income" ? "text-emerald-400" : "text-zinc-50"
-                }`}
-              >
-                {direction === "income" ? "+" : ""}
-                {formatMoney(headline.value, base)}
-              </Text>
-              <Text className="mt-0.5 text-xs text-zinc-500">
-                {total} {total === 1 ? "entry" : "entries"} · {view}
-                {mine ? " · only mine" : ""}
-              </Text>
-              {/* My share of the same filtered rows: personal entries in full,
-                  group entries only for my split. */}
-              {direction === "expense" && (
-                <View className="mt-3 flex-row items-center gap-1.5 border-t border-white/5 pt-3">
-                  <View
-                    style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: "#34d399" }}
-                  />
-                  <Text className="text-base font-bold text-emerald-300">
-                    {formatMoney(myShareAmount, base)}
-                  </Text>
-                  <Text className="text-xs text-zinc-400">my share</Text>
-                  <Text className="text-xs text-zinc-600">
-                    · {sharePct(myShareAmount, totalAmount)} of total
-                  </Text>
-                </View>
-              )}
-              <View className="mt-3 flex-row gap-4 border-t border-white/5 pt-3">
-                <Text className="text-xs text-zinc-400">
-                  Income{" "}
-                  <Text className="font-semibold text-emerald-400">
-                    {formatMoney(incomeAmount, base)}
-                  </Text>
-                </Text>
-                <Text className="text-xs text-zinc-400">
-                  Net{" "}
-                  <Text
-                    className={`font-semibold ${
-                      netAmount < 0 ? "text-red-400" : "text-emerald-400"
-                    }`}
-                  >
-                    {formatMoney(netAmount, base)}
-                  </Text>
-                </Text>
-              </View>
-            </Glass>
+          {search !== "" && (
+            <Pressable
+              onPress={() => setSearch("")}
+              accessibilityRole="button"
+              accessibilityLabel="Clear search"
+              hitSlop={12}
+            >
+              <Text style={{ color: theme.ink.secondary, fontSize: 16 }}>✕</Text>
+            </Pressable>
+          )}
+        </View>
+      </Glass>
 
-            <Glass className="gap-3 p-3">
-              <View className="flex-row items-center justify-between">
-                <Text className="text-[13px] uppercase tracking-wider text-zinc-500">
-                  Filters
-                </Text>
-                {hasFilters && (
-                  <Pressable
-                    onPress={() => {
-                      setView("all");
-                      setDirection("expense");
-                      setCategory("");
-                      setSearch("");
-                      setRange("all");
-                      setSettled("false");
-                      setMine(false);
-                    }}
-                    hitSlop={8}
-                  >
-                    <Text className="text-xs text-zinc-400">Clear</Text>
-                  </Pressable>
-                )}
-              </View>
+      {/* Filters toggle + date range, always in reach */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ gap: 8, paddingHorizontal: 16 }}
+        style={{ marginHorizontal: -16 }}
+      >
+        <Chip
+          label={panelFilterCount > 0 ? `Filters · ${panelFilterCount}` : "Filters"}
+          icon={showFilters ? "▴" : "▾"}
+          active={showFilters || panelFilterCount > 0}
+          expanded={showFilters}
+          onPress={() => setShowFilters((s) => !s)}
+        />
+        {RANGES.map((r) => (
+          <Chip
+            key={r.key}
+            label={r.label}
+            active={range === r.key}
+            onPress={() => setRange(r.key)}
+          />
+        ))}
+        {hasFilters && <Chip label="Clear all" onPress={clearFilters} active={false} />}
+      </ScrollView>
 
-              <View className="flex-row items-center gap-2 rounded-lg border border-white/10 bg-zinc-900/40 px-3">
-                <Input
-                  value={search}
-                  onChangeText={setSearch}
-                  placeholder="Search description, items, category…"
-                  placeholderTextColor="#52525b"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  returnKeyType="search"
-                  className="flex-1 py-2 text-sm text-zinc-200"
-                />
-                {search !== "" && (
-                  <Pressable onPress={() => setSearch("")} hitSlop={8}>
-                    <Text className="text-base text-zinc-500">✕</Text>
-                  </Pressable>
-                )}
-              </View>
-
-              <View className="flex-row gap-2">
-                {(["all", "personal", "group"] as const).map((v) => (
-                  <Chip key={v} label={v} active={view === v} onPress={() => setView(v)} />
-                ))}
-              </View>
-
-              <View className="flex-row gap-2">
-                {([
-                  ["expense", "Expense"],
-                  ["income", "Income"],
-                  ["all", "All flows"],
-                ] as const).map(([val, label]) => (
-                  <Chip
-                    key={val}
-                    label={label}
-                    active={direction === val}
-                    onPress={() => setDirection(val)}
-                  />
-                ))}
-              </View>
-
-              <View className="flex-row gap-2">
-                {([
-                  ["false", "Active"],
-                  ["settled-true", "Settled"],
-                  ["all", "All"],
-                ] as const).map(([key, label]) => {
-                  const val = key === "settled-true" ? "true" : key;
-                  return (
-                    <Chip
-                      key={key}
-                      label={label}
-                      active={settled === val}
-                      onPress={() => setSettled(val as "false" | "true" | "all")}
-                    />
-                  );
-                })}
-              </View>
-
-              <View className="flex-row gap-2">
+      {showFilters && (
+        <Animated.View entering={FadeInDown.duration(220)}>
+          <Glass radius={theme.radius.lg} style={{ padding: 14, gap: 12 }}>
+            <FilterRow label="Show">
+              {(["all", "personal", "group"] as const).map((v) => (
                 <Chip
-                  label="Only mine"
-                  active={mine}
-                  onPress={() => setMine((m) => !m)}
+                  key={v}
+                  label={v === "all" ? "All" : v === "personal" ? "Personal" : "Group"}
+                  active={view === v}
+                  onPress={() => setView(v)}
                 />
+              ))}
+            </FilterRow>
+
+            <FilterRow label="Flow">
+              {([
+                ["expense", "Expense"],
+                ["income", "Income"],
+                ["all", "All flows"],
+              ] as const).map(([val, label]) => (
                 <Chip
-                  label="Everyone"
-                  active={!mine}
-                  onPress={() => setMine(false)}
+                  key={val}
+                  label={label}
+                  active={direction === val}
+                  onPress={() => setDirection(val)}
                 />
-              </View>
+              ))}
+            </FilterRow>
 
-              <View className="flex-row flex-wrap gap-2">
-                {RANGES.map((r) => (
-                  <Chip
-                    key={r.key}
-                    label={r.label}
-                    active={range === r.key}
-                    onPress={() => setRange(r.key)}
-                  />
-                ))}
-              </View>
+            <FilterRow label="Status">
+              {([
+                ["false", "Active"],
+                ["true", "Settled"],
+                ["all", "All"],
+              ] as const).map(([val, label]) => (
+                <Chip
+                  key={val}
+                  label={label}
+                  active={settled === val}
+                  onPress={() => setSettled(val)}
+                />
+              ))}
+            </FilterRow>
 
+            <FilterRow label="Whose">
+              <Chip label="Everyone" active={!mine} onPress={() => setMine(false)} />
+              <Chip label="Only mine" active={mine} onPress={() => setMine((m) => !m)} />
+            </FilterRow>
+
+            <View>
+              <Text style={styles.filterLabel}>Category</Text>
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ gap: 8 }}
+                contentContainerStyle={{ gap: 8, paddingHorizontal: 14 }}
+                style={{ marginHorizontal: -14, marginTop: 8 }}
               >
                 <Chip
                   label="All categories"
@@ -439,58 +526,168 @@ export default function ExpensesScreen() {
                   : direction === "all"
                     ? [...CATEGORIES, ...INCOME_CATEGORIES]
                     : CATEGORIES
-                ).map((c) => (
+                ).map((c, i) => (
                   <Chip
-                    key={c}
+                    key={`${c}-${i}`}
                     label={c}
+                    icon={categoryIcon(c)}
                     active={category === c}
                     onPress={() => setCategory(c)}
                   />
                 ))}
               </ScrollView>
+            </View>
+          </Glass>
+        </Animated.View>
+      )}
+    </View>
+  );
 
-            </Glass>
-          </View>
+  const flowSign = direction === "income" ? "+" : "";
+
+  return (
+    <SafeAreaView className="flex-1" edges={["top"]}>
+      <AppBackground />
+      <View className="flex-row items-center justify-between px-5 pb-2 pt-2">
+        <Text
+          accessibilityRole="header"
+          style={{ color: theme.ink.primary, fontSize: 22, fontWeight: "800" }}
+        >
+          Expenses
+        </Text>
+        <Pressable
+          onPress={handleExportCsv}
+          disabled={exporting || total === 0}
+          accessibilityRole="button"
+          accessibilityLabel="Export as CSV"
+          accessibilityState={{ disabled: exporting || total === 0, busy: exporting }}
+          hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+          style={({ pressed }) => ({
+            minHeight: 32,
+            justifyContent: "center",
+            paddingHorizontal: 14,
+            borderRadius: theme.radius.pill,
+            borderWidth: 1,
+            borderColor: theme.glass.stroke,
+            backgroundColor: theme.glass.fill,
+            opacity: exporting || total === 0 ? 0.4 : pressed ? 0.6 : 1,
+          })}
+        >
+          <Text style={{ color: theme.ink.secondary, fontSize: 12, fontWeight: "700" }}>
+            {exporting ? "Exporting…" : "⬇︎ CSV"}
+          </Text>
+        </Pressable>
+      </View>
+
+      <SectionList<Expense, DaySection<Expense>>
+        sections={sections}
+        keyExtractor={(e) => e._id}
+        stickySectionHeadersEnabled
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 132 }}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={theme.accent.violet}
+          />
         }
+        ListHeaderComponent={listHeader}
+        renderSectionHeader={({ section }) => (
+          <DayHeader
+            title={section.title}
+            count={section.data.length}
+            total={section.total}
+            sign={direction === "all" ? (section.total >= 0 ? "+" : "") : flowSign}
+            tone={
+              direction === "income" || (direction === "all" && section.total > 0)
+                ? theme.money.owed
+                : theme.ink.secondary
+            }
+            base={base}
+            flow={direction}
+          />
+        )}
         renderItem={({ item, index }) => (
-          <Animated.View entering={FadeInDown.duration(300).delay(Math.min(index, 8) * 40)}>
-            <ExpenseCard
+          <Animated.View entering={FadeInDown.duration(280).delay(Math.min(index, 8) * 30)}>
+            <ExpenseRow
               expense={item}
               base={base}
               userId={user?.userId}
-              onEdit={() => handleEdit(item)}
-              onDelete={() => handleDelete(item)}
+              locked={isLocked(item)}
+              leftActions={
+                canRepeat(item)
+                  ? [{ label: "Repeat", icon: "🔁", color: theme.accent.indigo, onPress: () => handleRepeat(item) }]
+                  : undefined
+              }
+              rightActions={
+                isLocked(item)
+                  ? undefined
+                  : [
+                      { label: "Edit", icon: "✏️", color: "#3b82f6", onPress: () => handleEdit(item) },
+                      { label: "Delete", icon: "🗑️", color: theme.money.owe, onPress: () => handleDelete(item) },
+                    ]
+              }
+              onPress={() => (isLocked(item) ? openMenu(item) : handleEdit(item))}
+              onLongPress={() => openMenu(item)}
             />
           </Animated.View>
         )}
         ListEmptyComponent={
-          loading ? (
-            <View className="items-center py-16">
-              <ActivityIndicator color="#6366f1" />
-            </View>
+          !loaded || loading ? (
+            <SkeletonList rows={6} />
+          ) : hasFilters ? (
+            <Glass radius={theme.radius.lg}>
+              <EmptyState
+                emoji="🔍"
+                title="Nothing matches"
+                text="Try a different search, range or filter."
+                action={{ label: "Clear filters", onPress: clearFilters }}
+                compact
+              />
+            </Glass>
           ) : (
-            <Glass className="items-center py-12">
-              <Text className="text-sm text-zinc-400">No expenses found.</Text>
+            <Glass radius={theme.radius.lg}>
+              <EmptyState
+                emoji="🧾"
+                title="No expenses yet"
+                text="Add one and it shows up here, grouped by day. Settled entries live under Filters › Status."
+                action={{ label: "Add your first expense", onPress: () => router.push("/add-expense") }}
+                tone={theme.accent.cyan}
+              />
             </Glass>
           )
         }
         ListFooterComponent={
           total > PAGE_SIZE ? (
-            <View className="mt-3 flex-row items-center justify-between rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3">
-              <PageBtn
-                label="‹ Prev"
-                disabled={page <= 1}
-                onPress={() => setPage((p) => Math.max(1, p - 1))}
-              />
-              <Text className="text-xs text-zinc-400">
-                Page {page} of {totalPages}
-              </Text>
-              <PageBtn
-                label="Next ›"
-                disabled={page >= totalPages}
-                onPress={() => setPage((p) => Math.min(totalPages, p + 1))}
-              />
-            </View>
+            <Glass radius={theme.radius.md} style={{ marginTop: 8 }}>
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  paddingHorizontal: 8,
+                  paddingVertical: 6,
+                }}
+              >
+                <PageBtn
+                  label="‹ Prev"
+                  accessibilityLabel="Previous page"
+                  disabled={page <= 1}
+                  onPress={() => setPage((p) => Math.max(1, p - 1))}
+                />
+                <Text style={{ color: theme.ink.secondary, fontSize: 12 }}>
+                  Page {page} of {totalPages}
+                </Text>
+                <PageBtn
+                  label="Next ›"
+                  accessibilityLabel="Next page"
+                  disabled={page >= totalPages}
+                  onPress={() => setPage((p) => Math.min(totalPages, p + 1))}
+                />
+              </View>
+            </Glass>
           ) : undefined
         }
       />
@@ -498,28 +695,65 @@ export default function ExpensesScreen() {
   );
 }
 
+function FilterRow({ label, children }: { label: string; children: React.ReactNode }) {
+  const theme = useTheme();
+  const styles = STYLES[theme.scheme];
+  return (
+    <View>
+      <Text style={styles.filterLabel}>{label}</Text>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 }}>{children}</View>
+    </View>
+  );
+}
+
 function Chip({
   label,
+  icon,
   active,
+  expanded,
   onPress,
 }: {
   label: string;
+  icon?: string;
   active: boolean;
+  expanded?: boolean;
   onPress: () => void;
 }) {
+  const theme = useTheme();
   return (
     <Pressable
-      onPress={onPress}
-      className={`rounded-lg border px-3 py-1.5 ${
-        active
-          ? "border-brand-500/60 bg-brand-500/15"
-          : "border-white/10 bg-zinc-900/40"
-      }`}
+      onPress={() => {
+        haptic.select();
+        onPress();
+      }}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={expanded === undefined ? { selected: active } : { expanded }}
+      hitSlop={{ top: 6, bottom: 6 }}
+      style={({ pressed }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        minHeight: 34,
+        paddingHorizontal: 13,
+        borderRadius: theme.radius.pill,
+        borderWidth: StyleSheet.hairlineWidth * 2,
+        borderColor: active ? "rgba(139,124,255,0.6)" : theme.glass.stroke,
+        backgroundColor: active ? "rgba(139,124,255,0.2)" : theme.glass.fill,
+        opacity: pressed ? 0.7 : 1,
+      })}
     >
+      {icon ? (
+        <Text allowFontScaling={false} style={{ fontSize: 13, color: theme.ink.secondary }}>
+          {icon}
+        </Text>
+      ) : null}
       <Text
-        className={`text-xs font-medium capitalize ${
-          active ? "text-brand-400" : "text-zinc-400"
-        }`}
+        style={{
+          color: active ? theme.ink.primary : theme.ink.secondary,
+          fontSize: 12,
+          fontWeight: active ? "700" : "600",
+        }}
       >
         {label}
       </Text>
@@ -529,39 +763,108 @@ function Chip({
 
 function PageBtn({
   label,
+  accessibilityLabel,
   disabled,
   onPress,
 }: {
   label: string;
+  accessibilityLabel: string;
   disabled: boolean;
   onPress: () => void;
 }) {
+  const theme = useTheme();
   return (
     <Pressable
-      onPress={onPress}
+      onPress={() => {
+        haptic.select();
+        onPress();
+      }}
       disabled={disabled}
-      className={`rounded-lg border px-3 py-1.5 ${
-        disabled ? "border-white/5 opacity-40" : "border-white/10 bg-zinc-900/40"
-      }`}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ disabled }}
+      style={({ pressed }) => ({
+        minHeight: 44,
+        minWidth: 72,
+        alignItems: "center",
+        justifyContent: "center",
+        borderRadius: theme.radius.pill,
+        opacity: disabled ? 0.35 : pressed ? 0.6 : 1,
+      })}
     >
-      <Text className="text-xs font-medium text-zinc-300">{label}</Text>
+      <Text style={{ color: theme.ink.primary, fontSize: 13, fontWeight: "600" }}>{label}</Text>
     </Pressable>
   );
 }
 
-function ExpenseCard({
+/** Sticky day header: "Today" on the left, the day's total on the right. */
+function DayHeader({
+  title,
+  count,
+  total,
+  sign,
+  tone,
+  base,
+  flow,
+}: {
+  title: string;
+  count: number;
+  total: number;
+  sign: string;
+  tone: string;
+  base: string;
+  flow: DirectionFilter;
+}) {
+  const theme = useTheme();
+  const styles = STYLES[theme.scheme];
+  const what = flow === "income" ? "received" : flow === "all" ? "net" : "spent";
+  const amount = `${sign}${formatMoney(total, base)}`;
+  return (
+    <View
+      accessible
+      accessibilityRole="header"
+      accessibilityLabel={`${title}, ${what} ${amount}, ${count} ${count === 1 ? "entry" : "entries"}`}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        paddingTop: 10,
+        paddingBottom: 8,
+      }}
+    >
+      <Glass native radius={theme.radius.pill} tint="rgba(8,9,20,0.55)" style={styles.dayPill}>
+        <Text style={{ color: theme.ink.primary, fontSize: 13, fontWeight: "700" }}>{title}</Text>
+      </Glass>
+      <Glass native radius={theme.radius.pill} tint="rgba(8,9,20,0.55)" style={styles.dayPill}>
+        <Text style={{ color: tone, fontSize: 13, fontWeight: "700", fontVariant: ["tabular-nums"] }}>
+          {amount}
+        </Text>
+      </Glass>
+    </View>
+  );
+}
+
+function ExpenseRow({
   expense: e,
   base,
   userId,
-  onEdit,
-  onDelete,
+  locked,
+  leftActions,
+  rightActions,
+  onPress,
+  onLongPress,
 }: {
   expense: Expense;
   base: string;
   userId?: string;
-  onEdit: () => void;
-  onDelete: () => void;
+  locked: boolean;
+  leftActions?: SwipeAction[];
+  rightActions?: SwipeAction[];
+  onPress: () => void;
+  onLongPress: () => void;
 }) {
+  const theme = useTheme();
+  const income = e.direction === "income";
   const splitNames =
     e.splitAmong && e.splitAmong.length > 0
       ? e.splitAmong.map((m) => m.name).join(", ")
@@ -571,109 +874,154 @@ function ExpenseCard({
   // by the same base/entry ratio the headline amount uses. Personal entries
   // are wholly mine and need no "share" line at all.
   const myShare = (() => {
-    if (e.type !== "group" || e.direction === "income" || !userId) return null;
+    if (e.type !== "group" || income || !userId) return null;
     const part = e.splits?.find((sp) => sp.memberId === userId);
     if (!part) return 0;
     const ratio = e.amount > 0 ? (e.amountBase ?? e.amount) / e.amount : 1;
     return part.amount * ratio;
   })();
 
+  const amountText = `${income ? "+" : ""}${formatMoney(baseAmount(e), base)}`;
+  const foreign = e.currency && e.currency !== base;
+  const payer = userId && e.paidBy.id === userId ? "You" : e.paidBy.name;
+  const tag = income ? "Income" : e.type === "group" ? "Group" : null;
+
+  const a11y = [
+    e.description,
+    income ? `received ${amountText}` : amountText,
+    e.category,
+    `paid by ${payer}`,
+    tag,
+    myShare !== null ? (myShare > 0 ? `your share ${formatMoney(myShare, base)}` : "not your share") : null,
+    splitNames ? `split with ${splitNames}` : null,
+    locked && e.settledAt ? `settled ${formatDay(e.settledAt)}, locked` : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
+
   return (
-    <Glass className="p-4">
-      <View className="flex-row items-start justify-between gap-3">
-        <View className="flex-1">
-          <Text className="font-medium text-zinc-100" numberOfLines={1}>
-            {e.description}
-          </Text>
-          <Text className="mt-0.5 text-xs text-zinc-500">
-            {formatDay(e.date)} · {e.paidBy.name}
-          </Text>
-        </View>
-        <View className="items-end">
-          <Text
-            className={`text-base font-semibold ${
-              e.direction === "income" ? "text-emerald-400" : "text-zinc-100"
-            }`}
+    <SwipeRow
+      accessibilityLabel={a11y}
+      accessibilityHint={locked ? "Settled entries can't be edited" : "Opens the editor"}
+      onPress={onPress}
+      leftActions={leftActions}
+      rightActions={rightActions}
+      style={{ marginBottom: 8 }}
+    >
+      <Pressable onPress={onPress} onLongPress={onLongPress} delayLongPress={350}>
+        {({ pressed }) => (
+          <Glass
+            radius={theme.radius.md}
+            tint={pressed ? "rgba(255,255,255,0.05)" : undefined}
+            style={{ paddingHorizontal: 12, paddingVertical: 12 }}
           >
-            {e.direction === "income" ? "+" : ""}
-            {formatMoney(e.amountBase ?? e.amount, base)}
-          </Text>
-          {e.currency && e.currency !== base && (
-            <Text className="text-[10px] text-zinc-500">
-              {currencySymbol(e.currency)}
-              {e.amount.toFixed(2)} {e.currency}
-            </Text>
-          )}
-          {myShare !== null && (
-            <Text
-              className={`mt-0.5 text-[13px] font-semibold ${
-                myShare > 0 ? "text-emerald-300" : "text-zinc-600"
-              }`}
-            >
-              {myShare > 0 ? `${formatMoney(myShare, base)} mine` : "not yours"}
-            </Text>
-          )}
-          <View
-            className={`mt-1 rounded-full px-2 py-0.5 ${
-              e.direction === "income"
-                ? "bg-emerald-500/15"
-                : e.type === "group"
-                  ? "bg-brand-500/15"
-                  : "bg-zinc-800/60"
-            }`}
-          >
-            <Text
-              className={`text-[12px] font-medium uppercase ${
-                e.direction === "income"
-                  ? "text-emerald-400"
-                  : e.type === "group"
-                    ? "text-brand-400"
-                    : "text-zinc-400"
-              }`}
-            >
-              {e.direction === "income" ? "income" : e.type}
-            </Text>
-          </View>
-        </View>
-      </View>
-
-      <View className="mt-3 flex-row flex-wrap items-center gap-2">
-        <View
-          className="rounded-md border px-2 py-0.5"
-          style={{
-            borderColor: `${categoryColor(e.category)}66`,
-            backgroundColor: `${categoryColor(e.category)}22`,
-          }}
-        >
-          <Text className="text-[13px]" style={{ color: categoryColor(e.category) }}>
-            {e.category}
-          </Text>
-        </View>
-        {splitNames && (
-          <Text className="flex-1 text-[13px] text-zinc-500" numberOfLines={1}>
-            Split: {splitNames}
-          </Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+              <CategoryBadge category={e.category} size="md" />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text numberOfLines={1} style={{ color: theme.ink.primary, fontSize: 15, fontWeight: "600" }}>
+                  {e.description}
+                </Text>
+                <Text numberOfLines={1} style={{ marginTop: 2, color: theme.ink.secondary, fontSize: 12 }}>
+                  {e.category} · {payer}
+                </Text>
+                {splitNames ? (
+                  <Text numberOfLines={1} style={{ marginTop: 1, color: theme.ink.muted, fontSize: 12 }}>
+                    Split: {splitNames}
+                  </Text>
+                ) : null}
+              </View>
+              <View style={{ alignItems: "flex-end", maxWidth: "42%" }}>
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    color: income ? theme.money.owed : theme.ink.primary,
+                    fontSize: 15,
+                    fontWeight: "700",
+                    fontVariant: ["tabular-nums"],
+                  }}
+                >
+                  {amountText}
+                </Text>
+                {foreign ? (
+                  <Text style={{ color: theme.ink.muted, fontSize: 11 }}>
+                    {currencySymbol(e.currency!)}
+                    {e.amount.toFixed(2)} {e.currency}
+                  </Text>
+                ) : null}
+                {myShare !== null ? (
+                  <Text
+                    style={{
+                      marginTop: 1,
+                      fontSize: 12,
+                      fontWeight: "600",
+                      color: myShare > 0 ? theme.money.owed : theme.ink.muted,
+                    }}
+                  >
+                    {myShare > 0 ? `${formatMoney(myShare, base)} mine` : "not yours"}
+                  </Text>
+                ) : null}
+                <View style={{ flexDirection: "row", gap: 4, marginTop: 4 }}>
+                  {tag ? (
+                    <View
+                      style={{
+                        borderRadius: theme.radius.pill,
+                        paddingHorizontal: 7,
+                        paddingVertical: 2,
+                        backgroundColor: income ? "rgba(92,242,181,0.14)" : "rgba(139,124,255,0.18)",
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 10,
+                          fontWeight: "700",
+                          letterSpacing: 0.4,
+                          textTransform: "uppercase",
+                          color: income ? theme.money.owed : "#c4bcff",
+                        }}
+                      >
+                        {tag}
+                      </Text>
+                    </View>
+                  ) : null}
+                  {locked ? (
+                    <Text style={{ fontSize: 11, color: theme.ink.muted }}>🔒 Settled</Text>
+                  ) : null}
+                </View>
+              </View>
+            </View>
+          </Glass>
         )}
-      </View>
-
-      {/* Settled rows are part of a recorded settlement — the API refuses to
-          edit or delete them, so don't offer actions that can only fail. */}
-      <View className="mt-3 flex-row items-center justify-end gap-4 border-t border-white/5 pt-3">
-        {e.settledAt ? (
-          <Text className="text-[12px] text-zinc-600">
-            Settled {new Date(e.settledAt).toLocaleDateString()} · locked
-          </Text>
-        ) : (
-          <>
-            <Pressable onPress={onEdit} hitSlop={8}>
-              <Text className="text-xs font-medium text-zinc-400">Edit</Text>
-            </Pressable>
-            <Pressable onPress={onDelete} hitSlop={8}>
-              <Text className="text-xs font-medium text-red-400">Delete</Text>
-            </Pressable>
-          </>
-        )}
-      </View>
-    </Glass>
+      </Pressable>
+    </SwipeRow>
   );
 }
+
+// Built once per appearance; components pick theirs with STYLES[theme.scheme].
+const makeStyles = (theme: Theme) =>
+  StyleSheet.create({
+    eyebrow: {
+      color: theme.ink.secondary,
+      fontSize: 12,
+      fontWeight: "700",
+      letterSpacing: 1,
+      textTransform: "uppercase",
+    },
+    divided: {
+      marginTop: 12,
+      paddingTop: 12,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: theme.glass.stroke,
+    },
+    filterLabel: {
+      color: theme.ink.secondary,
+      fontSize: 11,
+      fontWeight: "700",
+      letterSpacing: 0.8,
+      textTransform: "uppercase",
+    },
+    dayPill: {
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+    },
+  });
+const STYLES = { dark: makeStyles(darkTheme), light: makeStyles(lightTheme) } as const;

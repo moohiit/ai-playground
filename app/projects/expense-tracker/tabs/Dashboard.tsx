@@ -1,77 +1,32 @@
 "use client";
 
-import { useEffect, useState, useCallback, useRef, type ReactNode } from "react";
-import { cn, formatDay, localISODate } from "../../../../lib/utils";
+import { useEffect, useState, useCallback, useId, useRef } from "react";
+import { cn, localISODate } from "../../../../lib/utils";
 import { useAuth } from "../../../../lib/authContext";
 import { CATEGORIES, INCOME_CATEGORIES } from "../../../../modules/expense-tracker/schemas";
-import { formatMoney, currencySymbol } from "../../../../modules/expense-tracker/currencies";
 import { AddExpenseModal } from "../components/AddExpenseModal";
-import { categoryColor } from "../colors";
 import { getBaseCurrency } from "../prefs";
 import type { MyBalances } from "../types";
 import { showAlert, confirmDialog } from "../dialog";
-
-type Expense = {
-  _id: string;
-  type: "personal" | "group";
-  direction?: "expense" | "income";
-  currency?: string;
-  amountBase?: number;
-  groupId?: string;
-  paidBy: { id: string; name: string };
-  amount: number;
-  description: string;
-  category: string;
-  date: string;
-  splitAmong?: { memberId: string; name: string }[];
-  splits: { memberId: string; name: string; amount: number }[];
-  // Set once the row has been swept into a settlement batch. Settled rows are
-  // history: the API refuses to edit or delete them.
-  settledAt?: string | null;
-};
+import { EmptyState, Skeleton, SkeletonList } from "../ui";
+import { HomeHero } from "../components/home/HomeHero";
+import { ForecastNote } from "../components/home/ForecastNote";
+import { InsightCarousel } from "../components/home/InsightCarousel";
+import { BreakdownPanel } from "../components/home/BreakdownPanel";
+import { ListSummary } from "../components/home/ListSummary";
+import { ExpenseDayList } from "../components/home/ExpenseDayList";
+import { EXPENSE_SAVED_EVENT, openAddSheet } from "../components/home/events";
+import type {
+  Breakdown,
+  Expense,
+  Forecast,
+  Insights,
+  Subscription,
+} from "../components/home/types";
 
 type ViewMode = "all" | "personal" | "group";
 type DirectionFilter = "expense" | "income" | "all";
 type RangeKey = "all" | "month" | "30d" | "7d";
-
-type Subscription = {
-  key: string;
-  description: string;
-  category: string;
-  cadence: "weekly" | "monthly" | "yearly";
-  amount: number;
-  occurrences: number;
-  lastDate: string;
-  nextDate: string;
-  priceChange: number | null;
-};
-type Anomaly = {
-  _id: string;
-  description: string;
-  category: string;
-  amount: number;
-  date: string;
-  median: number;
-  ratio: number;
-};
-
-type Breakdown = {
-  personalTotal: number;
-  groupTotal: number;
-  personalActive: number;
-  personalActiveCount: number;
-  // Income rows are settled alongside spending, so the confirmation counts both.
-  personalActiveIncome: number;
-  groupActive: number;
-  groupActiveCount: number;
-  // My-share twins of the figures above: personal entries count in full, group
-  // entries only for my split, so these are what the spend actually cost me.
-  personalActiveMine: number;
-  groupActiveMine: number;
-  groupTotalMine: number;
-  allTotalMine: number;
-  lastPersonalSettle: string | null;
-};
 
 const PAGE_SIZE = 25;
 
@@ -81,22 +36,6 @@ const RANGES: { key: RangeKey; label: string }[] = [
   { key: "30d", label: "Last 30d" },
   { key: "7d", label: "Last 7d" },
 ];
-
-// What a single row cost me. Splits are stored in the entry currency, so scale
-// them by the same base/entry ratio the displayed amount uses. Personal rows are
-// wholly mine and return null — there is no "share" to show.
-function rowMyShare(e: Expense, userId?: string): number | null {
-  if (e.type !== "group" || e.direction === "income" || !userId) return null;
-  const part = e.splits?.find((sp) => sp.memberId === userId);
-  if (!part) return 0;
-  const ratio = e.amount > 0 ? (e.amountBase ?? e.amount) / e.amount : 1;
-  return part.amount * ratio;
-}
-
-// My-share as a percentage of the overall figure — "—" when nothing is spent.
-function sharePct(mine: number, total: number): string {
-  return total > 0 ? `${Math.round((mine / total) * 100)}%` : "—";
-}
 
 // A calendar day (YYYY-MM-DD), like Reports sends. Local midnight as an ISO
 // instant is the previous day in UTC east of Greenwich, and the server snaps
@@ -122,6 +61,9 @@ export function Dashboard() {
   const [incomeAmount, setIncomeAmount] = useState(0);
   const [netAmount, setNetAmount] = useState(0);
   const [loading, setLoading] = useState(true);
+  // False until the first list request finishes: placeholders then, and
+  // dimmed rows (not placeholders) on later refetches.
+  const [listReady, setListReady] = useState(false);
   const [view, setView] = useState<ViewMode>("all");
   const [direction, setDirection] = useState<DirectionFilter>("expense");
   const [category, setCategory] = useState<string>("");
@@ -129,26 +71,14 @@ export function Dashboard() {
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [range, setRange] = useState<RangeKey>("all");
   const [page, setPage] = useState(1);
-  const [showAdd, setShowAdd] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
-  const [nlText, setNlText] = useState("");
-  const [nlBusy, setNlBusy] = useState(false);
-  const [nlError, setNlError] = useState<string | null>(null);
-  const [prefillDraft, setPrefillDraft] = useState<Record<string, unknown> | null>(null);
-  const [forecast, setForecast] = useState<{
-    projectedTotal: number;
-    monthToDate: number;
-    upcomingRecurring: number;
-    overallBudget: number | null;
-    projectedVsBudget: number | null;
-  } | null>(null);
-  const [insights, setInsights] = useState<{
-    subscriptions: Subscription[];
-    anomalies: Anomaly[];
-  } | null>(null);
+  const [forecast, setForecast] = useState<Forecast | null>(null);
+  const [forecastFailed, setForecastFailed] = useState(false);
+  const [insights, setInsights] = useState<Insights | null>(null);
   const [trackingKey, setTrackingKey] = useState<string | null>(null);
   const [breakdown, setBreakdown] = useState<Breakdown | null>(null);
   const [owed, setOwed] = useState<MyBalances | null>(null);
+  const [breakdownTried, setBreakdownTried] = useState(false);
   const [settling, setSettling] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [base, setBase] = useState("INR");
@@ -159,6 +89,10 @@ export function Dashboard() {
   // "Only mine" narrows the list to entries I carry a share of — group spend
   // split among other members drops out of both the rows and the totals.
   const [mine, setMine] = useState(false);
+  // Phones fold the filter chips away behind a button; 640px and up always shows them.
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const activityId = useId();
+  const filtersId = useId();
 
   // Monotonic sequence for list fetches: changing a filter while on page > 1
   // fires two overlapping requests (stale-page + page-reset). Only the latest
@@ -183,7 +117,7 @@ export function Dashboard() {
     if (mine) params.set("mine", "true");
 
     // Summary is intentionally direction-agnostic so the Expense/Income/Net
-    // cards always show the full picture regardless of the list's direction filter.
+    // figures always show the full picture regardless of the list's direction filter.
     const summaryParams = new URLSearchParams({ scope: view, settled });
     if (mine) summaryParams.set("mine", "true");
     if (category) summaryParams.set("category", category);
@@ -219,46 +153,54 @@ export function Dashboard() {
     } catch {
       // leave the last good state in place
     } finally {
-      if (seq === fetchSeqRef.current) setLoading(false);
+      if (seq === fetchSeqRef.current) {
+        setLoading(false);
+        setListReady(true);
+      }
     }
   }, [view, direction, category, debouncedSearch, range, settled, mine, page, authFetch]);
 
   const fetchBreakdown = useCallback(async () => {
     // One request for every summary variant this card needs — it used to take
     // four, and the dashboard as a whole six.
-    const res = await authFetch("/api/projects/expense-tracker/reports/dashboard");
-    const data = await res.json().catch(() => ({}));
-    const all = data.all ?? {};
-    const p = data.personalActive ?? {};
-    const g = data.groupActive ?? {};
-    // Keep the last good breakdown rather than replacing it with zeros.
-    if (!res.ok || typeof all.totalAmount !== "number") {
-      setLoadError(true);
-      return;
-    }
-    setBreakdown({
-      personalTotal: all.personalTotal ?? 0,
-      groupTotal: all.groupTotal ?? 0,
-      personalActive: p.totalAmount ?? 0,
-      personalActiveCount: p.totalCount ?? 0,
-      personalActiveIncome: p.incomeCount ?? 0,
-      groupActive: g.totalAmount ?? 0,
-      groupActiveCount: g.totalCount ?? 0,
-      personalActiveMine: p.myShare ?? 0,
-      groupActiveMine: g.myShare ?? 0,
-      // all-time myShare is personal-in-full + my group splits, so the group
-      // part is what is left after taking personalTotal out.
-      groupTotalMine: Math.max(0, (all.myShare ?? 0) - (all.personalTotal ?? 0)),
-      allTotalMine: all.myShare ?? 0,
-      lastPersonalSettle: data.lastPersonalSettle ?? null,
-    });
+    try {
+      const res = await authFetch("/api/projects/expense-tracker/reports/dashboard");
+      const data = await res.json().catch(() => ({}));
+      const all = data.all ?? {};
+      const p = data.personalActive ?? {};
+      const g = data.groupActive ?? {};
+      // Keep the last good breakdown rather than replacing it with zeros.
+      if (!res.ok || typeof all.totalAmount !== "number") {
+        setLoadError(true);
+        return;
+      }
+      setBreakdown({
+        personalTotal: all.personalTotal ?? 0,
+        groupTotal: all.groupTotal ?? 0,
+        personalActive: p.totalAmount ?? 0,
+        personalActiveCount: p.totalCount ?? 0,
+        personalActiveIncome: p.incomeCount ?? 0,
+        groupActive: g.totalAmount ?? 0,
+        groupActiveCount: g.totalCount ?? 0,
+        personalActiveMine: p.myShare ?? 0,
+        groupActiveMine: g.myShare ?? 0,
+        // all-time myShare is personal-in-full + my group splits, so the group
+        // part is what is left after taking personalTotal out.
+        groupTotalMine: Math.max(0, (all.myShare ?? 0) - (all.personalTotal ?? 0)),
+        allTotalMine: all.myShare ?? 0,
+        lastPersonalSettle: data.lastPersonalSettle ?? null,
+      });
 
-    const owedRes = await authFetch(
-      "/api/projects/expense-tracker/reports/my-balances"
-    );
-    if (owedRes.ok) {
-      const b = await owedRes.json().catch(() => null);
-      if (b && typeof b.net === "number") setOwed(b);
+      const owedRes = await authFetch(
+        "/api/projects/expense-tracker/reports/my-balances"
+      );
+      if (owedRes.ok) {
+        const b = await owedRes.json().catch(() => null);
+        if (b && typeof b.net === "number") setOwed(b);
+      }
+    } finally {
+      // After a failure the placeholders go away instead of shimmering forever.
+      setBreakdownTried(true);
     }
   }, [authFetch]);
 
@@ -267,7 +209,7 @@ export function Dashboard() {
   }, [fetchExpenses]);
 
   useEffect(() => {
-    fetchBreakdown();
+    fetchBreakdown().catch(() => {});
   }, [fetchBreakdown]);
 
   useEffect(() => {
@@ -280,9 +222,14 @@ export function Dashboard() {
       .then((d) => {
         // An { error } body is truthy, so the card rendered and formatted
         // undefined amounts as "NaN".
-        if (d && typeof d.projectedTotal === "number") setForecast(d);
+        if (d && typeof d.projectedTotal === "number") {
+          setForecast(d);
+          setForecastFailed(false);
+        } else {
+          setForecastFailed(true);
+        }
       })
-      .catch(() => {});
+      .catch(() => setForecastFailed(true));
   }, [authFetch]);
 
   useEffect(() => {
@@ -307,10 +254,39 @@ export function Dashboard() {
     fetchInsights();
   }, [fetchInsights]);
 
+  // Everything a saved/deleted expense can affect: the list, the
+  // personal/group breakdown (incl. the Settle button count), the month
+  // forecast, and insights. Refreshing only the list left the rest stale.
+  // Coalesced, because an edit saved here also arrives as the global
+  // splitzy:expense-saved event.
+  const fetchersRef = useRef({ fetchExpenses, fetchBreakdown, fetchForecast, fetchInsights });
+  fetchersRef.current = { fetchExpenses, fetchBreakdown, fetchForecast, fetchInsights };
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const refreshAll = useCallback(() => {
+    if (refreshTimer.current) clearTimeout(refreshTimer.current);
+    refreshTimer.current = setTimeout(() => {
+      refreshTimer.current = null;
+      const f = fetchersRef.current;
+      f.fetchExpenses();
+      f.fetchBreakdown().catch(() => {});
+      f.fetchForecast();
+      f.fetchInsights();
+    }, 60);
+  }, []);
+
+  // The global + sheet lives in the app shell; refetch whenever it saves.
+  useEffect(() => {
+    window.addEventListener(EXPENSE_SAVED_EVENT, refreshAll);
+    return () => {
+      window.removeEventListener(EXPENSE_SAVED_EVENT, refreshAll);
+      if (refreshTimer.current) clearTimeout(refreshTimer.current);
+    };
+  }, [refreshAll]);
+
   async function trackSubscription(sub: Subscription) {
     setTrackingKey(sub.key);
     try {
-      await authFetch("/api/projects/expense-tracker/recurring", {
+      const res = await authFetch("/api/projects/expense-tracker/recurring", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -324,33 +300,16 @@ export function Dashboard() {
           autoPost: false,
         }),
       });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        showAlert(data.error ?? "Couldn't start tracking that one. Try again in a moment.");
+        return;
+      }
       fetchInsights();
     } catch {
       // leave it listed
     } finally {
       setTrackingKey(null);
-    }
-  }
-
-  async function handleNlParse() {
-    const text = nlText.trim();
-    if (!text || nlBusy) return;
-    setNlBusy(true);
-    setNlError(null);
-    try {
-      const res = await authFetch("/api/projects/expense-tracker/parse", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Couldn't understand that");
-      setPrefillDraft(data.draft);
-      setNlText("");
-    } catch (e) {
-      setNlError(e instanceof Error ? e.message : "Couldn't understand that");
-    } finally {
-      setNlBusy(false);
     }
   }
 
@@ -364,14 +323,26 @@ export function Dashboard() {
     setPage(1);
   }, [view, direction, category, debouncedSearch, range, settled, mine]);
 
-  const hasActiveFilters =
-    view !== "all" ||
-    direction !== "expense" ||
-    category !== "" ||
-    search !== "" ||
-    range !== "all" ||
-    settled !== "false" ||
-    mine;
+  // Search is always on screen, so the Filters badge counts only the chips.
+  const activeChipFilters = [
+    view !== "all",
+    direction !== "expense",
+    category !== "",
+    range !== "all",
+    settled !== "false",
+    mine,
+  ].filter(Boolean).length;
+  const hasActiveFilters = activeChipFilters > 0 || search !== "";
+
+  function clearFilters() {
+    setView("all");
+    setDirection("expense");
+    setCategory("");
+    setSearch("");
+    setRange("all");
+    setSettled("false");
+    setMine(false);
+  }
 
   async function handleSettlePersonal() {
     // settlePersonal sweeps every active personal row, income included, while
@@ -403,31 +374,59 @@ export function Dashboard() {
     }
   }
 
-  async function handleDelete(id: string) {
-    if (!await confirmDialog("Delete this expense?")) return;
+  // Optimistic: the row leaves at once and comes back if the server says no.
+  async function handleDelete(e: Expense) {
+    if (
+      !await confirmDialog(`Delete “${e.description}”?`, {
+        title: "Delete expense",
+        confirmText: "Delete",
+        destructive: true,
+      })
+    )
+      return;
+    const index = expenses.findIndex((x) => x._id === e._id);
+    const lastOnPage = expenses.length === 1 && page > 1;
+    setExpenses((list) => list.filter((x) => x._id !== e._id));
+    setTotal((t) => Math.max(0, t - 1));
+
+    const rollback = (message: string) => {
+      setExpenses((list) => {
+        if (list.some((x) => x._id === e._id)) return list;
+        const next = [...list];
+        next.splice(index < 0 ? 0 : Math.min(index, next.length), 0, e);
+        return next;
+      });
+      // Resync the count and anything else that moved meanwhile.
+      fetchExpenses();
+      showAlert(message);
+    };
+
     try {
-      const res = await authFetch(`/api/projects/expense-tracker/expenses/${id}`, {
+      const res = await authFetch(`/api/projects/expense-tracker/expenses/${e._id}`, {
         method: "DELETE",
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        showAlert(data.error ?? "Couldn't delete the expense");
+        rollback(data.error ?? "Couldn't delete the expense");
         return;
       }
+      if (lastOnPage) setPage((p) => Math.max(1, p - 1));
       refreshAll();
     } catch {
-      showAlert("Network error — expense not deleted.");
+      rollback("Network error — expense not deleted.");
     }
   }
 
-  // Everything a saved/deleted expense can affect: the list, the
-  // personal/group breakdown (incl. the Settle button count), the month
-  // forecast, and insights. Refreshing only the list left the rest stale.
-  function refreshAll() {
-    fetchExpenses();
-    fetchBreakdown();
-    fetchForecast();
-    fetchInsights();
+  function handleRepeat(e: Expense) {
+    openAddSheet({
+      type: e.type,
+      direction: e.direction ?? "expense",
+      amount: e.amount,
+      currency: e.currency,
+      category: e.category,
+      description: e.description,
+      groupId: e.type === "group" ? e.groupId : undefined,
+    });
   }
 
   async function handleExportCsv() {
@@ -465,204 +464,37 @@ export function Dashboard() {
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const showPagination = total > PAGE_SIZE;
-  // Headline card follows the active direction filter so it matches the listed rows.
-  // For spending, the headline is my share — personal entries in full plus only
-  // my split of each group entry — with the overall figure (every member's
-  // share of the same entries) kept beside it.
-  const headline =
-    direction === "income"
-      ? { label: "Total Income", value: incomeAmount, accent: "from-emerald-500/40" }
-      : direction === "all"
-        ? { label: "Net (income − spend)", value: netAmount, accent: "from-brand-500/40" }
-        : {
-            label: "My share",
-            value: myShareAmount,
-            accent: "from-emerald-500/40",
-            mine: true,
-          };
   const rangeStart = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
   const rangeEnd = Math.min(total, page * PAGE_SIZE);
+  const hasHistory = (breakdown?.personalTotal ?? 0) + (breakdown?.groupTotal ?? 0) > 0;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       {loadError && (
-        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+        <div
+          role="status"
+          className="rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200"
+        >
           Couldn&rsquo;t refresh your analytics. The figures below are the last
           ones that loaded, not current.
         </div>
       )}
-      <div className="grid gap-4 sm:grid-cols-3">
-        <StatCard
-          label={headline.label}
-          value={formatMoney(headline.value, base)}
-          valueClassName={"mine" in headline ? "text-emerald-300" : undefined}
-          hint={`${total} ${total === 1 ? "entry" : "entries"}`}
-          accent={headline.accent}
-          footer={
-            "mine" in headline ? (
-              <div className="mt-3 flex items-end justify-between gap-3 border-t border-zinc-800/80 pt-2">
-                <div>
-                  <div className="text-[10px] uppercase tracking-wider text-zinc-500">
-                    Overall
-                  </div>
-                  <div className="text-base font-bold tabular-nums text-brand-300">
-                    {formatMoney(totalAmount, base)}
-                  </div>
-                  <div className="text-[10px] text-zinc-500">incl. all members</div>
-                </div>
-                <div className="text-right">
-                  <div className="text-[10px] uppercase tracking-wider text-zinc-500">
-                    Your share
-                  </div>
-                  <div className="text-base font-bold tabular-nums text-emerald-300">
-                    {sharePct(myShareAmount, totalAmount)}
-                  </div>
-                  <div className="text-[10px] text-zinc-500">of overall</div>
-                </div>
-              </div>
-            ) : undefined
-          }
-        />
-        <StatCard
-          label="Net flow"
-          value={formatMoney(netAmount, base)}
-          hint={`Income ${formatMoney(incomeAmount, base)}`}
-          accent={netAmount < 0 ? "from-red-500/40" : "from-emerald-500/40"}
-        />
-        <button
-          onClick={() => setShowAdd(true)}
-          className="group relative flex items-center justify-between overflow-hidden rounded-xl border border-brand-500/40 bg-gradient-to-br from-brand-600/30 via-brand-500/20 to-fuchsia-500/20 p-5 text-left transition-all hover:-translate-y-0.5 hover:border-brand-500 hover:shadow-[0_15px_40px_-10px_rgba(99,102,241,0.5)]"
-        >
-          <span className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/10 to-transparent transition-transform duration-700 group-hover:translate-x-full" />
-          <div className="relative">
-            <div className="text-xs uppercase tracking-wider text-zinc-300">
-              Quick add
-            </div>
-            <div className="mt-1 text-lg font-semibold text-white">
-              + New Expense
-            </div>
-          </div>
-          <div className="relative inline-flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 text-white transition-transform group-hover:rotate-90">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-          </div>
-        </button>
-      </div>
 
-      {/* Who owes whom, across every group */}
-      {owed && (owed.owedToMe > 0 || owed.iOwe > 0) && (
-        <div
-          className={cn(
-            "rounded-xl border p-5",
-            owed.net >= 0
-              ? "border-emerald-500/30 bg-emerald-500/[0.06]"
-              : "border-red-500/30 bg-red-500/[0.06]"
-          )}
-        >
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <div>
-              <div className="text-[11px] uppercase tracking-wider text-zinc-400">
-                {owed.net >= 0 ? "You're owed" : "You owe"}
-              </div>
-              <div
-                className={cn(
-                  "mt-1 font-mono text-2xl font-bold tabular-nums",
-                  owed.net >= 0 ? "text-emerald-300" : "text-red-300"
-                )}
-              >
-                {formatMoney(Math.abs(owed.net), base)}
-              </div>
-              {/* Both directions only when they exist — a net figure alone
-                  hides that you owe one person while another owes you. */}
-              {owed.owedToMe > 0 && owed.iOwe > 0 && (
-                <div className="mt-0.5 text-xs text-zinc-400">
-                  {formatMoney(owed.owedToMe, base)} owed to you ·{" "}
-                  {formatMoney(owed.iOwe, base)} you owe
-                </div>
-              )}
-              {/* Money notes are already inside the totals — this only says
-                  how much of them, so the figure isn't a surprise. */}
-              {owed.notes && (owed.notes.owedToMe > 0 || owed.notes.iOwe > 0) && (
-                <div className="mt-0.5 text-[11px] text-zinc-500">
-                  Includes{" "}
-                  {[
-                    owed.notes.owedToMe > 0 &&
-                      `${formatMoney(owed.notes.owedToMe, base)} owed to you`,
-                    owed.notes.iOwe > 0 &&
-                      `${formatMoney(owed.notes.iOwe, base)} you owe`,
-                  ]
-                    .filter(Boolean)
-                    .join(" and ")}{" "}
-                  from money notes
-                </div>
-              )}
-            </div>
-            <span className="text-[11px] text-zinc-500">
-              {(() => {
-                        const hasNotes = (owed.notes?.owedToMe ?? 0) > 0 || (owed.notes?.iOwe ?? 0) > 0;
-                        const g = owed.byGroup.length;
-                        const groups = g > 0 ? `across ${g} ${g === 1 ? "group" : "groups"}` : "";
-                        return groups ? (hasNotes ? `${groups} + notes` : groups) : hasNotes ? "from money notes" : "";
-                      })()}
-            </span>
-          </div>
-          <div className="mt-3 flex flex-col gap-1.5 border-t border-white/10 pt-3">
-            {owed.byPerson.slice(0, 6).map((p) => (
-              <div key={p.id} className="flex items-center justify-between gap-3">
-                <span className="min-w-0 truncate text-sm text-zinc-200">
-                  {p.name}
-                </span>
-                <span
-                  className={cn(
-                    "font-mono text-sm font-semibold tabular-nums",
-                    p.net > 0 ? "text-emerald-300" : "text-red-300"
-                  )}
-                >
-                  {p.net > 0 ? "owes you " : "you owe "}
-                  {formatMoney(Math.abs(p.net), base)}
-                </span>
-              </div>
-            ))}
-            {owed.byPerson.length > 6 && (
-              <span className="text-[11px] text-zinc-500">
-                +{owed.byPerson.length - 6} more
-              </span>
-            )}
-          </div>
-        </div>
-      )}
+      <HomeHero
+        forecast={forecast}
+        forecastFailed={forecastFailed}
+        owed={owed}
+        owedLoading={!owed && !breakdownTried}
+        base={base}
+      />
 
-      {/* AI quick-add (natural language) */}
-      <div className="rounded-xl border border-brand-500/30 bg-gradient-to-b from-brand-500/[0.07] to-zinc-950/40 p-3">
-        <div className="flex items-center gap-2">
-          <span className="hidden shrink-0 items-center gap-1 rounded-md bg-brand-500/15 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-brand-300 sm:inline-flex">
-            ✨ AI
-          </span>
-          <input
-            value={nlText}
-            onChange={(e) => setNlText(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && handleNlParse()}
-            placeholder="Type an expense — e.g. “250 coffee” or “got salary 50000”"
-            className="w-full rounded-lg border border-zinc-800 bg-zinc-950/60 px-3 py-2 text-sm text-zinc-200 placeholder:text-zinc-600 focus:border-brand-500/60 focus:outline-none"
-          />
-          <button
-            onClick={handleNlParse}
-            disabled={nlBusy || !nlText.trim()}
-            className="shrink-0 rounded-lg bg-gradient-to-r from-brand-600 to-brand-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-          >
-            {nlBusy ? "Reading…" : "Add"}
-          </button>
-        </div>
-        {nlError && <p className="mt-2 px-1 text-xs text-red-400">{nlError}</p>}
-      </div>
+      {forecast &&
+        (forecast.monthToDate > 0 || forecast.projectedTotal > 0 || forecast.upcomingRecurring > 0) && (
+          <ForecastNote forecast={forecast} base={base} />
+        )}
 
-      {forecast && (totalAmount > 0 || forecast.projectedTotal > 0) && (
-        <ForecastCard forecast={forecast} base={base} />
-      )}
-
-      {insights && (insights.subscriptions.length > 0 || insights.anomalies.length > 0) && (
-        <InsightsSection
+      {insights && (
+        <InsightCarousel
           insights={insights}
           base={base}
           trackingKey={trackingKey}
@@ -670,396 +502,262 @@ export function Dashboard() {
         />
       )}
 
-      {breakdown && (
-        <div className="flex flex-col gap-3">
-          <ShareLegend />
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <BreakdownCard
-              title="Personal · all yours"
-              accent="from-emerald-500/40"
-              base={base}
-              activeAmount={breakdown.personalActive}
-              activeCount={breakdown.personalActiveCount}
-              totalAmount={breakdown.personalTotal}
-              since={breakdown.lastPersonalSettle}
-              onSettle={handleSettlePersonal}
-              settling={settling}
-            />
-            <BreakdownCard
-              title="Group"
-              accent="from-brand-500/40"
-              base={base}
-              activeAmount={breakdown.groupActive}
-              activeCount={breakdown.groupActiveCount}
-              activeMine={breakdown.groupActiveMine}
-              totalAmount={breakdown.groupTotal}
-              totalMine={breakdown.groupTotalMine}
-            />
-            <BreakdownCard
-              title="All"
-              accent="from-fuchsia-500/40"
-              base={base}
-              activeAmount={breakdown.personalActive + breakdown.groupActive}
-              activeCount={breakdown.personalActiveCount + breakdown.groupActiveCount}
-              activeMine={breakdown.personalActiveMine + breakdown.groupActiveMine}
-              totalAmount={breakdown.personalTotal + breakdown.groupTotal}
-              totalMine={breakdown.allTotalMine}
-            />
-          </div>
-        </div>
+      {breakdown ? (
+        <BreakdownPanel
+          breakdown={breakdown}
+          base={base}
+          onSettle={handleSettlePersonal}
+          settling={settling}
+        />
+      ) : (
+        !breakdownTried && <Skeleton className="h-16 w-full rounded-3xl" />
       )}
 
-      <div className="flex flex-col gap-3 rounded-xl border border-zinc-800/80 bg-gradient-to-b from-zinc-900/60 to-zinc-950/40 p-3 backdrop-blur-sm sm:p-4">
-        <div className="relative">
-          <svg
-            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500"
-            width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
-          >
-            <circle cx="11" cy="11" r="8" />
-            <path d="m21 21-4.3-4.3" />
-          </svg>
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search description, items, or category…"
-            className="w-full rounded-lg border border-zinc-800 bg-zinc-900/60 py-2 pl-9 pr-9 text-sm text-zinc-200 outline-none transition-colors placeholder:text-zinc-600 hover:border-zinc-600 focus:border-brand-500/60"
-          />
-          {search && (
+      <section aria-labelledby={activityId} className="flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-2 px-1 pt-1">
+          <h2 id={activityId} className="text-lg font-semibold tracking-tight text-zinc-50">
+            Activity
+          </h2>
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setSearch("")}
-              aria-label="Clear search"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 transition-colors hover:text-zinc-200"
+              onClick={() => setFiltersOpen((v) => !v)}
+              aria-expanded={filtersOpen}
+              aria-controls={filtersId}
+              className={cn(
+                "inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-colors sm:hidden",
+                filtersOpen || activeChipFilters > 0
+                  ? "glass-active text-white"
+                  : "border border-white/10 bg-white/[0.05] text-zinc-300"
+              )}
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M18 6 6 18M6 6l12 12" />
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M4 6h16M7 12h10M10 18h4" />
               </svg>
+              Filters
+              {activeChipFilters > 0 && (
+                <span className="grid h-5 min-w-[20px] place-items-center rounded-full bg-white/20 px-1 text-[11px] tabular-nums">
+                  {activeChipFilters}
+                  <span className="sr-only"> active</span>
+                </span>
+              )}
             </button>
-          )}
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              disabled={exporting || total === 0}
+              title="Export the filtered expenses as CSV"
+              aria-label={exporting ? "Exporting CSV" : "Export the filtered expenses as CSV"}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.05] px-3 text-xs font-semibold text-zinc-300 transition-colors hover:bg-white/[0.1] hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />
+              </svg>
+              {exporting ? "Exporting…" : "CSV"}
+            </button>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-          <div className="flex items-center gap-2">
-            <span className="hidden text-[11px] uppercase tracking-wider text-zinc-500 sm:inline">
-              Type
-            </span>
-            <div className="flex gap-1.5">
+
+        <div className="glass flex flex-col gap-3 rounded-3xl p-3 sm:p-4">
+          <div className="relative">
+            <svg
+              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400"
+              width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.3-4.3" />
+            </svg>
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search description, items, or category…"
+              aria-label="Search expenses"
+              className="min-h-[44px] w-full appearance-none rounded-2xl border border-white/10 bg-white/[0.05] py-2 pl-10 pr-11 text-sm text-zinc-100 outline-none transition-colors placeholder:text-zinc-500 hover:border-white/20 focus:border-brand-400/60 [&::-webkit-search-cancel-button]:hidden"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch("")}
+                aria-label="Clear search"
+                className="absolute right-0.5 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center text-zinc-400 transition-colors hover:text-zinc-100"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M18 6 6 18M6 6l12 12" />
+                </svg>
+              </button>
+            )}
+          </div>
+
+          <div
+            id={filtersId}
+            className={cn(
+              "flex-wrap items-center gap-x-4 gap-y-3",
+              filtersOpen ? "flex splitzy-fade-in" : "hidden",
+              "sm:flex"
+            )}
+          >
+            <FilterGroup label="Type">
               {(["all", "personal", "group"] as const).map((v) => (
-                <FilterChip
-                  key={v}
-                  active={view === v}
-                  onClick={() => setView(v)}
-                >
+                <FilterChip key={v} active={view === v} onClick={() => setView(v)}>
                   {v}
                 </FilterChip>
               ))}
-            </div>
-          </div>
+            </FilterGroup>
 
-          <div className="flex items-center gap-2">
-            <span className="hidden text-[11px] uppercase tracking-wider text-zinc-500 sm:inline">
-              Flow
-            </span>
-            <div className="flex gap-1.5">
+            <FilterGroup label="Flow">
               {([
                 ["expense", "Expense"],
                 ["income", "Income"],
                 ["all", "All"],
               ] as const).map(([val, label]) => (
-                <FilterChip
-                  key={val}
-                  active={direction === val}
-                  onClick={() => setDirection(val)}
-                >
+                <FilterChip key={val} active={direction === val} onClick={() => setDirection(val)}>
                   {label}
                 </FilterChip>
               ))}
-            </div>
-          </div>
+            </FilterGroup>
 
-          <div className="flex items-center gap-2">
-            <span className="hidden text-[11px] uppercase tracking-wider text-zinc-500 sm:inline">
-              Status
-            </span>
-            <div className="flex gap-1.5">
+            <FilterGroup label="Status">
               {([
                 ["false", "Active"],
                 ["true", "Settled"],
                 ["all", "All"],
               ] as const).map(([val, label]) => (
-                <FilterChip
-                  key={val}
-                  active={settled === val}
-                  onClick={() => setSettled(val)}
-                >
+                <FilterChip key={val} active={settled === val} onClick={() => setSettled(val)}>
                   {label}
                 </FilterChip>
               ))}
-            </div>
-          </div>
+            </FilterGroup>
 
-          <div className="flex items-center gap-2">
-            <span className="hidden text-[11px] uppercase tracking-wider text-zinc-500 sm:inline">
-              Share
-            </span>
-            <div className="flex gap-1.5">
+            <FilterGroup label="Share">
               <FilterChip active={!mine} onClick={() => setMine(false)}>
                 Everyone
               </FilterChip>
               <FilterChip active={mine} onClick={() => setMine(true)}>
                 Only mine
               </FilterChip>
-            </div>
-          </div>
+            </FilterGroup>
 
-          <div className="flex items-center gap-2">
-            <span className="hidden text-[11px] uppercase tracking-wider text-zinc-500 sm:inline">
-              When
-            </span>
-            <div className="flex flex-wrap gap-1.5">
+            <FilterGroup label="When">
               {RANGES.map((r) => (
-                <FilterChip
-                  key={r.key}
-                  active={range === r.key}
-                  onClick={() => setRange(r.key)}
-                >
+                <FilterChip key={r.key} active={range === r.key} onClick={() => setRange(r.key)}>
                   {r.label}
                 </FilterChip>
               ))}
+            </FilterGroup>
+
+            <div className="flex items-center gap-2">
+              <span className="hidden text-[11px] uppercase tracking-wider text-zinc-400 sm:inline">
+                Category
+              </span>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                aria-label="Category"
+                className="min-h-[44px] rounded-xl border border-white/10 bg-white/[0.05] px-3 text-xs font-medium text-zinc-200 outline-none transition-colors hover:border-white/20 focus:border-brand-400/60 sm:min-h-[36px]"
+              >
+                <option value="">All categories</option>
+                {/* Income rows carry their own categories (Salary, Refund…),
+                    which were absent from this picker — so filtering income by
+                    category was impossible. Offer whichever set the active flow
+                    filter can actually produce. */}
+                {(direction === "income"
+                  ? INCOME_CATEGORIES
+                  : direction === "all"
+                    ? [...CATEGORIES, ...INCOME_CATEGORIES]
+                    : CATEGORIES
+                ).map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
             </div>
-          </div>
 
-          <div className="flex items-center gap-2">
-            <span className="hidden text-[11px] uppercase tracking-wider text-zinc-500 sm:inline">
-              Category
-            </span>
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              className="rounded-lg border border-zinc-800 bg-zinc-900/60 px-3 py-1.5 text-xs font-medium text-zinc-200 outline-none transition-colors hover:border-zinc-600 focus:border-brand-500/60"
-            >
-              <option value="">All categories</option>
-              {/* Income rows carry their own categories (Salary, Refund…),
-                  which were absent from this picker — so filtering income by
-                  category was impossible. Offer whichever set the active flow
-                  filter can actually produce. */}
-              {(direction === "income"
-                ? INCOME_CATEGORIES
-                : direction === "all"
-                  ? [...CATEGORIES, ...INCOME_CATEGORIES]
-                  : CATEGORIES
-              ).map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="ml-auto flex items-center gap-2">
-            <button
-              onClick={handleExportCsv}
-              disabled={exporting || total === 0}
-              title="Export the filtered expenses as CSV"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/40 px-2.5 py-1.5 text-xs font-medium text-zinc-400 transition-colors hover:border-zinc-600 hover:text-zinc-200 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />
-              </svg>
-              {exporting ? "Exporting…" : "CSV"}
-            </button>
             {hasActiveFilters && (
               <button
-                onClick={() => {
-                  setView("all");
-                  setDirection("expense");
-                  setCategory("");
-                  setSearch("");
-                  setRange("all");
-                  setSettled("false");
-                  setMine(false);
-                }}
-                className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900/40 px-2.5 py-1.5 text-xs font-medium text-zinc-400 transition-colors hover:border-zinc-600 hover:text-zinc-200"
+                type="button"
+                onClick={clearFilters}
+                className="ml-auto inline-flex min-h-[44px] items-center gap-1 rounded-xl px-3 text-xs font-semibold text-zinc-300 transition-colors hover:bg-white/[0.06] hover:text-zinc-100 sm:min-h-[36px]"
               >
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M18 6 6 18M6 6l12 12" />
                 </svg>
-                Clear
+                Clear filters
               </button>
             )}
           </div>
         </div>
-      </div>
 
-      {loading ? (
-        <div className="grid gap-2">
-          {Array.from({ length: 5 }).map((_, i) => (
-            <div
-              key={i}
-              className="h-12 animate-pulse rounded-lg border border-zinc-800/60 bg-zinc-900/30"
-              style={{ animationDelay: `${i * 80}ms` }}
-            />
-          ))}
-        </div>
-      ) : expenses.length === 0 ? (
-        <EmptyState />
-      ) : (
-        <>
-          <div className="flex flex-col gap-2 sm:hidden">
-            {expenses.map((e, i) => (
-              <ExpenseCard
-                key={e._id}
-                expense={e}
-                index={i}
-                base={base}
-                userId={user?.userId}
-                onEdit={() => setEditingExpense(e)}
-                onDelete={() => handleDelete(e._id)}
-              />
-            ))}
-          </div>
+        {listReady && (
+          <ListSummary
+            direction={direction}
+            totalAmount={totalAmount}
+            myShareAmount={myShareAmount}
+            incomeAmount={incomeAmount}
+            netAmount={netAmount}
+            count={total}
+            base={base}
+          />
+        )}
 
-          <div className="hidden overflow-x-auto rounded-xl border border-zinc-800/80 bg-gradient-to-b from-zinc-900/60 to-zinc-950/40 backdrop-blur-sm sm:block">
-          <table className="w-full text-sm">
-            <thead className="bg-zinc-900/80 text-xs">
-              <tr>
-                {[
-                  "Date",
-                  "Description",
-                  "Category",
-                  "Paid by",
-                  "Amount",
-                  "My share",
-                  "Split among",
-                  "Type",
-                  "",
-                ].map((h, i) => (
-                  <th
-                    key={i}
-                    className={cn(
-                      "px-4 py-3 font-semibold uppercase tracking-wider text-zinc-500",
-                      h === "Amount" || h === "My share"
-                        ? "text-right"
-                        : "text-left"
-                    )}
-                  >
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {expenses.map((e, i) => (
-                <tr
-                  key={e._id}
-                  className="animate-fade-up border-t border-zinc-800/60 transition-colors hover:bg-brand-500/5"
-                  style={{ animationDelay: `${i * 25}ms` }}
-                >
-                  <td className="px-4 py-3 tabular-nums text-zinc-300">
-                    {formatDay(e.date)}
-                  </td>
-                  <td className="px-4 py-3 text-zinc-100">{e.description}</td>
-                  <td className="px-4 py-3">
-                    <span
-                      className="inline-block whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] leading-5"
-                      style={{
-                        color: categoryColor(e.category),
-                        borderColor: `${categoryColor(e.category)}66`,
-                        backgroundColor: `${categoryColor(e.category)}1f`,
-                      }}
-                    >
-                      {e.category}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-zinc-300">{e.paidBy.name}</td>
-                  <td
-                    className={cn(
-                      "px-4 py-3 text-right font-mono tabular-nums",
-                      e.direction === "income" ? "text-emerald-400" : "text-zinc-100"
-                    )}
-                  >
-                    {e.direction === "income" ? "+" : ""}
-                    {formatMoney(e.amountBase ?? e.amount, base)}
-                    {e.currency && e.currency !== base && (
-                      <div className="text-[10px] font-normal text-zinc-500">
-                        {currencySymbol(e.currency)}
-                        {e.amount.toFixed(2)} {e.currency}
-                      </div>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-right font-mono text-xs tabular-nums">
-                    <MyShareCell share={rowMyShare(e, user?.userId)} base={base} />
-                  </td>
-                  <td className="px-4 py-3 text-xs text-zinc-500">
-                    {e.splitAmong && e.splitAmong.length > 0
-                      ? e.splitAmong.map((m) => m.name).join(", ")
-                      : "—"}
-                  </td>
-                  <td className="px-4 py-3">
-                    <span
-                      className={cn(
-                        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium uppercase ring-1",
-                        e.type === "group"
-                          ? "bg-brand-500/10 text-brand-500 ring-brand-500/30"
-                          : "bg-zinc-800/60 text-zinc-400 ring-zinc-700"
-                      )}
-                    >
-                      {e.type}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3">
-                    {/* Settled rows are part of a recorded settlement — the API
-                        refuses to edit or delete them, so don't offer actions
-                        that can only fail. */}
-                    <div className="flex justify-end gap-3">
-                      {e.settledAt ? (
-                        <span className="text-[11px] text-zinc-600">locked</span>
-                      ) : (
-                        <>
-                          <button
-                            onClick={() => setEditingExpense(e)}
-                            className="text-xs text-zinc-500 transition-colors hover:text-brand-400"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            onClick={() => handleDelete(e._id)}
-                            className="text-xs text-zinc-500 transition-colors hover:text-red-400"
-                          >
-                            Delete
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          </div>
-        </>
-      )}
+        {!listReady ? (
+          <SkeletonList rows={6} label="Loading expenses" />
+        ) : expenses.length === 0 ? (
+          loading ? (
+            <SkeletonList rows={4} label="Loading expenses" />
+          ) : (
+            <div className="glass rounded-3xl">
+              {hasActiveFilters ? (
+                <EmptyState
+                  icon="🔍"
+                  title="Nothing matches"
+                  text="Try a different search, or clear the filters to see everything."
+                  action={{ label: "Clear filters", onClick: clearFilters }}
+                  secondaryAction={{ label: "Add an expense", onClick: () => openAddSheet() }}
+                />
+              ) : hasHistory ? (
+                <EmptyState
+                  icon="🌿"
+                  title="All caught up"
+                  text="No active expenses right now. Everything older is in settled history."
+                  action={{ label: "Add an expense", onClick: () => openAddSheet() }}
+                  secondaryAction={{ label: "Show settled", onClick: () => setSettled("true") }}
+                />
+              ) : (
+                <EmptyState
+                  icon="🧾"
+                  title="No expenses yet"
+                  text="Add your first one and Splitzy will start showing where your money goes."
+                  action={{ label: "Add your first expense", onClick: () => openAddSheet() }}
+                />
+              )}
+            </div>
+          )
+        ) : (
+          <ExpenseDayList
+            expenses={expenses}
+            base={base}
+            userId={user?.userId}
+            busy={loading}
+            onEdit={setEditingExpense}
+            onRepeat={handleRepeat}
+            onDelete={handleDelete}
+          />
+        )}
 
-      {!loading && showPagination && (
-        <Pagination
-          page={page}
-          totalPages={totalPages}
-          rangeStart={rangeStart}
-          rangeEnd={rangeEnd}
-          total={total}
-          onChange={setPage}
-        />
-      )}
-
-      {showAdd && (
-        <AddExpenseModal
-          onClose={() => setShowAdd(false)}
-          onSaved={() => {
-            setShowAdd(false);
-            refreshAll();
-          }}
-        />
-      )}
+        {listReady && showPagination && (
+          <Pagination
+            page={page}
+            totalPages={totalPages}
+            rangeStart={rangeStart}
+            rangeEnd={rangeEnd}
+            total={total}
+            onChange={setPage}
+          />
+        )}
+      </section>
 
       {editingExpense && (
         <AddExpenseModal
@@ -1071,281 +769,17 @@ export function Dashboard() {
           }}
         />
       )}
-
-      {prefillDraft && (
-        <AddExpenseModal
-          prefill={prefillDraft as never}
-          onClose={() => setPrefillDraft(null)}
-          onSaved={() => {
-            setPrefillDraft(null);
-            refreshAll();
-          }}
-        />
-      )}
     </div>
   );
 }
 
-function InsightsSection({
-  insights,
-  base,
-  trackingKey,
-  onTrack,
-}: {
-  insights: { subscriptions: Subscription[]; anomalies: Anomaly[] };
-  base: string;
-  trackingKey: string | null;
-  onTrack: (s: Subscription) => void;
-}) {
+function FilterGroup({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="rounded-xl border border-zinc-800/80 bg-gradient-to-b from-zinc-900/60 to-zinc-950/40 p-5">
-      <div className="mb-3 text-[11px] uppercase tracking-wider text-zinc-500">💡 Insights</div>
-      <div className="flex flex-col gap-2">
-        {insights.subscriptions.slice(0, 4).map((s) => (
-          <div
-            key={s.key}
-            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-brand-500/20 bg-brand-500/[0.05] px-3 py-2"
-          >
-            <div className="min-w-0 text-sm">
-              <span className="font-medium text-zinc-100">{s.description}</span>
-              <span className="text-zinc-500">
-                {" "}
-                · {formatMoney(s.amount, base)} {s.cadence} · seen {s.occurrences}×
-              </span>
-              {s.priceChange != null && (
-                <span className={cn("ml-1", s.priceChange > 0 ? "text-amber-400" : "text-emerald-400")}>
-                  ({s.priceChange > 0 ? "+" : ""}
-                  {formatMoney(s.priceChange, base)} vs last)
-                </span>
-              )}
-            </div>
-            <button
-              onClick={() => onTrack(s)}
-              disabled={trackingKey === s.key}
-              className="shrink-0 rounded-md border border-brand-500/40 bg-brand-500/10 px-2.5 py-1 text-xs font-medium text-brand-300 hover:bg-brand-500/20 disabled:opacity-50"
-            >
-              {trackingKey === s.key ? "Tracking…" : "Track as recurring"}
-            </button>
-          </div>
-        ))}
-        {insights.anomalies.slice(0, 4).map((a) => (
-          <div
-            key={a._id}
-            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/20 bg-amber-500/[0.05] px-3 py-2 text-sm"
-          >
-            <div className="min-w-0">
-              <span className="font-medium text-zinc-100">{a.description}</span>
-              <span className="text-zinc-500"> · {a.category}</span>
-            </div>
-            <div className="shrink-0 text-xs text-amber-400">
-              {formatMoney(a.amount, base)} · {a.ratio.toFixed(1)}× your usual
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function ForecastCard({
-  forecast,
-  base,
-}: {
-  forecast: {
-    projectedTotal: number;
-    monthToDate: number;
-    upcomingRecurring: number;
-    overallBudget: number | null;
-    projectedVsBudget: number | null;
-  };
-  base: string;
-}) {
-  const over = forecast.projectedVsBudget != null && forecast.projectedVsBudget > 0;
-  return (
-    <div className="relative overflow-hidden rounded-xl border border-zinc-800/80 bg-gradient-to-b from-zinc-900/60 to-zinc-950/40 p-5">
-      <div className={cn("pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r to-transparent", over ? "from-red-500/40" : "from-brand-500/40")} />
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-zinc-500">
-            ✨ Projected this month
-          </div>
-          <div className={cn("mt-1 text-2xl font-bold tabular-nums", over ? "text-red-400" : "text-zinc-100")}>
-            {formatMoney(forecast.projectedTotal, base)}
-          </div>
-          <div className="mt-0.5 text-xs text-zinc-500">
-            {formatMoney(forecast.monthToDate, base)} so far · at your current daily pace
-          </div>
-        </div>
-        <div className="text-right text-xs">
-          {forecast.upcomingRecurring > 0 && (
-            <div className="text-zinc-400">
-              + {formatMoney(forecast.upcomingRecurring, base)} recurring due
-            </div>
-          )}
-          {forecast.overallBudget != null && (
-            <div className={cn("mt-0.5 font-medium", over ? "text-red-400" : "text-emerald-400")}>
-              {over
-                ? `${formatMoney(forecast.projectedVsBudget!, base)} over budget`
-                : `within ${formatMoney(forecast.overallBudget, base)} budget`}
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function StatCard({
-  label,
-  value,
-  hint,
-  accent,
-  valueClassName,
-  footer,
-}: {
-  label: string;
-  value: string;
-  hint?: string;
-  accent?: string;
-  valueClassName?: string;
-  footer?: ReactNode;
-}) {
-  return (
-    <div className="glass relative overflow-hidden rounded-2xl p-5 transition-transform duration-300 hover:-translate-y-0.5">
-      <div
-        className={cn(
-          "pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r to-transparent",
-          accent ?? "from-brand-500/60"
-        )}
-      />
-      <div className="text-[11px] uppercase tracking-wider text-zinc-500">
+    <div role="group" aria-label={label} className="flex items-center gap-2">
+      <span aria-hidden="true" className="hidden text-[11px] uppercase tracking-wider text-zinc-400 sm:inline">
         {label}
-      </div>
-      <div
-        className={cn(
-          "mt-1 text-2xl font-bold tabular-nums [text-shadow:0_0_18px_rgba(139,124,255,0.35)]",
-          valueClassName ?? "text-zinc-100"
-        )}
-      >
-        {value}
-      </div>
-      {hint && <div className="mt-0.5 text-xs text-zinc-500">{hint}</div>}
-      {footer}
-    </div>
-  );
-}
-
-function BreakdownCard({
-  title,
-  accent,
-  base,
-  activeAmount,
-  activeCount,
-  activeMine,
-  totalAmount,
-  totalMine,
-  since,
-  onSettle,
-  settling,
-}: {
-  title: string;
-  accent?: string;
-  base: string;
-  activeAmount: number;
-  activeCount: number;
-  activeMine?: number;
-  totalAmount: number;
-  totalMine?: number;
-  since?: string | null;
-  onSettle?: () => void;
-  settling?: boolean;
-}) {
-  return (
-    <div className="relative overflow-hidden rounded-xl border border-zinc-800/80 bg-gradient-to-b from-zinc-900/60 to-zinc-950/40 p-5 backdrop-blur-sm">
-      <div
-        className={cn(
-          "pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r to-transparent",
-          accent ?? "from-brand-500/40"
-        )}
-      />
-      <div className="mb-3 flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-zinc-100">{title}</h3>
-        {onSettle && activeCount > 0 && (
-          <button
-            onClick={onSettle}
-            disabled={settling}
-            className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-300 transition-colors hover:bg-amber-500/20 disabled:opacity-50"
-          >
-            {settling ? "Settling…" : "Settle all"}
-          </button>
-        )}
-      </div>
-      <div className="grid grid-cols-2 gap-3">
-        <BreakdownFigure
-          label="Active"
-          overall={formatMoney(activeAmount, base)}
-          mine={activeMine === undefined ? undefined : formatMoney(activeMine, base)}
-          hint={`${activeCount} ${activeCount === 1 ? "entry" : "entries"}${
-            since
-              ? ` · since ${new Date(since).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`
-              : ""
-          }`}
-        />
-        <BreakdownFigure
-          label="Total"
-          overall={formatMoney(totalAmount, base)}
-          mine={totalMine === undefined ? undefined : formatMoney(totalMine, base)}
-          hint="all time"
-        />
-      </div>
-    </div>
-  );
-}
-
-// Overall (brand/indigo) vs my share (emerald) — the same colour pairing the
-// Active vs total legend explains, so every figure reads the same way.
-function BreakdownFigure({
-  label,
-  overall,
-  mine,
-  hint,
-}: {
-  label: string;
-  overall: string;
-  mine?: string;
-  hint?: string;
-}) {
-  return (
-    <div className="min-w-0 rounded-lg border border-zinc-800 bg-zinc-950/40 p-3">
-      <div className="text-[10px] uppercase tracking-wider text-zinc-500">{label}</div>
-      {/* Two of these share a phone-width row, so lakh-sized amounts get a
-          smaller type size and wrap rather than run past the card. */}
-      <div className="mt-0.5 text-base font-bold tabular-nums text-brand-300 [overflow-wrap:anywhere] sm:text-xl">
-        {overall}
-      </div>
-      {mine !== undefined && (
-        <div className="mt-1 flex items-center gap-1.5">
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-          <span className="text-sm font-semibold tabular-nums text-emerald-300 [overflow-wrap:anywhere]">
-            {mine}
-          </span>
-          <span className="text-[11px] text-zinc-500">mine</span>
-        </div>
-      )}
-      {hint && <div className="mt-0.5 text-[11px] text-zinc-500">{hint}</div>}
-    </div>
-  );
-}
-
-function ShareLegend() {
-  return (
-    <div className="flex items-center gap-4 px-1">
-      <span className="flex items-center gap-1.5 text-[11px] text-zinc-400">
-        <span className="h-2 w-2 rounded-full bg-brand-400" /> Overall
       </span>
-      <span className="flex items-center gap-1.5 text-[11px] text-zinc-400">
-        <span className="h-2 w-2 rounded-full bg-emerald-400" /> My share
-      </span>
+      <div className="flex flex-wrap gap-1.5">{children}</div>
     </div>
   );
 }
@@ -1363,135 +797,16 @@ function FilterChip({
     <button
       type="button"
       onClick={onClick}
+      aria-pressed={active}
       className={cn(
-        "rounded-full border px-3.5 py-1.5 text-xs font-medium capitalize transition-all duration-300",
+        "min-h-[44px] rounded-full border px-3.5 text-xs font-medium capitalize transition-all duration-300 sm:min-h-[34px]",
         active
           ? "glass-active border-transparent text-white"
-          : "border-white/10 bg-white/[0.04] text-zinc-400 backdrop-blur-md hover:bg-white/[0.08] hover:text-zinc-100"
+          : "border-white/10 bg-white/[0.04] text-zinc-300 backdrop-blur-md hover:bg-white/[0.08] hover:text-zinc-100"
       )}
     >
       {children}
     </button>
-  );
-}
-
-// Shared renderer for a row's my-share figure: emerald when I carry part of it,
-// muted when the split leaves me out entirely, blank for personal rows.
-function MyShareCell({ share, base }: { share: number | null; base: string }) {
-  if (share === null) return <span className="text-zinc-600">—</span>;
-  if (share === 0) return <span className="text-zinc-600">not yours</span>;
-  return (
-    <span className="font-semibold text-emerald-300">{formatMoney(share, base)}</span>
-  );
-}
-
-function ExpenseCard({
-  expense: e,
-  index,
-  base,
-  userId,
-  onEdit,
-  onDelete,
-}: {
-  expense: Expense;
-  index: number;
-  base: string;
-  userId?: string;
-  onEdit: () => void;
-  onDelete: () => void;
-}) {
-  const myShare = rowMyShare(e, userId);
-  const splitNames =
-    e.splitAmong && e.splitAmong.length > 0
-      ? e.splitAmong.map((m) => m.name).join(", ")
-      : null;
-
-  return (
-    <div
-      className="animate-fade-up rounded-xl border border-zinc-800/80 bg-gradient-to-b from-zinc-900/60 to-zinc-950/40 p-4 backdrop-blur-sm"
-      style={{ animationDelay: `${index * 25}ms` }}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="truncate font-medium text-zinc-100">
-            {e.description}
-          </div>
-          <div className="mt-0.5 text-xs text-zinc-500">
-            {formatDay(e.date)} · {e.paidBy.name}
-          </div>
-        </div>
-        <div className="shrink-0 text-right">
-          <div
-            className={cn(
-              "font-mono tabular-nums text-base font-semibold",
-              e.direction === "income" ? "text-emerald-400" : "text-zinc-100"
-            )}
-          >
-            {e.direction === "income" ? "+" : ""}
-            {formatMoney(e.amountBase ?? e.amount, base)}
-          </div>
-          {e.currency && e.currency !== base && (
-            <div className="text-[10px] text-zinc-500">
-              {currencySymbol(e.currency)}
-              {e.amount.toFixed(2)} {e.currency}
-            </div>
-          )}
-          {myShare !== null && (
-            <div className="mt-0.5 font-mono text-[11px] tabular-nums">
-              <MyShareCell share={myShare} base={base} />
-              {myShare > 0 && <span className="ml-1 text-zinc-500">mine</span>}
-            </div>
-          )}
-          <span
-            className={cn(
-              "mt-1 inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium uppercase ring-1",
-              e.direction === "income"
-                ? "bg-emerald-500/10 text-emerald-400 ring-emerald-500/30"
-                : e.type === "group"
-                  ? "bg-brand-500/10 text-brand-500 ring-brand-500/30"
-                  : "bg-zinc-800/60 text-zinc-400 ring-zinc-700"
-            )}
-          >
-            {e.direction === "income" ? "income" : e.type}
-          </span>
-        </div>
-      </div>
-
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <span className="rounded-md border border-zinc-800 bg-zinc-900/60 px-2 py-0.5 text-[11px] text-zinc-300">
-          {e.category}
-        </span>
-        {splitNames && (
-          <span className="truncate text-[11px] text-zinc-500">
-            Split: {splitNames}
-          </span>
-        )}
-      </div>
-
-      {/* Settled rows are locked — the API refuses to edit or delete them. */}
-      <div className="mt-3 flex items-center justify-end gap-4 border-t border-zinc-800/60 pt-3">
-        {e.settledAt ? (
-          <span className="text-[11px] text-zinc-600">
-            Settled {new Date(e.settledAt).toLocaleDateString()} · locked
-          </span>
-        ) : (
-          <>
-            <button
-              onClick={onEdit}
-              className="text-xs font-medium text-zinc-400 transition-colors hover:text-brand-400"
-            >
-              Edit
-            </button>
-            <button
-              onClick={onDelete}
-              className="text-xs font-medium text-zinc-400 transition-colors hover:text-red-400"
-            >
-              Delete
-            </button>
-          </>
-        )}
-      </div>
-    </div>
   );
 }
 
@@ -1513,13 +828,15 @@ function Pagination({
   const pages = pageNumbers(page, totalPages);
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-800/80 bg-gradient-to-b from-zinc-900/60 to-zinc-950/40 px-4 py-3 backdrop-blur-sm">
-      <div className="text-xs text-zinc-500">
-        Showing{" "}
-        <span className="font-mono text-zinc-300">
+    <nav
+      aria-label="Expense pages"
+      className="glass flex items-center justify-between gap-3 rounded-2xl px-3 py-2 sm:px-4"
+    >
+      <div className="text-xs text-zinc-400">
+        <span className="font-mono text-zinc-200">
           {rangeStart}–{rangeEnd}
         </span>{" "}
-        of <span className="font-mono text-zinc-300">{total}</span>
+        of <span className="font-mono text-zinc-200">{total}</span>
       </div>
       <div className="flex items-center gap-1">
         <PageBtn
@@ -1527,39 +844,44 @@ function Pagination({
           onClick={() => onChange(page - 1)}
           aria-label="Previous page"
         >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="m15 18-6-6 6-6" />
           </svg>
         </PageBtn>
-        {pages.map((p, i) =>
-          p === "…" ? (
-            <span
-              key={`ellipsis-${i}`}
-              className="px-2 text-xs text-zinc-600"
-            >
-              …
-            </span>
-          ) : (
-            <PageBtn
-              key={p}
-              active={p === page}
-              onClick={() => onChange(p)}
-            >
-              {p}
-            </PageBtn>
-          )
-        )}
+        {/* Phones get "3 / 12"; the numbered buttons don't fit beside the arrows. */}
+        <span className="px-2 text-xs tabular-nums text-zinc-300 sm:hidden">
+          {page} / {totalPages}
+        </span>
+        <span className="hidden items-center gap-1 sm:flex">
+          {pages.map((p, i) =>
+            p === "…" ? (
+              <span key={`ellipsis-${i}`} aria-hidden="true" className="px-2 text-xs text-zinc-500">
+                …
+              </span>
+            ) : (
+              <PageBtn
+                key={p}
+                active={p === page}
+                onClick={() => onChange(p)}
+                aria-label={`Page ${p}`}
+                aria-current={p === page ? "page" : undefined}
+              >
+                {p}
+              </PageBtn>
+            )
+          )}
+        </span>
         <PageBtn
           disabled={page === totalPages}
           onClick={() => onChange(page + 1)}
           aria-label="Next page"
         >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="m9 18 6-6-6-6" />
           </svg>
         </PageBtn>
       </div>
-    </div>
+    </nav>
   );
 }
 
@@ -1581,11 +903,11 @@ function PageBtn({
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        "inline-flex h-8 min-w-8 items-center justify-center rounded-md border px-2 text-xs font-medium transition-all",
+        "inline-flex h-11 min-w-[44px] items-center justify-center rounded-xl px-2 text-xs font-medium transition-all",
         active
-          ? "border-brand-500/60 bg-brand-500/15 text-brand-500 shadow-[0_0_15px_-5px_rgba(99,102,241,0.6)]"
-          : "border-zinc-800 bg-zinc-900/40 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200",
-        disabled && "cursor-not-allowed opacity-40 hover:border-zinc-800 hover:text-zinc-400"
+          ? "glass-active text-white"
+          : "text-zinc-300 hover:bg-white/[0.07] hover:text-zinc-100",
+        disabled && "cursor-not-allowed opacity-40 hover:bg-transparent hover:text-zinc-300"
       )}
       {...rest}
     >
@@ -1606,21 +928,4 @@ function pageNumbers(current: number, total: number): (number | "…")[] {
   if (end < total - 1) pages.push("…");
   pages.push(total);
   return pages;
-}
-
-function EmptyState() {
-  return (
-    <div className="relative overflow-hidden rounded-2xl border border-zinc-800/80 bg-gradient-to-b from-zinc-900/60 to-zinc-950/40 p-12 text-center backdrop-blur-sm">
-      <div className="pointer-events-none absolute left-1/2 top-1/2 h-48 w-48 -translate-x-1/2 -translate-y-1/2 rounded-full bg-brand-500/10 blur-3xl" />
-      <div className="relative mx-auto mb-3 inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-zinc-800 bg-zinc-900/60">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-zinc-500">
-          <rect x="2" y="5" width="20" height="14" rx="2" />
-          <line x1="2" y1="10" x2="22" y2="10" />
-        </svg>
-      </div>
-      <p className="relative text-sm text-zinc-400">
-        No expenses yet. Add one to get started.
-      </p>
-    </div>
-  );
 }

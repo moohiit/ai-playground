@@ -1,15 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  Text,
-  View,
-} from "react-native";
+import { Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { showAlert } from "../../../lib/dialog";
 import { SafeAreaView } from "react-native-safe-area-context";
 import DateTimePicker from "@react-native-community/datetimepicker";
@@ -24,8 +14,23 @@ import {
   KeyboardAwareScreen,
 } from "../../../components/ui";
 import type { KnownPerson, MoneyNote } from "../../../lib/types";
-
-import { Glass } from "../../../components/glass";
+import { headlineMoney } from "../../../lib/format";
+import { haptic } from "../../../lib/haptics";
+import { showActions } from "../../../lib/actions";
+import { theme, useTheme } from "../../../lib/theme";
+import { Glass, GlassSegmented } from "../../../components/glass";
+import { Avatar } from "../../../components/Avatar";
+import { celebrate } from "../../../components/Celebrate";
+import { EmptyState } from "../../../components/EmptyState";
+import { SkeletonList } from "../../../components/Skeleton";
+import { HeaderButton, ScreenHeader, SectionLabel } from "../../../components/screens/ScreenHeader";
+import {
+  ClearLink,
+  FIELD_CLASS,
+  PickerField,
+  SheetField,
+  SheetFrame,
+} from "../../../components/screens/SheetFrame";
 type TodoItem = {
   _id: string;
   text: string;
@@ -45,6 +50,7 @@ const remindedRecently = (n: MoneyNote) => {
 };
 
 export default function NotesScreen() {
+  const theme = useTheme();
   const router = useRouter();
   const { authFetch } = useAuth();
   const [view, setView] = useState<"notes" | "todos">("notes");
@@ -210,6 +216,7 @@ export default function NotesScreen() {
         );
         return;
       }
+      haptic.success();
       resetForm();
       setShowAdd(false);
       load();
@@ -230,6 +237,15 @@ export default function NotesScreen() {
         body: JSON.stringify({ settled: !n.settledAt }),
       });
       if (!res.ok) showAlert("Error", "Couldn't update the note");
+      else if (!n.settledAt) {
+        celebrate({
+          kind: "glow",
+          message:
+            n.direction === "lent"
+              ? `${n.personName} paid you back 🎉`
+              : `Paid back ${n.personName}. Debt cleared!`,
+        });
+      }
       await load();
     } catch {
       showAlert("Error", "Network error.");
@@ -276,6 +292,7 @@ export default function NotesScreen() {
         );
         return;
       }
+      haptic.success();
       showAlert("Reminder sent", `${n.personName} has been nudged.`);
       await load();
     } catch {
@@ -408,6 +425,7 @@ export default function NotesScreen() {
         showAlert("Error", data.error ?? "Failed to add");
         return;
       }
+      haptic.success();
       setTodoDue("");
       setTodoText("");
       load();
@@ -421,12 +439,16 @@ export default function NotesScreen() {
   async function toggleTodo(t: TodoItem) {
     if (busyId) return;
     setBusyId(t._id);
+    // Ticking off the last open to-do (of a few) earns a small glow.
+    const clearsList = !t.done && todos.length > 1 && todos.every((x) => x.done || x._id === t._id);
     try {
-      await authFetch(`/api/projects/expense-tracker/todos/${t._id}`, {
+      const res = await authFetch(`/api/projects/expense-tracker/todos/${t._id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ done: !t.done }),
       });
+      if (res.ok && clearsList) celebrate({ kind: "glow", message: "All done. Nice work! ✨" });
+      else if (res.ok && !t.done) haptic.success();
       await load();
     } catch {
       showAlert("Error", "Network error.");
@@ -489,142 +511,125 @@ export default function NotesScreen() {
     return pool.filter((p) => p.email.toLowerCase() !== q).slice(0, 4);
   }, [people, linkedEmail]);
 
+  function noteMenu(n: MoneyNote) {
+    if (n.mirrored) return;
+    showActions(n.personName, [
+      { label: "Edit note", onPress: () => openEdit(n) },
+      { label: n.settledAt ? "Reopen" : n.direction === "lent" ? "Mark returned" : "Mark repaid", onPress: () => toggleSettled(n) },
+      { label: "Delete note", destructive: true, onPress: () => confirmDeleteNote(n) },
+    ]);
+  }
+
+  const today = localISODate();
+  const openTodos = todos.filter((t) => !t.done).length;
+
+  const renderNote = (n: MoneyNote) => (
+    <NoteCard
+      key={n._id}
+      n={n}
+      busy={busyId === n._id}
+      reminding={remindingId === n._id}
+      onSettle={() => toggleSettled(n)}
+      onEdit={() => openEdit(n)}
+      onMenu={() => noteMenu(n)}
+      onRemind={() => remindNote(n)}
+      onHide={() => confirmHideNote(n)}
+      onAccept={() => acceptNote(n)}
+    />
+  );
+
   return (
     <SafeAreaView className="flex-1" edges={["top"]}>
       <AppBackground />
-      <View className="flex-row items-center justify-between gap-2 px-5 pb-2 pt-2">
-        {/* flex-1 + numberOfLines keep the long subtitle from pushing the
-            button off-screen */}
-        {/* Back to More, like the other screens in its stack. */}
-        <Pressable onPress={() => router.back()} hitSlop={8}>
-          <Text className="text-2xl text-zinc-400">‹</Text>
-        </Pressable>
-        <View className="flex-1">
-          <Text className="text-xl font-bold text-zinc-50">Notes & To-dos</Text>
-          <Text className="text-xs text-zinc-500" numberOfLines={1}>
-            {view === "notes"
-              ? "Money you've lent or borrowed"
-              : "Money chores to remember"}
-          </Text>
-        </View>
-        {view === "notes" && (
-          <Pressable
-            onPress={openAdd}
-            className="shrink-0 rounded-lg border border-brand-500/40 bg-brand-500 px-3 py-1.5"
-          >
-            <Text className="text-xs font-semibold text-white">+ Note</Text>
-          </Pressable>
-        )}
-      </View>
+      <ScreenHeader
+        title="Notes & To-dos"
+        subtitle={view === "notes" ? "Money you've lent or borrowed" : openTodos > 0 ? `${openTodos} money ${openTodos === 1 ? "chore" : "chores"} to do` : "Money chores to remember"}
+        onBack={() => router.back()}
+        right={
+          view === "notes" ? (
+            <HeaderButton label="Note" icon="＋" prominent onPress={openAdd} accessibilityLabel="Add money note" />
+          ) : undefined
+        }
+      />
 
       {/* Section switcher */}
-      <View className="mx-4 mb-1 flex-row gap-1 rounded-xl border border-white/10 bg-zinc-900/50 p-1">
-        {(
-          [
-            ["notes", "Money notes"],
-            ["todos", "To-dos"],
-          ] as const
-        ).map(([v, label]) => (
-          <Pressable
-            key={v}
-            onPress={() => setView(v)}
-            className={`flex-1 items-center rounded-lg py-2 ${
-              view === v ? "bg-brand-600" : ""
-            }`}
-          >
-            <Text
-              className={`text-[13px] font-semibold ${
-                view === v ? "text-white" : "text-zinc-400"
-              }`}
-            >
-              {label}
-            </Text>
-          </Pressable>
-        ))}
+      <View style={{ paddingHorizontal: 16, paddingBottom: 4 }}>
+        <GlassSegmented
+          options={[
+            { id: "notes", label: "Money notes" },
+            { id: "todos", label: openTodos > 0 ? `To-dos · ${openTodos}` : "To-dos" },
+          ]}
+          value={view}
+          onChange={setView}
+        />
       </View>
 
       <KeyboardAwareScreen
-        contentContainerStyle={{ padding: 16, paddingTop: 8, gap: 12 }}
+        contentContainerStyle={{ padding: 16, paddingTop: 10, paddingBottom: 40, gap: 12 }}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#6366f1" />
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.accent.indigo} />
         }
       >
         {loading && notes.length === 0 && todos.length === 0 ? (
-          <View className="items-center py-16">
-            <ActivityIndicator color="#6366f1" />
-          </View>
+          <SkeletonList rows={4} header={false} />
         ) : view === "notes" ? (
           <>
             {(owedToMe.length > 0 || iOwe.length > 0) && (
-              <View className="flex-row gap-2">
+              <View style={{ flexDirection: "row", gap: 10 }}>
                 {owedToMe.length > 0 && (
-                  <View className="flex-1 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] p-3">
-                    <Text className="text-[11px] uppercase tracking-wider text-zinc-500">
-                      Owed to you
-                    </Text>
-                    <Text className="mt-0.5 text-base font-bold text-emerald-400">
-                      {owedToMe.map(([c, v]) => formatMoney(v, c)).join(" + ")}
-                    </Text>
-                  </View>
+                  <Glass radius={theme.radius.lg} tint={`${theme.money.owed}14`} style={{ flex: 1, padding: 14 }}>
+                    <View accessible accessibilityLabel={`Owed to you: ${owedToMe.map(([c, v]) => formatMoney(v, c)).join(" plus ")}`}>
+                      <Text style={{ color: theme.ink.muted, fontSize: 11, fontWeight: "700", letterSpacing: 0.9, textTransform: "uppercase" }}>
+                        Owed to you
+                      </Text>
+                      <Text adjustsFontSizeToFit numberOfLines={2} style={{ marginTop: 4, color: theme.money.owed, fontSize: 22, fontWeight: "800" }}>
+                        {owedToMe.map(([c, v]) => headlineMoney(v, c)).join(" + ")}
+                      </Text>
+                    </View>
+                  </Glass>
                 )}
                 {iOwe.length > 0 && (
-                  <View className="flex-1 rounded-xl border border-red-500/30 bg-red-500/[0.06] p-3">
-                    <Text className="text-[11px] uppercase tracking-wider text-zinc-500">
-                      You owe
-                    </Text>
-                    <Text className="mt-0.5 text-base font-bold text-red-400">
-                      {iOwe.map(([c, v]) => formatMoney(v, c)).join(" + ")}
-                    </Text>
-                  </View>
+                  <Glass radius={theme.radius.lg} tint={`${theme.money.owe}14`} style={{ flex: 1, padding: 14 }}>
+                    <View accessible accessibilityLabel={`You owe: ${iOwe.map(([c, v]) => formatMoney(v, c)).join(" plus ")}`}>
+                      <Text style={{ color: theme.ink.muted, fontSize: 11, fontWeight: "700", letterSpacing: 0.9, textTransform: "uppercase" }}>
+                        You owe
+                      </Text>
+                      <Text adjustsFontSizeToFit numberOfLines={2} style={{ marginTop: 4, color: theme.money.owe, fontSize: 22, fontWeight: "800" }}>
+                        {iOwe.map(([c, v]) => headlineMoney(v, c)).join(" + ")}
+                      </Text>
+                    </View>
+                  </Glass>
                 )}
               </View>
             )}
 
             {/* Money notes */}
             {openNotes.length === 0 && settledNotes.length === 0 ? (
-              <Glass className="items-center py-10">
-                <Text className="px-6 text-center text-sm text-zinc-500">
-                  No money notes yet. Track cash you've lent to friends and when
-                  they promised to return it.
-                </Text>
-              </Glass>
+              <EmptyState
+                emoji="🤝"
+                title="No money notes yet"
+                text="Lent cash to a friend or borrowed some? Note it with a return date, and remind them in one tap."
+                action={{ label: "Add a note", onPress: openAdd }}
+                tone={theme.money.owed}
+              />
             ) : (
               <>
-                {openNotes.map((n) => (
-                  <NoteCard
-                    key={n._id}
-                    n={n}
-                    busy={busyId === n._id}
-                    reminding={remindingId === n._id}
-                    onSettle={() => toggleSettled(n)}
-                    onEdit={() => openEdit(n)}
-                    onDelete={() => confirmDeleteNote(n)}
-                    onRemind={() => remindNote(n)}
-                    onHide={() => confirmHideNote(n)}
-                    onAccept={() => acceptNote(n)}
+                {openNotes.length > 0 && <SectionLabel>{`Open · ${openNotes.length}`}</SectionLabel>}
+                {openNotes.map(renderNote)}
+                {openNotes.length === 0 && (
+                  <EmptyState
+                    compact
+                    emoji="🎉"
+                    title="All square"
+                    text="Nobody owes anybody right now."
+                    action={{ label: "Add a note", onPress: openAdd }}
+                    tone={theme.money.owed}
                   />
-                ))}
-                {settledNotes.length > 0 && (
-                  <Text className="mt-1 text-[11px] uppercase tracking-wider text-zinc-600">
-                    Settled
-                  </Text>
                 )}
-                {settledNotes.map((n) => (
-                  <NoteCard
-                    key={n._id}
-                    n={n}
-                    busy={busyId === n._id}
-                    reminding={remindingId === n._id}
-                    onSettle={() => toggleSettled(n)}
-                    onEdit={() => openEdit(n)}
-                    onDelete={() => confirmDeleteNote(n)}
-                    onRemind={() => remindNote(n)}
-                    onHide={() => confirmHideNote(n)}
-                    onAccept={() => acceptNote(n)}
-                  />
-                ))}
-                <Text className="px-1 text-center text-[11px] text-zinc-600">
-                  Tap a note to edit · long-press to delete
+                {settledNotes.length > 0 && <SectionLabel>{`Settled · ${settledNotes.length}`}</SectionLabel>}
+                {settledNotes.map(renderNote)}
+                <Text style={{ textAlign: "center", color: theme.ink.muted, fontSize: 11, paddingHorizontal: 4 }}>
+                  Tap a note to edit · long-press for more
                 </Text>
               </>
             )}
@@ -632,46 +637,37 @@ export default function NotesScreen() {
         ) : (
           <>
             {/* To-dos */}
-            <View className="flex-row gap-2">
-              <Input
-                value={todoText}
-                onChangeText={setTodoText}
-                onSubmitEditing={addTodo}
-                placeholder="e.g. Remind Rahul about the 2000"
-                returnKeyType="done"
-                className="flex-1 rounded-xl border border-white/10 bg-zinc-950/60 px-3 py-2.5 text-zinc-100"
-              />
-              <Pressable
-                onPress={addTodo}
-                disabled={addingTodo || !todoText.trim()}
-                className={`items-center justify-center rounded-xl bg-brand-600 px-4 ${
-                  addingTodo || !todoText.trim() ? "opacity-50" : ""
-                }`}
-              >
-                <Text className="text-sm font-semibold text-white">
-                  {addingTodo ? "…" : "Add"}
-                </Text>
-              </Pressable>
-            </View>
-            <View className="flex-row items-center gap-2">
-              <Pressable
-                onPress={() => setNewTodoPicker(true)}
-                className="flex-1 rounded-xl border border-white/10 bg-zinc-950/60 px-3 py-2"
-                accessibilityRole="button"
-              >
-                <Text className={`text-[12px] ${todoDue ? "text-zinc-100" : "text-zinc-500"}`}>
-                  {todoDue ? `Due ${todoDue}` : "Due date (optional)"}
-                </Text>
-              </Pressable>
-              {todoDue !== "" && (
-                <Pressable
-                  onPress={() => setTodoDue("")}
-                  className="rounded-lg border border-zinc-700 bg-zinc-900/40 px-2.5 py-1.5"
-                >
-                  <Text className="text-[11px] font-semibold text-zinc-400">Clear</Text>
-                </Pressable>
-              )}
-            </View>
+            <Glass radius={theme.radius.lg} style={{ padding: 12, gap: 10 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <Input
+                  value={todoText}
+                  onChangeText={setTodoText}
+                  onSubmitEditing={addTodo}
+                  placeholder="e.g. Remind Rahul about the 2000"
+                  accessibilityLabel="New to-do"
+                  returnKeyType="done"
+                  className={`flex-1 ${FIELD_CLASS}`}
+                />
+                <HeaderButton
+                  label={addingTodo ? "…" : "Add"}
+                  prominent
+                  disabled={addingTodo || !todoText.trim()}
+                  onPress={addTodo}
+                  accessibilityLabel="Add to-do"
+                />
+              </View>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                <View style={{ flex: 1 }}>
+                  <PickerField
+                    value={todoDue ? `Due ${formatDay(todoDue)}` : ""}
+                    placeholder="📅  Due date (optional)"
+                    onPress={() => setNewTodoPicker(true)}
+                    accessibilityLabel="Due date for the new to-do"
+                  />
+                </View>
+                {todoDue !== "" && <ClearLink onPress={() => setTodoDue("")} label="Clear" />}
+              </View>
+            </Glass>
             {newTodoPicker && (
               <DateTimePicker
                 value={todoDue ? new Date(todoDue) : new Date()}
@@ -684,322 +680,266 @@ export default function NotesScreen() {
             )}
 
             {todos.length === 0 ? (
-              <Glass className="items-center py-8">
-                <Text className="text-sm text-zinc-500">Nothing to do — nice.</Text>
-              </Glass>
+              <EmptyState
+                compact
+                emoji="✅"
+                title="Nothing to do. Nice."
+                text="Jot down money chores like paying a bill or collecting ₹500 from a friend, with a due date if it helps."
+                tone={theme.money.owed}
+              />
             ) : (
-              todos.map((t) =>
-                editingTodoId === t._id ? (
-                  <View
-                    key={t._id}
-                    className="gap-2 rounded-xl border border-brand-500/40 bg-white/[0.04] p-3"
-                  >
-                    <Input
-                      value={editTodoText}
-                      onChangeText={setEditTodoText}
-                      onSubmitEditing={saveTodoEdit}
-                      placeholder="What needs doing?"
-                      returnKeyType="done"
-                      autoFocus
-                      className="rounded-xl border border-white/10 bg-zinc-950/60 px-3 py-2.5 text-zinc-100"
-                    />
-                    <View className="flex-row items-center gap-2">
+              <Glass radius={theme.radius.lg}>
+                {todos.map((t, i) => {
+                  const overdue = !t.done && !!t.dueDate && t.dueDate.slice(0, 10) < today;
+                  const divider = i > 0 ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.glass.stroke } : null;
+                  if (editingTodoId === t._id) {
+                    return (
+                      <View key={t._id} style={[{ padding: 12, gap: 10, backgroundColor: "rgba(99,102,241,0.08)" }, divider]}>
+                        <Input
+                          value={editTodoText}
+                          onChangeText={setEditTodoText}
+                          onSubmitEditing={saveTodoEdit}
+                          placeholder="What needs doing?"
+                          accessibilityLabel="Edit to-do"
+                          returnKeyType="done"
+                          autoFocus
+                          className={FIELD_CLASS}
+                        />
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                          <View style={{ flex: 1 }}>
+                            <PickerField
+                              value={editTodoDue ? `Due ${formatDay(editTodoDue)}` : ""}
+                              placeholder="📅  Due date (optional)"
+                              onPress={() => setTodoPicker(true)}
+                              accessibilityLabel="Due date"
+                            />
+                          </View>
+                          {editTodoDue !== "" && <ClearLink onPress={() => setEditTodoDue("")} />}
+                        </View>
+                        {todoPicker && (
+                          <DateTimePicker
+                            value={editTodoDue ? new Date(editTodoDue) : new Date()}
+                            mode="date"
+                            onChange={(_, d) => {
+                              setTodoPicker(false);
+                              if (d) setEditTodoDue(localISODate(d));
+                            }}
+                          />
+                        )}
+                        <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
+                          <HeaderButton compact label="Cancel" disabled={savingTodo} onPress={cancelEditTodo} />
+                          <HeaderButton
+                            compact
+                            prominent
+                            label={savingTodo ? "…" : "Save"}
+                            disabled={savingTodo || !editTodoText.trim()}
+                            onPress={saveTodoEdit}
+                            accessibilityLabel="Save to-do"
+                          />
+                        </View>
+                      </View>
+                    );
+                  }
+                  return (
+                    <View key={t._id} style={[{ flexDirection: "row", alignItems: "center", paddingRight: 6 }, divider]}>
                       <Pressable
-                        onPress={() => setTodoPicker(true)}
-                        className="flex-1 rounded-xl border border-white/10 bg-zinc-950/60 px-3 py-2.5"
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: t.done, busy: busyId === t._id }}
+                        accessibilityLabel={`${t.text}${t.dueDate ? `, due ${shortDate(t.dueDate)}` : ""}${overdue ? ", overdue" : ""}`}
+                        accessibilityHint="Double-tap to tick off. Long-press for more."
+                        onPress={() => toggleTodo(t)}
+                        onLongPress={() =>
+                          showActions(t.text, [
+                            { label: "Edit", onPress: () => startEditTodo(t) },
+                            { label: "Delete", destructive: true, onPress: () => confirmDeleteTodo(t) },
+                          ])
+                        }
+                        style={({ pressed }) => ({
+                          flex: 1,
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 12,
+                          paddingHorizontal: 14,
+                          paddingVertical: 12,
+                          minHeight: 56,
+                          opacity: t.done ? 0.55 : pressed ? 0.8 : 1,
+                        })}
                       >
-                        <Text
-                          className={`text-[13px] ${
-                            editTodoDue ? "text-zinc-100" : "text-zinc-500"
-                          }`}
+                        <View
+                          style={{
+                            width: 24,
+                            height: 24,
+                            borderRadius: 12,
+                            alignItems: "center",
+                            justifyContent: "center",
+                            borderWidth: 1.5,
+                            borderColor: t.done ? theme.money.owed : "rgba(255,255,255,0.35)",
+                            backgroundColor: t.done ? `${theme.money.owed}33` : "transparent",
+                          }}
                         >
-                          {editTodoDue ? `Due ${editTodoDue}` : "Due date (optional)"}
-                        </Text>
-                      </Pressable>
-                      {editTodoDue !== "" && (
-                        <Pressable
-                          onPress={() => setEditTodoDue("")}
-                          className="rounded-lg border border-zinc-700 bg-zinc-900/40 px-2.5 py-2"
-                        >
-                          <Text className="text-[11px] font-semibold text-zinc-400">
-                            Clear
+                          {t.done && <Text style={{ color: theme.money.owed, fontSize: 13, fontWeight: "800" }}>✓</Text>}
+                        </View>
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text
+                            style={{
+                              color: t.done ? theme.ink.muted : theme.ink.primary,
+                              fontSize: 15,
+                              textDecorationLine: t.done ? "line-through" : "none",
+                            }}
+                          >
+                            {t.text}
                           </Text>
-                        </Pressable>
-                      )}
-                    </View>
-                    {todoPicker && (
-                      <DateTimePicker
-                        value={editTodoDue ? new Date(editTodoDue) : new Date()}
-                        mode="date"
-                        onChange={(_, d) => {
-                          setTodoPicker(false);
-                          if (d) setEditTodoDue(localISODate(d));
-                        }}
-                      />
-                    )}
-                    <View className="flex-row justify-end gap-2">
-                      <Pressable
-                        onPress={cancelEditTodo}
-                        disabled={savingTodo}
-                        className="rounded-lg border border-zinc-700 bg-zinc-900/40 px-3 py-1.5"
-                      >
-                        <Text className="text-xs font-semibold text-zinc-400">
-                          Cancel
-                        </Text>
+                          {t.dueDate && (
+                            <Text style={{ marginTop: 2, fontSize: 12, fontWeight: overdue ? "700" : "400", color: overdue ? theme.money.owe : theme.ink.muted }}>
+                              {overdue ? "Overdue · " : "Due "}{shortDate(t.dueDate)}
+                            </Text>
+                          )}
+                        </View>
                       </Pressable>
-                      <Pressable
-                        onPress={saveTodoEdit}
-                        disabled={savingTodo || !editTodoText.trim()}
-                        className={`rounded-lg border border-brand-500/40 bg-brand-600 px-3 py-1.5 ${
-                          savingTodo || !editTodoText.trim() ? "opacity-50" : ""
-                        }`}
-                      >
-                        <Text className="text-xs font-semibold text-white">
-                          {savingTodo ? "…" : "Save"}
-                        </Text>
-                      </Pressable>
+                      <HeaderButton compact label="Edit" onPress={() => startEditTodo(t)} accessibilityLabel={`Edit ${t.text}`} />
                     </View>
-                  </View>
-                ) : (
-                <Pressable
-                  key={t._id}
-                  onPress={() => toggleTodo(t)}
-                  onLongPress={() => confirmDeleteTodo(t)}
-                  className={`flex-row items-center gap-3 rounded-xl border px-3 py-3 ${
-                    t.done
-                      ? "border-white/5 bg-zinc-950/30 opacity-60"
-                      : "border-white/10 bg-white/[0.04]"
-                  }`}
-                >
-                  <View
-                    className={`h-5 w-5 items-center justify-center rounded border ${
-                      t.done
-                        ? "border-emerald-500/60 bg-emerald-500/20"
-                        : "border-zinc-700"
-                    }`}
-                  >
-                    {t.done && <Text className="text-[11px] text-emerald-400">✓</Text>}
-                  </View>
-                  <View className="min-w-0 flex-1">
-                    <Text
-                      className={`text-sm ${
-                        t.done ? "text-zinc-500 line-through" : "text-zinc-200"
-                      }`}
-                    >
-                      {t.text}
-                    </Text>
-                    {t.dueDate && (
-                      <Text className="mt-0.5 text-[11px] text-zinc-500">
-                        due {shortDate(t.dueDate)}
-                      </Text>
-                    )}
-                  </View>
-                  <Pressable
-                    onPress={() => startEditTodo(t)}
-                    hitSlop={8}
-                    className="rounded-lg border border-zinc-700 bg-zinc-900/40 px-2.5 py-1.5"
-                  >
-                    <Text className="text-[11px] font-semibold text-zinc-300">
-                      Edit
-                    </Text>
-                  </Pressable>
-                </Pressable>
-                )
-              )
+                  );
+                })}
+              </Glass>
             )}
             {todos.length > 0 && (
-              <Text className="px-1 text-center text-[11px] text-zinc-600">
-                Tap to toggle · long-press to delete
+              <Text style={{ textAlign: "center", color: theme.ink.muted, fontSize: 11, paddingHorizontal: 4 }}>
+                Tap to tick off · long-press for more
               </Text>
             )}
           </>
         )}
       </KeyboardAwareScreen>
 
-      {/* Add-note sheet */}
-      <Modal
+      {/* Add / edit note sheet. Scrolls, and "handled" taps let a link
+          suggestion take the tap while the keyboard is open. */}
+      <SheetFrame
         visible={showAdd}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setShowAdd(false)}
+        title={editingId ? "Edit money note" : "New money note"}
+        subtitle={editingId ? undefined : "Keep track of cash that changed hands."}
+        onClose={() => setShowAdd(false)}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
-          style={{ flex: 1 }}
-        >
-          <View className="flex-1 justify-end bg-black/60">
-            {/* Capped + scrollable: with the link field and its suggestions the
-                sheet is taller than a small screen with the keyboard up.
-                "handled" lets a suggestion take the tap while the keyboard
-                is open instead of the tap only dismissing it. */}
-            <View
-              className="rounded-t-3xl border-t border-white/10 bg-zinc-950"
-              style={{ maxHeight: "92%" }}
-            >
-              <ScrollView
-                keyboardShouldPersistTaps="handled"
-                showsVerticalScrollIndicator={false}
-                contentContainerStyle={{
-                  paddingHorizontal: 20,
-                  paddingTop: 20,
-                  paddingBottom: 40,
-                }}
-              >
-              <Text className="mb-4 text-base font-bold text-zinc-100">
-                {editingId ? "Edit money note" : "New money note"}
-              </Text>
+        <GlassSegmented
+          options={[
+            { id: "lent", label: "I gave money" },
+            { id: "borrowed", label: "I took money" },
+          ]}
+          value={direction}
+          onChange={setDirection}
+        />
 
-              <View className="mb-3 flex-row gap-2">
-                {(
-                  [
-                    ["lent", "I gave money"],
-                    ["borrowed", "I took money"],
-                  ] as const
-                ).map(([d, label]) => (
-                  <Pressable
-                    key={d}
-                    onPress={() => setDirection(d)}
-                    className={`flex-1 items-center rounded-xl border py-2.5 ${
-                      direction === d
-                        ? "border-brand-500/60 bg-brand-500/15"
-                        : "border-white/10 bg-zinc-900/40"
-                    }`}
-                  >
-                    <Text
-                      className={`text-sm font-semibold ${
-                        direction === d ? "text-brand-400" : "text-zinc-400"
-                      }`}
-                    >
-                      {label}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
+        <SheetField label={direction === "lent" ? "Given to" : "Taken from"}>
+          <Input
+            value={personName}
+            onChangeText={setPersonName}
+            placeholder="Their name"
+            accessibilityLabel={direction === "lent" ? "Given to" : "Taken from"}
+            className={FIELD_CLASS}
+          />
+        </SheetField>
 
-              <View className="gap-3">
-                <Input
-                  value={personName}
-                  onChangeText={setPersonName}
-                  placeholder={direction === "lent" ? "Given to (name)" : "Taken from (name)"}
-                  className="rounded-xl border border-white/10 bg-zinc-950/60 px-4 py-3 text-zinc-100"
-                />
-                <View>
-                  <Text className="mb-1.5 text-[13px] uppercase tracking-wider text-zinc-500">
-                    Link to a Splitzy user (optional)
-                  </Text>
-                  <Input
-                    value={linkedEmail}
-                    onChangeText={setLinkedEmail}
-                    onFocus={() => setLinkFocused(true)}
-                    // Delayed so a tap on a suggestion lands before the list
-                    // unmounts — otherwise the blur removes it mid-press.
-                    onBlur={() => setTimeout(() => setLinkFocused(false), 150)}
-                    placeholder="Their email"
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    keyboardType="email-address"
-                    className="rounded-xl border border-white/10 bg-zinc-950/60 px-4 py-3 text-zinc-100"
-                  />
-                  {linkFocused && linkSuggestions.length > 0 && (
-                    <View className="mt-1 overflow-hidden rounded-xl border border-white/10 bg-zinc-950/80">
-                      {linkSuggestions.map((p, i) => (
-                        <Pressable
-                          key={p.userId}
-                          onPress={() => {
-                            setLinkedEmail(p.email);
-                            if (!personName.trim()) setPersonName(p.name);
-                            setLinkFocused(false);
-                          }}
-                          className={`px-3 py-2.5 ${
-                            i > 0 ? "border-t border-white/5" : ""
-                          }`}
-                        >
-                          <Text className="text-[13px] text-zinc-200">{p.name}</Text>
-                          <Text className="text-[11px] text-zinc-500" numberOfLines={1}>
-                            {p.email}
-                          </Text>
-                        </Pressable>
-                      ))}
-                    </View>
-                  )}
-                  <Text className="mt-1.5 text-[11px] text-zinc-500">
-                    They'll see this note in their own list and can be reminded.
-                  </Text>
-                </View>
-                <Input
-                  value={amount}
-                  onChangeText={setAmount}
-                  placeholder="Amount"
-                  keyboardType="decimal-pad"
-                  className="rounded-xl border border-white/10 bg-zinc-950/60 px-4 py-3 text-zinc-100"
-                />
-                <Input
-                  value={description}
-                  onChangeText={setDescription}
-                  placeholder="What for? (e.g. concert tickets)"
-                  className="rounded-xl border border-white/10 bg-zinc-950/60 px-4 py-3 text-zinc-100"
-                />
-                <View className="flex-row gap-3">
-                  <View className="flex-1">
-                    <Text className="mb-1.5 text-[13px] uppercase tracking-wider text-zinc-500">
-                      Given on
-                    </Text>
-                    <Pressable
-                      onPress={() => setPicker("given")}
-                      className="rounded-xl border border-white/10 bg-zinc-950/60 px-4 py-3"
-                    >
-                      <Text className="text-zinc-100">{givenOn}</Text>
-                    </Pressable>
-                  </View>
-                  <View className="flex-1">
-                    <Text className="mb-1.5 text-[13px] uppercase tracking-wider text-zinc-500">
-                      Return by
-                    </Text>
-                    <Pressable
-                      onPress={() => setPicker("due")}
-                      className="rounded-xl border border-white/10 bg-zinc-950/60 px-4 py-3"
-                    >
-                      <Text className={dueBy ? "text-zinc-100" : "text-zinc-500"}>
-                        {dueBy || "Optional"}
-                      </Text>
-                    </Pressable>
-                  </View>
-                </View>
-              </View>
-
-              {picker && (
-                <DateTimePicker
-                  value={
-                    picker === "given"
-                      ? new Date(givenOn)
-                      : dueBy
-                      ? new Date(dueBy)
-                      : new Date()
-                  }
-                  mode="date"
-                  onChange={(_, d) => {
-                    setPicker(null);
-                    if (!d) return;
-                    if (picker === "given") setGivenOn(localISODate(d));
-                    else setDueBy(localISODate(d));
-                  }}
-                />
-              )}
-
-              <View className="mt-5 gap-2">
-                <GradientButton label="Save note" onPress={saveNote} loading={saving} />
+        <SheetField label="Link to a Splitzy user (optional)" hint="They'll see this note in their own list and can be reminded.">
+          <Input
+            value={linkedEmail}
+            onChangeText={setLinkedEmail}
+            onFocus={() => setLinkFocused(true)}
+            // Delayed so a tap on a suggestion lands before the list
+            // unmounts — otherwise the blur removes it mid-press.
+            onBlur={() => setTimeout(() => setLinkFocused(false), 150)}
+            placeholder="Their email"
+            accessibilityLabel="Their Splitzy email"
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="email-address"
+            className={FIELD_CLASS}
+          />
+          {linkFocused && linkSuggestions.length > 0 && (
+            <Glass radius={theme.radius.sm}>
+              {linkSuggestions.map((p, i) => (
                 <Pressable
-                  onPress={() => setShowAdd(false)}
-                  className="items-center py-2"
+                  key={p.userId}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Link ${p.name}, ${p.email}`}
+                  onPress={() => {
+                    haptic.select();
+                    setLinkedEmail(p.email);
+                    if (!personName.trim()) setPersonName(p.name);
+                    setLinkFocused(false);
+                  }}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 10,
+                    paddingHorizontal: 12,
+                    minHeight: 48,
+                    borderTopWidth: i > 0 ? StyleSheet.hairlineWidth : 0,
+                    borderTopColor: theme.glass.stroke,
+                  }}
                 >
-                  <Text className="text-sm text-zinc-500">Cancel</Text>
+                  <Avatar name={p.name} seed={p.userId} size="sm" decorative />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={{ color: theme.ink.primary, fontSize: 14 }}>{p.name}</Text>
+                    <Text numberOfLines={1} style={{ color: theme.ink.muted, fontSize: 11 }}>{p.email}</Text>
+                  </View>
                 </Pressable>
-              </View>
-              </ScrollView>
-            </View>
+              ))}
+            </Glass>
+          )}
+        </SheetField>
+
+        <SheetField label="Amount">
+          <Input
+            value={amount}
+            onChangeText={setAmount}
+            placeholder="e.g. 2000"
+            keyboardType="decimal-pad"
+            accessibilityLabel="Amount"
+            className={`${FIELD_CLASS} text-lg`}
+          />
+        </SheetField>
+        <SheetField label="What for? (optional)">
+          <Input
+            value={description}
+            onChangeText={setDescription}
+            placeholder="e.g. concert tickets"
+            accessibilityLabel="What for"
+            className={FIELD_CLASS}
+          />
+        </SheetField>
+        <View style={{ flexDirection: "row", gap: 10 }}>
+          <View style={{ flex: 1 }}>
+            <SheetField label="Given on">
+              <PickerField value={formatDay(givenOn)} placeholder="Pick a date" onPress={() => setPicker("given")} accessibilityLabel="Given on" />
+            </SheetField>
           </View>
-        </KeyboardAvoidingView>
-      </Modal>
+          <View style={{ flex: 1 }}>
+            <SheetField label="Return by" right={dueBy ? <ClearLink onPress={() => setDueBy("")} /> : undefined}>
+              <PickerField value={dueBy ? formatDay(dueBy) : ""} placeholder="Optional" onPress={() => setPicker("due")} accessibilityLabel="Return by" />
+            </SheetField>
+          </View>
+        </View>
+
+        {picker && (
+          <DateTimePicker
+            value={
+              picker === "given"
+                ? new Date(givenOn)
+                : dueBy
+                ? new Date(dueBy)
+                : new Date()
+            }
+            mode="date"
+            onChange={(_, d) => {
+              setPicker(null);
+              if (!d) return;
+              if (picker === "given") setGivenOn(localISODate(d));
+              else setDueBy(localISODate(d));
+            }}
+          />
+        )}
+
+        <GradientButton label="Save note" onPress={saveNote} loading={saving} />
+      </SheetFrame>
     </SafeAreaView>
   );
 }
@@ -1010,7 +950,7 @@ function NoteCard({
   reminding,
   onSettle,
   onEdit,
-  onDelete,
+  onMenu,
   onRemind,
   onHide,
   onAccept,
@@ -1020,11 +960,12 @@ function NoteCard({
   reminding: boolean;
   onSettle: () => void;
   onEdit: () => void;
-  onDelete: () => void;
+  onMenu: () => void;
   onRemind: () => void;
   onHide: () => void;
   onAccept: () => void;
 }) {
+  const theme = useTheme();
   const lent = n.direction === "lent";
   // Written by someone else about the viewer: read-only. A new one waits to
   // be accepted (then it counts in balances) or declined.
@@ -1033,129 +974,115 @@ function NoteCard({
   const canRemind =
     !mirrored && lent && !n.settledAt && !!n.linkedUserId && !pending;
   const reminded = remindedRecently(n);
-  return (
-    <Pressable
-      onPress={mirrored ? undefined : onEdit}
-      onLongPress={mirrored ? undefined : onDelete}
-      className={`rounded-2xl border p-4 ${
-        n.settledAt
-          ? "border-white/5 bg-zinc-950/30 opacity-70"
-          : n.overdue
-          ? "border-red-500/40 bg-red-500/[0.05]"
-          : lent
-          ? "border-emerald-500/20 bg-emerald-500/[0.03]"
-          : "border-red-500/20 bg-red-500/[0.03]"
-      }`}
-    >
-      <View className="flex-row items-center justify-between gap-2">
-        <View className="min-w-0 flex-1">
-          <View className="flex-row flex-wrap items-center gap-1.5">
-            <Text className="text-sm font-semibold text-zinc-100">
-              {n.personName}
-            </Text>
-            {!mirrored && !!n.linkedUserId && (
-              <Text className="rounded-full border border-brand-500/40 bg-brand-500/10 px-1.5 py-0.5 text-[9px] font-semibold text-brand-400">
-                on Splitzy
-              </Text>
-            )}
-            {!mirrored && !!n.linkedUserId && pending && (
-              <Text className="rounded-full border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-semibold text-amber-300">
-                {n.hiddenByLinked
-                  ? `${n.linkedName ?? "They"} declined`
-                  : `Waiting for ${n.linkedName ?? "them"} to accept`}
-              </Text>
-            )}
-            {mirrored && (
-              <Text className="rounded-full border border-white/15 bg-white/[0.06] px-1.5 py-0.5 text-[9px] font-semibold text-zinc-300">
-                Added by {n.ownerName || n.personName}
-              </Text>
-            )}
-            <Text className={`text-sm ${lent ? "text-emerald-400" : "text-red-400"}`}>
-              {lent ? "owes you" : "you owe"} {formatMoney(n.amount, n.currency)}
-            </Text>
-            {n.overdue && (
-              <Text className="rounded-full border border-red-500/40 bg-red-500/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-red-400">
-                overdue
-              </Text>
-            )}
-          </View>
-          <Text className="mt-1 text-[12px] text-zinc-500">
-            {n.description ? `${n.description} · ` : ""}
-            given {shortDate(n.givenOn)}
-            {n.dueBy ? ` · promised by ${shortDate(n.dueBy)}` : ""}
-            {n.settledAt ? ` · settled ${shortDate(n.settledAt)}` : ""}
+  const tone = n.settledAt ? theme.ink.muted : lent ? theme.money.owed : theme.money.owe;
+  const amountText = `${lent ? "owes you" : "you owe"} ${formatMoney(n.amount, n.currency)}`;
+  const meta = [
+    n.description || null,
+    `given ${shortDate(n.givenOn)}`,
+    n.dueBy ? `promised by ${shortDate(n.dueBy)}` : null,
+    n.settledAt ? `settled ${shortDate(n.settledAt)}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const info = (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+      <Avatar name={n.personName} seed={n.linkedUserId ?? n.personName} size="md" decorative />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+          <Text numberOfLines={1} style={{ flexShrink: 1, color: theme.ink.primary, fontSize: 15, fontWeight: "700" }}>
+            {n.personName}
           </Text>
+          {!mirrored && !!n.linkedUserId && <Pill label="on Splitzy" color={theme.accent.violet} />}
+          {!mirrored && !!n.linkedUserId && pending && (
+            <Pill
+              label={n.hiddenByLinked ? `${n.linkedName ?? "They"} declined` : `Waiting for ${n.linkedName ?? "them"} to accept`}
+              color={theme.accent.amber}
+            />
+          )}
+          {mirrored && <Pill label={`Added by ${n.ownerName || n.personName}`} color={theme.ink.secondary} />}
+          {n.overdue && <Pill label="Overdue" color={theme.money.owe} />}
         </View>
+        <Text style={{ marginTop: 2, color: tone, fontSize: 15, fontWeight: "700" }}>{amountText}</Text>
+        <Text numberOfLines={2} style={{ marginTop: 2, color: theme.ink.muted, fontSize: 12 }}>{meta}</Text>
+      </View>
+    </View>
+  );
+
+  return (
+    <Glass
+      radius={theme.radius.lg}
+      tint={n.settledAt ? undefined : n.overdue ? `${theme.money.owe}14` : `${tone}0d`}
+      style={{ opacity: n.settledAt ? 0.7 : 1 }}
+    >
+      {mirrored ? (
+        <View accessible accessibilityLabel={`${n.personName}, ${amountText}, ${meta}`} style={{ padding: 14 }}>
+          {info}
+        </View>
+      ) : (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${n.personName}, ${amountText}${n.overdue ? ", overdue" : ""}, ${meta}`}
+          accessibilityHint="Opens the note editor"
+          onPress={onEdit}
+          onLongPress={onMenu}
+          style={({ pressed }) => ({ padding: 14, opacity: pressed ? 0.85 : 1 })}
+        >
+          {info}
+        </Pressable>
+      )}
+      <View style={{ flexDirection: "row", justifyContent: "flex-end", flexWrap: "wrap", gap: 8, paddingHorizontal: 14, paddingBottom: 12 }}>
         {mirrored ? (
-          <View className="flex-row items-center gap-2">
+          <>
             {pending && !n.settledAt && (
-              <Pressable
-                onPress={onAccept}
+              <HeaderButton
+                compact
+                label={busy ? "…" : "Accept"}
+                tone={theme.money.owed}
                 disabled={busy}
-                className={`rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5 ${
-                  busy ? "opacity-50" : ""
-                }`}
-              >
-                <Text className="text-[11px] font-semibold text-emerald-300">
-                  {busy ? "…" : "Accept"}
-                </Text>
-              </Pressable>
+                onPress={onAccept}
+                accessibilityLabel={`Accept note from ${n.ownerName || n.personName}`}
+              />
             )}
-            <Pressable
-              onPress={onHide}
+            <HeaderButton
+              compact
+              label={busy ? "…" : pending ? "Decline" : "Hide"}
               disabled={busy}
-              className={`rounded-lg border border-zinc-700 bg-zinc-900/40 px-2.5 py-1.5 ${
-                busy ? "opacity-50" : ""
-              }`}
-            >
-              <Text className="text-[11px] font-semibold text-zinc-400">
-                {busy ? "…" : pending ? "Decline" : "Hide"}
-              </Text>
-            </Pressable>
-          </View>
+              onPress={onHide}
+            />
+          </>
         ) : (
-          <Pressable
-            onPress={onSettle}
-            disabled={busy}
-            className={`rounded-lg border px-2.5 py-1.5 ${
-              n.settledAt
-                ? "border-zinc-700 bg-zinc-900/40"
-                : "border-emerald-500/40 bg-emerald-500/10"
-            } ${busy ? "opacity-50" : ""}`}
-          >
-            <Text
-              className={`text-[11px] font-semibold ${
-                n.settledAt ? "text-zinc-400" : "text-emerald-300"
-              }`}
-            >
-              {busy ? "…" : n.settledAt ? "Reopen" : lent ? "Returned" : "Repaid"}
-            </Text>
-          </Pressable>
+          <>
+            {canRemind && (
+              <HeaderButton
+                compact
+                label={reminding ? "…" : reminded ? "Reminded" : "Remind"}
+                icon={reminded ? undefined : "🔔"}
+                tone={theme.accent.amber}
+                disabled={reminding || reminded}
+                onPress={onRemind}
+                accessibilityLabel={reminded ? "Reminded in the last day" : `Remind ${n.personName}`}
+              />
+            )}
+            <HeaderButton
+              compact
+              label={busy ? "…" : n.settledAt ? "Reopen" : lent ? "Returned" : "Repaid"}
+              tone={n.settledAt ? undefined : theme.money.owed}
+              disabled={busy}
+              onPress={onSettle}
+              accessibilityLabel={n.settledAt ? `Reopen note for ${n.personName}` : lent ? `${n.personName} returned the money` : `I repaid ${n.personName}`}
+            />
+          </>
         )}
       </View>
-      {!mirrored && (
-        <View className="mt-3 flex-row items-center justify-end gap-2">
-          {canRemind && (
-            <Pressable
-              onPress={onRemind}
-              disabled={reminding || reminded}
-              className={`rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1 ${
-                reminding || reminded ? "opacity-50" : ""
-              }`}
-            >
-              <Text className="text-[11px] font-semibold text-amber-300">
-                {reminding ? "…" : reminded ? "Reminded" : "Remind"}
-              </Text>
-            </Pressable>
-          )}
-          <Pressable
-            onPress={onEdit}
-            className="rounded-md border border-zinc-700 bg-zinc-900/40 px-2 py-1"
-          >
-            <Text className="text-[11px] font-semibold text-zinc-300">Edit</Text>
-          </Pressable>
-        </View>
-      )}
-    </Pressable>
+    </Glass>
+  );
+}
+
+function Pill({ label, color }: { label: string; color: string }) {
+  return (
+    <View style={{ borderRadius: 999, paddingHorizontal: 7, paddingVertical: 2, backgroundColor: `${color}22`, borderWidth: 1, borderColor: `${color}55` }}>
+      <Text numberOfLines={1} style={{ color, fontSize: 10, fontWeight: "700" }}>{label}</Text>
+    </View>
   );
 }

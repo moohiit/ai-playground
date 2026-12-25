@@ -1,8 +1,14 @@
-import { useCallback, useState } from "react";
-import { ActivityIndicator, Text, View } from "react-native";
+import { useCallback, useMemo, useState } from "react";
+import { StyleSheet, Text, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { useAuth } from "../lib/auth";
 import { relativeTime } from "../lib/dates";
+import { activityIcon } from "../lib/colors";
+import { toDaySections } from "../lib/format";
+import { theme, useTheme, type Theme } from "../lib/theme";
+import { Avatar } from "./Avatar";
+import { EmptyState } from "./EmptyState";
+import { SkeletonList } from "./Skeleton";
 
 import { Glass } from "./glass";
 type ActivityRow = {
@@ -14,12 +20,60 @@ type ActivityRow = {
   at: string;
 };
 
+// A tint per event family, for the little badge on the actor's avatar.
+function kindTone(kind: string, t: Theme): string {
+  const tones: Record<string, string> = {
+    "expense-added": t.accent.indigo,
+    "expense-edited": t.accent.cyan,
+    "expense-removed": t.money.owe,
+    payment: t.money.owed,
+    settled: t.money.owed,
+    reopened: t.accent.amber,
+    "member-joined": t.accent.violet,
+    "member-left": t.accent.amber,
+    "member-removed": t.money.owe,
+    "guest-added": t.accent.violet,
+  };
+  return tones[kind] ?? t.ink.muted;
+}
+
+/** The actor's face with what they did pinned to its corner. */
+function ActorBadge({ row }: { row: ActivityRow }) {
+  const t = useTheme();
+  const tone = kindTone(row.kind, t);
+  return (
+    <View style={{ width: 36, height: 36, marginRight: 4 }}>
+      <Avatar name={row.actorName} seed={row.actorId} size="md" decorative />
+      <View
+        style={{
+          position: "absolute",
+          right: -7,
+          bottom: -5,
+          width: 22,
+          height: 22,
+          borderRadius: 11,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: t.bg,
+          borderWidth: 1.5,
+          borderColor: tone,
+        }}
+      >
+        <Text allowFontScaling={false} style={{ fontSize: 11, lineHeight: 14 }}>
+          {activityIcon(row.kind)}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 /**
  * Who did what in this group, newest first — the answer to "who changed
  * this?" after the notification is gone. Mirrors the web Activity tab.
  */
 export function GroupActivityView({ groupId }: { groupId: string }) {
   const { authFetch, user } = useAuth();
+  const t = useTheme();
   const [rows, setRows] = useState<ActivityRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -43,31 +97,65 @@ export function GroupActivityView({ groupId }: { groupId: string }) {
     }, [groupId, authFetch])
   );
 
+  const sections = useMemo(() => toDaySections(rows ?? [], (r) => r.at), [rows]);
+
   if (error) return <Text className="px-1 text-sm text-red-400">{error}</Text>;
-  if (!rows) return <ActivityIndicator color="#818cf8" className="mt-6" />;
+  if (!rows) return <SkeletonList rows={6} header={false} />;
   if (rows.length === 0) {
     return (
-      <Glass className="items-center py-8">
-        <Text className="px-6 text-center text-sm text-zinc-500">
-          Nothing yet — adds, edits, payments and member changes show up here.
-        </Text>
+      <Glass>
+        <EmptyState
+          compact
+          emoji="🕊️"
+          title="Nothing yet"
+          text="Adds, edits, payments and member changes show up here."
+        />
       </Glass>
     );
   }
   return (
-    <View className="gap-1.5">
-      {rows.map((r) => (
-        <View
-          key={r._id}
-          className="flex-row items-start justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2"
-        >
-          <Text className="flex-1 text-[13px] text-zinc-300">
-            <Text className="font-semibold text-zinc-100">
-              {r.actorId === user?.userId ? "You" : r.actorName}
-            </Text>{" "}
-            {r.text}
+    <View style={{ gap: 14 }}>
+      {sections.map((sec) => (
+        <View key={sec.key || "undated"} style={{ gap: 8 }}>
+          <Text
+            accessibilityRole="header"
+            style={{
+              paddingHorizontal: 4,
+              color: t.ink.secondary,
+              fontSize: 13,
+              fontWeight: "700",
+            }}
+          >
+            {sec.title}
           </Text>
-          <Text className="text-[11px] text-zinc-500">{relativeTime(r.at)}</Text>
+          <Glass radius={theme.radius.lg} style={{ paddingHorizontal: 14, paddingVertical: 2 }}>
+            {sec.data.map((r, i) => {
+              const who = r.actorId === user?.userId ? "You" : r.actorName;
+              const when = relativeTime(r.at);
+              return (
+                <View
+                  key={r._id}
+                  accessible
+                  accessibilityLabel={`${who} ${r.text}, ${when}`}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 12,
+                    paddingVertical: 12,
+                    borderTopWidth: i > 0 ? StyleSheet.hairlineWidth : 0,
+                    borderTopColor: t.glass.stroke,
+                  }}
+                >
+                  <ActorBadge row={r} />
+                  <Text style={{ flex: 1, color: t.ink.secondary, fontSize: 14, lineHeight: 19 }}>
+                    <Text style={{ color: t.ink.primary, fontWeight: "700" }}>{who}</Text>{" "}
+                    {r.text}
+                  </Text>
+                  <Text style={{ color: t.ink.muted, fontSize: 12 }}>{when}</Text>
+                </View>
+              );
+            })}
+          </Glass>
         </View>
       ))}
     </View>

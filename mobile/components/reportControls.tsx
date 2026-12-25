@@ -1,8 +1,11 @@
 // Shared report-filter controls. These lived in app/(tabs)/reports.tsx, but
 // expo-router route files shouldn't carry extra exports, and importing them
 // from components/ created an app → components → app cycle.
-import { Pressable, Text, View } from "react-native";
-import { localISODate } from "../lib/dates";
+import { Text, View } from "react-native";
+import { localISODate, formatDay } from "../lib/dates";
+import { theme, useTheme } from "../lib/theme";
+import { ChoiceChip } from "./screens/ChoiceChip";
+import { PickerField } from "./screens/SheetFrame";
 
 export type QuickRange =
   | "all"
@@ -33,38 +36,43 @@ export function DateField({
   value: string;
   onPress: () => void;
 }) {
+  const theme = useTheme();
   return (
-    <View className="flex-1 gap-1.5">
-      <Text className="text-[13px] uppercase tracking-wider text-zinc-500">{label}</Text>
-      <Pressable
-        onPress={onPress}
-        className="rounded-xl border border-white/10 bg-zinc-950/60 px-4 py-3"
+    <View style={{ flex: 1, gap: 6 }}>
+      <Text
+        style={{
+          color: theme.ink.muted,
+          fontSize: 11,
+          fontWeight: "700",
+          letterSpacing: 0.9,
+          textTransform: "uppercase",
+        }}
       >
-        <Text className={value ? "text-zinc-100" : "text-zinc-500"}>{value || "Any"}</Text>
-      </Pressable>
+        {label}
+      </Text>
+      <PickerField
+        value={value ? formatDay(value) : ""}
+        placeholder="Any date"
+        onPress={onPress}
+        accessibilityLabel={`${label} date`}
+      />
     </View>
   );
 }
 
+/** A filter chip. Pass `category` to lead with that category's icon. */
 export function Chip({
   label,
   active,
   onPress,
+  category,
 }: {
   label: string;
   active: boolean;
   onPress: () => void;
+  category?: string;
 }) {
   return (
-    <Pressable
-      onPress={onPress}
-      className={`rounded-lg border px-3 py-1.5 ${
-        active ? "border-brand-500/60 bg-brand-500/15" : "border-white/10 bg-zinc-900/40"
-      }`}
-    >
-      <Text className={`text-xs font-medium capitalize ${active ? "text-brand-400" : "text-zinc-400"}`}>
-        {label}
-      </Text>
-    </Pressable>
+    <ChoiceChip label={label} active={active} onPress={onPress} category={category} capitalize />
   );
 }

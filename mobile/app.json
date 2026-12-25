@@ -5,7 +5,7 @@
     "scheme": "expensetracker",
     "version": "1.17.0",
     "orientation": "default",
-    "userInterfaceStyle": "dark",
+    "userInterfaceStyle": "automatic",
     "icon": "./assets/icon.png",
     "ios": {
       "supportsTablet": true,
