@@ -3,7 +3,7 @@
     "name": "Splitzy AI",
     "slug": "expense-tracker",
     "scheme": "expensetracker",
-    "version": "1.17.0",
+    "version": "1.18.0",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/icon.png",
@@ -59,8 +59,7 @@
         "expo-image-picker",
         {
           "photosPermission": "Allow Splitzy AI to access your photos to attach a receipt.",
-          "cameraPermission": "Allow Splitzy AI to use the camera to scan a receipt.",
-          "microphonePermission": false
+          "cameraPermission": "Allow Splitzy AI to use the camera to scan a receipt."
         }
       ],
       "expo-asset",
@@ -93,7 +92,32 @@
           "faceIDPermission": "Splitzy uses Face ID to unlock the app when you turn on App lock."
         }
       ],
-      "expo-font"
+      "expo-font",
+      [
+        "expo-quick-actions",
+        {
+          "androidIcons": {
+            "shortcut_add": { "foregroundImage": "./assets/shortcut_add.png", "backgroundColor": "#7c3aed" },
+            "shortcut_scan": { "foregroundImage": "./assets/shortcut_scan.png", "backgroundColor": "#7c3aed" },
+            "shortcut_coach": { "foregroundImage": "./assets/shortcut_coach.png", "backgroundColor": "#7c3aed" }
+          }
+        }
+      ],
+      [
+        "expo-share-intent",
+        {
+          "disableIOS": true,
+          "androidIntentFilters": ["text/*", "image/*"]
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Splitzy uses the microphone so you can say an expense instead of typing it.",
+          "speechRecognitionPermission": "Splitzy turns what you say into an expense entry.",
+          "androidSpeechServicePackages": ["com.google.android.googlequicksearchbox"]
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

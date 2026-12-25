@@ -23,6 +23,8 @@ import { AddExpenseModal, type AddExpensePrefill } from "./components/AddExpense
 import { AddFab } from "./components/shell/AddFab";
 import { FirstRunIntro } from "./components/shell/FirstRunIntro";
 import { HomeScreenTip } from "./components/shell/HomeScreenTip";
+import { WhatsNew } from "./components/shell/WhatsNew";
+import { AppLock } from "./components/shell/AppLock";
 import { useAnySheetOpen } from "./components/shell/useAnySheetOpen";
 import {
   GROUP_CONTEXT_EVENT,
@@ -110,7 +112,7 @@ function Aurora() {
 }
 
 export function ExpenseApp() {
-  const { user, loading } = useAuth();
+  const { user, loading, logout } = useAuth();
 
   // Splitzy's own error log: report crashes, tagged with the open tab.
   useEffect(() => {
@@ -384,7 +386,8 @@ export function ExpenseApp() {
       </div>
       {/* Room to scroll the last row out from under the floating +. */}
       <div aria-hidden="true" className="h-14 shrink-0 sm:h-16" />
-      {!anySheetOpen && !moreOpen && !addRequest && (
+      {/* Not on Notes: it has its own add buttons, and the + covered the rows' menus. */}
+      {!anySheetOpen && !moreOpen && !addRequest && tab !== "Notes" && (
         <AddFab
           onPress={() => openAdd()}
           label={tab === "Groups" && groupContext ? "Add an expense to this group" : "Add an expense"}
@@ -409,9 +412,17 @@ export function ExpenseApp() {
         onVisibleChange={setIntroVisible}
       />
       <HomeScreenTip suppressed={anySheetOpen || moreOpen || !!addRequest || introVisible} />
+      {/* Once per release, on Home, for people who were already using Splitzy. */}
+      <WhatsNew
+        userId={user.userId}
+        introVisible={introVisible}
+        suppressed={anySheetOpen || moreOpen || !!addRequest || introVisible || tab !== "Dashboard"}
+      />
 
       <DialogHost />
       <CelebrateHost />
+      {/* Face ID / screen-lock cover, for people who turned App lock on here. */}
+      <AppLock userId={user.userId} onSignOut={logout} />
     </div>
   );
 }

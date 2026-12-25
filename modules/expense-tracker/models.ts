@@ -94,6 +94,13 @@ export type ExpenseItem = {
   assignedTo?: string[];
 };
 
+/**
+ * A bill-level charge kept apart from the items: tax/GST, service charge,
+ * tip, delivery or packaging fees, a round-off — and discounts, as negative
+ * amounts. An item split shares them by what each person had (balance.ts).
+ */
+export type ExpenseCharge = { label: string; amount: number };
+
 export type ExpenseDoc = {
   _id: Types.ObjectId;
   type: "personal" | "group";
@@ -127,6 +134,9 @@ export type ExpenseDoc = {
   splitMode?: "equal" | "shares" | "exact" | "percent" | "items";
   splitValues?: { memberId: string; value: number }[];
   items: ExpenseItem[];
+  // Absent on rows written before charges were listed: those are item lines
+  // only, and divide exactly as before.
+  charges?: ExpenseCharge[];
   receiptUrl: string | null;
   rawExtraction: Record<string, unknown> | null;
   settledAt: Date | null;
@@ -218,6 +228,16 @@ const expenseSchema = new Schema<ExpenseDoc>(
       default: [],
     },
     items: { type: [expenseItemSchema], default: [] },
+    charges: {
+      type: [
+        {
+          label: { type: String, required: true },
+          amount: { type: Number, required: true },
+          _id: false,
+        },
+      ],
+      default: [],
+    },
     receiptUrl: { type: String, default: null },
     rawExtraction: { type: Schema.Types.Mixed, default: null },
     settledAt: { type: Date, default: null, index: true },
@@ -257,6 +277,8 @@ export type UserPrefsDoc = {
   /** Optional UPI ID (VPA). Shown only to people who owe this user in a
    *  group, on their settle-up row, so they can pay in one tap. */
   upiId?: string | null;
+  /** Monday's weekly AI check-in push. Missing (older rows) means on. */
+  weeklyCheckinPush?: boolean;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -273,6 +295,7 @@ const userPrefsSchema = new Schema<UserPrefsDoc>(
     locale: { type: String, default: "en-IN" },
     weekStart: { type: Number, default: 1 },
     expoPushToken: { type: String, default: null },
+    weeklyCheckinPush: { type: Boolean, default: true },
   },
   { timestamps: true }
 );

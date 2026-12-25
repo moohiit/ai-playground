@@ -1,20 +1,32 @@
 "use client";
 
-import { useEffect, useState, useCallback, useId, useRef } from "react";
+import { useEffect, useMemo, useState, useCallback, useId, useRef } from "react";
 import { Leaf, ReceiptText, SearchX } from "lucide-react";
 import { cn, localISODate } from "../../../../lib/utils";
 import { useAuth } from "../../../../lib/authContext";
 import { CATEGORIES, INCOME_CATEGORIES } from "../../../../modules/expense-tracker/schemas";
+import { currencySymbol } from "../../../../modules/expense-tracker/currencies";
+import {
+  SMART_SEARCH_HINT,
+  parseSmartSearch,
+  removeSmartPhrase,
+  withoutSmartKinds,
+  type SmartChip,
+  type SmartChipKind,
+  type SmartSearchOptions,
+} from "../../../../modules/expense-tracker/smartSearch";
 import { AddExpenseModal } from "../components/AddExpenseModal";
-import { getBaseCurrency } from "../prefs";
+import { getBaseCurrency, getPrefs } from "../prefs";
 import type { MyBalances } from "../types";
 import { showAlert, confirmDialog } from "../dialog";
 import { EmptyState, Skeleton, SkeletonList } from "../ui";
 import { HomeHero } from "../components/home/HomeHero";
 import { ForecastNote } from "../components/home/ForecastNote";
+import { CheckinCard } from "../components/home/CheckinCard";
 import { InsightCarousel } from "../components/home/InsightCarousel";
 import { BreakdownPanel } from "../components/home/BreakdownPanel";
 import { ListSummary } from "../components/home/ListSummary";
+import { SearchChips } from "../components/home/SearchChips";
 import { ExpenseDayList } from "../components/home/ExpenseDayList";
 import { EXPENSE_SAVED_EVENT, openAddSheet } from "../components/home/events";
 import type {
@@ -53,6 +65,30 @@ function rangeToDateFrom(range: RangeKey): string | null {
   return localISODate(from);
 }
 
+/**
+ * The filters the list, the totals above it and the CSV export all send, so
+ * the three always describe the same rows.
+ */
+type SharedFilters = {
+  category: string;
+  q: string;
+  dateFrom: string | null;
+  dateTo: string | null;
+  amountMin?: number;
+  amountMax?: number;
+  mine: boolean;
+};
+
+function setSharedFilters(params: URLSearchParams, f: SharedFilters) {
+  if (f.category) params.set("category", f.category);
+  if (f.q) params.set("q", f.q);
+  if (f.dateFrom) params.set("dateFrom", f.dateFrom);
+  if (f.dateTo) params.set("dateTo", f.dateTo);
+  if (f.amountMin !== undefined) params.set("amountMin", String(f.amountMin));
+  if (f.amountMax !== undefined) params.set("amountMax", String(f.amountMax));
+  if (f.mine) params.set("mine", "true");
+}
+
 export function Dashboard() {
   const { authFetch, user } = useAuth();
   const [expenses, setExpenses] = useState<Expense[]>([]);
@@ -65,9 +101,11 @@ export function Dashboard() {
   // False until the first list request finishes: placeholders then, and
   // dimmed rows (not placeholders) on later refetches.
   const [listReady, setListReady] = useState(false);
-  const [view, setView] = useState<ViewMode>("all");
-  const [direction, setDirection] = useState<DirectionFilter>("expense");
-  const [category, setCategory] = useState<string>("");
+  // What the filter chips are set to. The list uses `view`, `direction` and
+  // `category` below, which smart search can override.
+  const [viewPick, setView] = useState<ViewMode>("all");
+  const [directionPick, setDirection] = useState<DirectionFilter>("expense");
+  const [categoryPick, setCategory] = useState<string>("");
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [range, setRange] = useState<RangeKey>("all");
@@ -83,6 +121,7 @@ export function Dashboard() {
   const [settling, setSettling] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [base, setBase] = useState("INR");
+  const [weekStart, setWeekStart] = useState<0 | 1>(1);
   const [settled, setSettled] = useState<"false" | "true" | "all">("false");
   // True when the last analytics fetch failed — the figures on screen are
   // stale rather than real, and the banner says so.
@@ -95,6 +134,35 @@ export function Dashboard() {
   const activityId = useId();
   const filtersId = useId();
 
+  // Smart search: "swiggy last month over 200" is read into filters by plain
+  // code (modules/expense-tracker/smartSearch.ts — no AI, so it is instant
+  // and free). Whatever it understands wins over the matching filter chips
+  // for as long as the words are in the box; the leftover words are the
+  // ordinary text search.
+  const today = localISODate();
+  const baseSymbol = currencySymbol(base);
+  const smartOpts = useMemo<SmartSearchOptions>(
+    () => ({
+      today,
+      weekStart,
+      categories: CATEGORIES,
+      incomeCategories: INCOME_CATEGORIES,
+      currencySymbol: baseSymbol,
+    }),
+    [today, weekStart, baseSymbol]
+  );
+  const smart = useMemo(
+    () => parseSmartSearch(debouncedSearch, smartOpts),
+    [debouncedSearch, smartOpts]
+  );
+  const view: ViewMode = smart.type ?? viewPick;
+  const direction: DirectionFilter = smart.direction ?? directionPick;
+  const category = smart.category ?? categoryPick;
+  const dateFrom = smart.date ? smart.date.from : rangeToDateFrom(range);
+  const dateTo = smart.date ? smart.date.to : null;
+  const searchText = smart.text.slice(0, 100); // the API's limit on q
+  const { amountMin, amountMax } = smart;
+
   // Monotonic sequence for list fetches: changing a filter while on page > 1
   // fires two overlapping requests (stale-page + page-reset). Only the latest
   // request may write state, or a slow early response overwrites a newer one.
@@ -103,7 +171,15 @@ export function Dashboard() {
   const fetchExpenses = useCallback(async () => {
     const seq = ++fetchSeqRef.current;
     setLoading(true);
-    const dateFrom = rangeToDateFrom(range);
+    const shared: SharedFilters = {
+      category,
+      q: searchText,
+      dateFrom,
+      dateTo,
+      amountMin,
+      amountMax,
+      mine,
+    };
 
     const params = new URLSearchParams({
       limit: String(PAGE_SIZE),
@@ -111,19 +187,13 @@ export function Dashboard() {
     });
     if (view !== "all") params.set("type", view);
     params.set("direction", direction);
-    if (category) params.set("category", category);
-    if (debouncedSearch) params.set("q", debouncedSearch);
-    if (dateFrom) params.set("dateFrom", dateFrom);
     params.set("settled", settled);
-    if (mine) params.set("mine", "true");
+    setSharedFilters(params, shared);
 
     // Summary is intentionally direction-agnostic so the Expense/Income/Net
     // figures always show the full picture regardless of the list's direction filter.
     const summaryParams = new URLSearchParams({ scope: view, settled });
-    if (mine) summaryParams.set("mine", "true");
-    if (category) summaryParams.set("category", category);
-    if (debouncedSearch) summaryParams.set("q", debouncedSearch);
-    if (dateFrom) summaryParams.set("dateFrom", dateFrom);
+    setSharedFilters(summaryParams, shared);
 
     try {
       const [expRes, sumRes] = await Promise.all([
@@ -159,7 +229,20 @@ export function Dashboard() {
         setListReady(true);
       }
     }
-  }, [view, direction, category, debouncedSearch, range, settled, mine, page, authFetch]);
+  }, [
+    view,
+    direction,
+    category,
+    searchText,
+    dateFrom,
+    dateTo,
+    amountMin,
+    amountMax,
+    settled,
+    mine,
+    page,
+    authFetch,
+  ]);
 
   const fetchBreakdown = useCallback(async () => {
     // One request for every summary variant this card needs — it used to take
@@ -215,6 +298,10 @@ export function Dashboard() {
 
   useEffect(() => {
     getBaseCurrency(authFetch).then(setBase);
+    // "this week" in the search box starts on the day the person chose.
+    getPrefs(authFetch).then((p) => {
+      if (p?.weekStart === 0 || p?.weekStart === 1) setWeekStart(p.weekStart);
+    });
   }, [authFetch]);
 
   const fetchForecast = useCallback(() => {
@@ -324,25 +411,72 @@ export function Dashboard() {
     setPage(1);
   }, [view, direction, category, debouncedSearch, range, settled, mine]);
 
-  // Search is always on screen, so the Filters badge counts only the chips.
+  // Search is always on screen, so the Filters badge counts only the chips —
+  // and not a chip group the search is currently speaking for.
   const activeChipFilters = [
-    view !== "all",
-    direction !== "expense",
-    category !== "",
-    range !== "all",
+    !smart.type && viewPick !== "all",
+    !smart.direction && directionPick !== "expense",
+    !smart.category && categoryPick !== "",
+    !smart.date && range !== "all",
     settled !== "false",
     mine,
   ].filter(Boolean).length;
   const hasActiveFilters = activeChipFilters > 0 || search !== "";
 
+  // New text for the search box, applied at once rather than after the
+  // typing debounce: it came from a tap, so there is nothing to wait for.
+  function applySearch(next: string) {
+    setSearch(next);
+    setDebouncedSearch(next.trim());
+  }
+
   function clearFilters() {
     setView("all");
     setDirection("expense");
     setCategory("");
-    setSearch("");
+    applySearch("");
     setRange("all");
     setSettled("false");
     setMine(false);
+  }
+
+  function removeSearchChip(chip: SmartChip) {
+    applySearch(removeSmartPhrase(search, chip));
+  }
+
+  // Picking a filter chip while the search is speaking for that group hands
+  // the group back: the words that pinned it leave the search box, and the
+  // pick applies.
+  function releaseFromSearch(kinds: SmartChipKind[]): string {
+    const next = withoutSmartKinds(search, kinds, smartOpts);
+    if (next !== search) applySearch(next);
+    return next;
+  }
+
+  function pickView(v: ViewMode) {
+    if (smart.type) releaseFromSearch(["type"]);
+    setView(v);
+  }
+
+  function pickDirection(d: DirectionFilter) {
+    if (smart.direction) {
+      const next = releaseFromSearch(["direction"]);
+      // A category brings its own flow (Salary is income). If that still
+      // disagrees with the pick, the category has to go too.
+      const implied = parseSmartSearch(next, smartOpts).direction;
+      if (implied && implied !== d) applySearch(withoutSmartKinds(next, ["category"], smartOpts));
+    }
+    setDirection(d);
+  }
+
+  function pickCategory(c: string) {
+    if (smart.category) releaseFromSearch(["category"]);
+    setCategory(c);
+  }
+
+  function pickRange(r: RangeKey) {
+    if (smart.date) releaseFromSearch(["date"]);
+    setRange(r);
   }
 
   async function handleSettlePersonal() {
@@ -433,15 +567,19 @@ export function Dashboard() {
   async function handleExportCsv() {
     if (exporting || total === 0) return;
     setExporting(true);
-    const dateFrom = rangeToDateFrom(range);
     const params = new URLSearchParams();
     if (view !== "all") params.set("type", view);
     params.set("direction", direction);
-    if (category) params.set("category", category);
-    if (debouncedSearch) params.set("q", debouncedSearch);
-    if (dateFrom) params.set("dateFrom", dateFrom);
     params.set("settled", settled);
-    if (mine) params.set("mine", "true");
+    setSharedFilters(params, {
+      category,
+      q: searchText,
+      dateFrom,
+      dateTo,
+      amountMin,
+      amountMax,
+      mine,
+    });
     try {
       const res = await authFetch(
         `/api/projects/expense-tracker/expenses/export?${params}`
@@ -488,6 +626,9 @@ export function Dashboard() {
         owedLoading={!owed && !breakdownTried}
         base={base}
       />
+
+      {/* Last week's AI check-in: loads by itself, absent until it has one. */}
+      <CheckinCard />
 
       {forecast &&
         (forecast.monthToDate > 0 || forecast.projectedTotal > 0 || forecast.upcomingRecurring > 0) && (
@@ -573,14 +714,19 @@ export function Dashboard() {
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search description, items, or category…"
+              placeholder={SMART_SEARCH_HINT}
               aria-label="Search expenses"
-              className="min-h-[44px] w-full appearance-none rounded-2xl border border-white/10 bg-white/[0.05] py-2 pl-10 pr-11 text-sm text-zinc-100 outline-none transition-colors placeholder:text-zinc-500 hover:border-white/20 focus:border-brand-400/60 [&::-webkit-search-cancel-button]:hidden"
+              className={cn(
+                "min-h-[44px] w-full appearance-none rounded-2xl border border-white/10 bg-white/[0.05] py-2 pl-10 text-sm text-zinc-100 outline-none transition-colors placeholder:text-zinc-500 hover:border-white/20 focus:border-brand-400/60 [&::-webkit-search-cancel-button]:hidden",
+                // Room for the clear button only once there is something to
+                // clear; empty, the hint needs the width on a phone.
+                search ? "pr-11" : "pr-3"
+              )}
             />
             {search && (
               <button
                 type="button"
-                onClick={() => setSearch("")}
+                onClick={() => applySearch("")}
                 aria-label="Clear search"
                 className="absolute right-0.5 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center text-zinc-400 transition-colors hover:text-zinc-100"
               >
@@ -591,6 +737,8 @@ export function Dashboard() {
             )}
           </div>
 
+          <SearchChips chips={smart.chips} onRemove={removeSearchChip} />
+
           <div
             id={filtersId}
             className={cn(
@@ -599,21 +747,21 @@ export function Dashboard() {
               "sm:flex"
             )}
           >
-            <FilterGroup label="Type">
+            <FilterGroup label="Type" fromSearch={!!smart.type}>
               {(["all", "personal", "group"] as const).map((v) => (
-                <FilterChip key={v} active={view === v} onClick={() => setView(v)}>
+                <FilterChip key={v} active={view === v} onClick={() => pickView(v)}>
                   {v}
                 </FilterChip>
               ))}
             </FilterGroup>
 
-            <FilterGroup label="Flow">
+            <FilterGroup label="Flow" fromSearch={!!smart.direction}>
               {([
                 ["expense", "Expense"],
                 ["income", "Income"],
                 ["all", "All"],
               ] as const).map(([val, label]) => (
-                <FilterChip key={val} active={direction === val} onClick={() => setDirection(val)}>
+                <FilterChip key={val} active={direction === val} onClick={() => pickDirection(val)}>
                   {label}
                 </FilterChip>
               ))}
@@ -640,9 +788,13 @@ export function Dashboard() {
               </FilterChip>
             </FilterGroup>
 
-            <FilterGroup label="When">
+            <FilterGroup label="When" fromSearch={!!smart.date}>
               {RANGES.map((r) => (
-                <FilterChip key={r.key} active={range === r.key} onClick={() => setRange(r.key)}>
+                <FilterChip
+                  key={r.key}
+                  active={!smart.date && range === r.key}
+                  onClick={() => pickRange(r.key)}
+                >
                   {r.label}
                 </FilterChip>
               ))}
@@ -652,11 +804,15 @@ export function Dashboard() {
               <span className="hidden text-[11px] uppercase tracking-wider text-zinc-400 sm:inline">
                 Category
               </span>
+              {smart.category && <FromSearch />}
               <select
                 value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                aria-label="Category"
-                className="min-h-[44px] rounded-xl border border-white/10 bg-white/[0.05] px-3 text-xs font-medium text-zinc-200 outline-none transition-colors hover:border-white/20 focus:border-brand-400/60 sm:min-h-[36px]"
+                onChange={(e) => pickCategory(e.target.value)}
+                aria-label={smart.category ? "Category, set by your search" : "Category"}
+                className={cn(
+                  "min-h-[44px] rounded-xl border border-white/10 bg-white/[0.05] px-3 text-xs font-medium text-zinc-200 outline-none transition-colors hover:border-white/20 focus:border-brand-400/60 sm:min-h-[36px]",
+                  smart.category && "opacity-50"
+                )}
               >
                 <option value="">All categories</option>
                 {/* Income rows carry their own categories (Salary, Refund…),
@@ -774,13 +930,40 @@ export function Dashboard() {
   );
 }
 
-function FilterGroup({ label, children }: { label: string; children: React.ReactNode }) {
+/** Marks a filter group the search box is currently speaking for. */
+function FromSearch() {
   return (
-    <div role="group" aria-label={label} className="flex items-center gap-2">
+    <span aria-hidden="true" className="whitespace-nowrap text-[11px] font-medium text-brand-300">
+      from search
+    </span>
+  );
+}
+
+function FilterGroup({
+  label,
+  fromSearch = false,
+  children,
+}: {
+  label: string;
+  /**
+   * The search box named this filter ("last month"), so it wins while those
+   * words are there. The chips dim and show what the search chose; picking
+   * one takes the words back out of the search.
+   */
+  fromSearch?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={fromSearch ? `${label}, set by your search` : label}
+      className="flex items-center gap-2"
+    >
       <span aria-hidden="true" className="hidden text-[11px] uppercase tracking-wider text-zinc-400 sm:inline">
         {label}
       </span>
-      <div className="flex flex-wrap gap-1.5">{children}</div>
+      {fromSearch && <FromSearch />}
+      <div className={cn("flex flex-wrap gap-1.5", fromSearch && "opacity-50")}>{children}</div>
     </div>
   );
 }

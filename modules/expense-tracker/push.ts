@@ -817,3 +817,13 @@ export async function notifyMoneyNote(opts: {
   }
   await deliver(config, title, body, { type: `note-${opts.kind}`, screen: "notes" });
 }
+
+/**
+ * Monday's weekly AI check-in (modules/expense-tracker/checkin): the headline
+ * as the title and the first sentence as the body. A tap opens Home: the app
+ * maps screen "dashboard" to it, and the web lands any screen it does not
+ * map (webPush.urlFor) on Home. App versions before the mapping stay put.
+ */
+export async function notifyWeeklyCheckin(config: PushConfig, headline: string, body: string) {
+  await deliver(config, headline, body, { type: "weekly-checkin", screen: "dashboard" });
+}

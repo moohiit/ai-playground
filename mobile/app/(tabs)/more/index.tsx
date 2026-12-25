@@ -77,7 +77,7 @@ export default function MoreScreen() {
       <AppBackground />
       <ScreenHeader title="More" subtitle="Tools, reports and settings" />
 
-      <ScrollView contentContainerStyle={{ padding: 16, paddingTop: 4, paddingBottom: 40, gap: 10 }}>
+      <ScrollView contentContainerStyle={{ padding: 16, paddingTop: 4, paddingBottom: 132, gap: 10 }}>
         {user ? (
           <Tap
             accessibilityRole="button"

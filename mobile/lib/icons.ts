@@ -98,3 +98,21 @@ export { default as BadgeCheck } from "lucide-react-native/icons/badge-check";
 export { default as BellOff } from "lucide-react-native/icons/bell-off";
 export { default as Settings } from "lucide-react-native/icons/settings";
 export { default as NotebookPen } from "lucide-react-native/icons/notebook-pen";
+// Coach: stop a reply, start a new chat, saved chats.
+export { default as Square } from "lucide-react-native/icons/square";
+export { default as SquarePen } from "lucide-react-native/icons/square-pen";
+export { default as MessagesSquare } from "lucide-react-native/icons/messages-square";
+// Weekly check-in card: up/down/flat pills, "Ask coach".
+export { default as ArrowDown } from "lucide-react-native/icons/arrow-down";
+export { default as Minus } from "lucide-react-native/icons/minus";
+export { default as MessageCircle } from "lucide-react-native/icons/message-circle";
+export { default as CircleAlert } from "lucide-react-native/icons/circle-alert";
+// Smart entry: paste a bank SMS into the AI box; warnings on parsed drafts.
+export { default as ClipboardPaste } from "lucide-react-native/icons/clipboard-paste";
+export { default as TriangleAlert } from "lucide-react-native/icons/triangle-alert";
+// "What's new" sheet (lib/whatsNew.ts).
+export { default as WandSparkles } from "lucide-react-native/icons/wand-sparkles";
+export { default as Zap } from "lucide-react-native/icons/zap";
+export { default as CalendarCheck } from "lucide-react-native/icons/calendar-check";
+// Voice typing in the AI box (lib/speech.ts).
+export { default as Mic } from "lucide-react-native/icons/mic";

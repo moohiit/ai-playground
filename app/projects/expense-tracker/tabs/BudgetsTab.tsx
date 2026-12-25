@@ -18,6 +18,7 @@ import {
   headlineMoney,
 } from "../ui";
 import { ActionButton, FormPanel, ListLabel } from "../components/tabs/TabChrome";
+import { AskCoachLink, budgetQuestion } from "../components/shell/AskCoachLink";
 import {
   cameInUnderBudget,
   celebrateUnderBudgetOnce,
@@ -293,6 +294,7 @@ export function BudgetsTab() {
                     key={b._id}
                     budget={b}
                     base={base}
+                    isCurrent={isCurrent}
                     menu={menuFor(b, b.category ?? "category")}
                   />
                 ))}
@@ -398,6 +400,14 @@ function OverallCard({
           <p className={cn("mt-3 text-xs font-semibold tabular-nums", STATUS_TEXT[b.status])}>
             {pct}% used
           </p>
+          {/* Close to the limit or past it, this month: offer the coach. */}
+          {isCurrent && b.status !== "ok" && (
+            <AskCoachLink
+              question={budgetQuestion("overall", b.status)}
+              ariaLabel="Ask coach about the overall budget"
+              className="-mb-2 mt-1 sm:-ml-2"
+            />
+          )}
         </div>
       </div>
     </section>
@@ -407,10 +417,12 @@ function OverallCard({
 function CategoryBudgetCard({
   budget: b,
   base,
+  isCurrent,
   menu,
 }: {
   budget: BudgetItem;
   base: string;
+  isCurrent: boolean;
   menu: React.ReactNode;
 }) {
   const title = b.category ?? "Category";
@@ -448,6 +460,13 @@ function CategoryBudgetCard({
               ? `Only ${formatMoney(b.remaining, base)} left`
               : `${formatMoney(b.remaining, base)} left`}
         </div>
+        {isCurrent && b.status !== "ok" && (
+          <AskCoachLink
+            question={budgetQuestion(title, b.status)}
+            ariaLabel={`Ask coach about the ${title} budget`}
+            className="-mb-3 -ml-2"
+          />
+        )}
       </div>
       {menu}
     </div>

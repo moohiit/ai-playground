@@ -72,7 +72,15 @@ export default function DeleteAccountPage() {
         <Section title="What is deleted">
           <ul className="ml-5 list-disc space-y-1.5">
             <li>Your account details — name, email address, and password.</li>
-            <li>All of your personal expenses.</li>
+            <li>
+              All of your personal records: expenses and income, accounts,
+              budgets, goals, recurring bills, warranties, money notes and
+              to-dos.
+            </li>
+            <li>
+              Your saved coach chats, weekly check-ins, notification
+              subscriptions, error reports and profile photo.
+            </li>
             <li>
               Groups you created that no one else is still in, and the expenses
               within them. A group with other members passes to one of them
@@ -91,7 +99,8 @@ export default function DeleteAccountPage() {
 
         <Section title="What is kept, and for how long">
           <p>
-            We do not retain your personal data after deletion. Residual copies
+            We do not retain your personal data after deletion. Counts of AI
+            requests are kept, with nothing that identifies you. Residual copies
             in encrypted backups are purged within <b>90 days</b>. We keep no data
             for advertising or sale.
           </p>

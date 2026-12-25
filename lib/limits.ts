@@ -27,6 +27,13 @@ export const PROJECT_LABELS: Record<ProjectSlug, string> = {
   "youtube-qa": "YouTube Q&A",
 };
 
+/**
+ * Logged AI work the app started by itself (e.g. the weekly check-in). It is
+ * recorded for visibility but is not a request the user made, so it never
+ * counts against their monthly allowance or shows in their usage.
+ */
+export const SYSTEM_AI_ACTIONS = ["checkin"];
+
 export function isProjectSlug(value: string): value is ProjectSlug {
   return (PROJECT_SLUGS as readonly string[]).includes(value);
 }

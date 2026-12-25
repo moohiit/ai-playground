@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { Image, Linking, Text, View, Switch } from "react-native";
+import { Image, Linking, Platform, Text, View, Switch } from "react-native";
 import { showAlert } from "../../../lib/dialog";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -21,6 +21,7 @@ import { haptic } from "../../../lib/haptics";
 import { theme, useTheme } from "../../../lib/theme";
 import {
   BadgeCheck,
+  Bell,
   CalendarDays,
   Camera,
   Coins,
@@ -41,6 +42,8 @@ type Prefs = {
   locale: string;
   weekStart: number;
   upiId?: string | null;
+  /** Missing from servers that predate the weekly check-in. */
+  weeklyCheckinPush?: boolean;
 };
 type Profile = {
   name: string;
@@ -58,6 +61,7 @@ export default function SettingsScreen() {
   const [loading, setLoading] = useState(true);
   const [savingBase, setSavingBase] = useState(false);
   const [savingWeek, setSavingWeek] = useState(false);
+  const [savingCheckin, setSavingCheckin] = useState(false);
   const [note, setNote] = useState<string | null>(null);
 
   // Profile name editing
@@ -142,7 +146,7 @@ export default function SettingsScreen() {
     if (next) {
       if (!lockLabel) {
         showAlert(
-          "Set up Face ID or fingerprint first",
+          Platform.OS === "ios" ? "Set up Face ID first" : "Set up a fingerprint or face unlock first",
           "Add one in your phone's settings, then turn App lock on here."
         );
         return;
@@ -183,6 +187,21 @@ export default function SettingsScreen() {
       /* keep previous */
     } finally {
       setSavingWeek(false);
+    }
+  }
+
+  async function toggleCheckinPush(next: boolean) {
+    if (!prefs) return;
+    haptic.select();
+    setSavingCheckin(true);
+    setPrefs({ ...prefs, weeklyCheckinPush: next });
+    try {
+      setPrefs(await patch({ weeklyCheckinPush: next }));
+    } catch {
+      setPrefs((p) => (p ? { ...p, weeklyCheckinPush: !next } : p));
+      showAlert("Couldn't save", "Please try again.");
+    } finally {
+      setSavingCheckin(false);
     }
   }
 
@@ -348,7 +367,7 @@ export default function SettingsScreen() {
           />
         )
       ) : (
-        <KeyboardAwareScreen contentContainerStyle={{ padding: 16, paddingTop: 4, paddingBottom: 48, gap: 16 }}>
+        <KeyboardAwareScreen contentContainerStyle={{ padding: 16, paddingTop: 4, paddingBottom: 132, gap: 16 }}>
           {/* Profile */}
           <Glass radius={theme.radius.xl} tint="rgba(139,124,255,0.10)" style={{ padding: 18 }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
@@ -470,7 +489,9 @@ export default function SettingsScreen() {
             description={
               lockLabel
                 ? `Ask for ${lockLabel} when Splitzy opens, and after 30 seconds away.`
-                : "Needs Face ID or a fingerprint set up on this phone."
+                : Platform.OS === "ios"
+                  ? "Needs Face ID or Touch ID set up on this phone."
+                  : "Needs a fingerprint or face unlock set up on this phone."
             }
           >
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 44 }}>
@@ -481,6 +502,26 @@ export default function SettingsScreen() {
                 accessibilityLabel="App lock"
                 value={lockOn}
                 onValueChange={toggleLock}
+                trackColor={{ true: theme.accent.indigo }}
+              />
+            </View>
+          </Card>
+
+          <Card
+            icon={Bell}
+            tone={theme.accent.violet}
+            title="Weekly check-in"
+            description="Every Monday morning, a short note from your AI coach about last week's spending. It still shows on Home either way."
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 44 }}>
+              <Text style={{ color: theme.ink.primary, fontSize: 15, fontWeight: "600" }}>
+                {(prefs.weeklyCheckinPush ?? true) ? "On" : "Off"}
+              </Text>
+              <Switch
+                accessibilityLabel="Weekly check-in notification"
+                value={prefs.weeklyCheckinPush ?? true}
+                disabled={savingCheckin}
+                onValueChange={toggleCheckinPush}
                 trackColor={{ true: theme.accent.indigo }}
               />
             </View>

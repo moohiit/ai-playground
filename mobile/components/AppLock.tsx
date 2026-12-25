@@ -12,7 +12,7 @@ import Animated, {
 } from "react-native-reanimated";
 import Svg, { Defs, RadialGradient, Rect, Stop } from "react-native-svg";
 import { useAuth } from "../lib/auth";
-import { isAppLockEnabled, unlock } from "../lib/appLock";
+import { biometricLabel, isAppLockEnabled, reportAppLockShowing, unlock } from "../lib/appLock";
 import { haptic } from "../lib/haptics";
 import { useTheme } from "../lib/theme";
 import { Lock } from "../lib/icons";
@@ -91,6 +91,11 @@ export function AppLock() {
   const { user } = useAuth();
   const t = useTheme();
   const [locked, setLocked] = useState(false);
+  // What this phone unlocks with, for the line under the title.
+  const [method, setMethod] = useState<string | null>(null);
+  useEffect(() => {
+    if (locked) biometricLabel().then(setMethod);
+  }, [locked]);
   const busy = useRef(false);
   const backgroundedAt = useRef<number | null>(null);
 
@@ -140,6 +145,13 @@ export function AppLock() {
     if (locked) void tryUnlock();
   }, [locked, tryUnlock]);
 
+  // Let the rest of the app know (lib/appLock.ts): a share from another app
+  // waits for the lock to clear before it opens anything.
+  useEffect(() => {
+    reportAppLockShowing(locked);
+    return () => reportAppLockShowing(false);
+  }, [locked]);
+
   if (!locked) return null;
   return (
     <Modal visible animationType="fade" statusBarTranslucent onRequestClose={() => undefined}>
@@ -175,7 +187,7 @@ export function AppLock() {
                 textAlign: "center",
               }}
             >
-              Unlock with Face ID, fingerprint or your passcode.
+              {method ? `Unlock with ${method} or your passcode.` : "Unlock with your passcode."}
             </Text>
             <View style={{ marginTop: 24, alignSelf: "stretch" }}>
               <GlassButton prominent size="lg" label="Unlock" onPress={tryUnlock} />

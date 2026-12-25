@@ -14,6 +14,9 @@ import { useTheme } from "../lib/theme";
 import { AppDialog } from "../components/AppDialog";
 import { AppLock } from "../components/AppLock";
 import { CelebrateHost } from "../components/Celebrate";
+import { WhatsNew } from "../components/WhatsNew";
+import { QuickActionsSetup } from "../lib/quickActions";
+import { ShareIntake } from "../lib/shareIntent";
 import { useInAppUpdates } from "../lib/inAppUpdates";
 import { setupNotificationHandler, registerPushToken } from "../lib/push";
 import { routeForNotification } from "../lib/notificationRoute";
@@ -183,6 +186,9 @@ export default function RootLayout() {
       <KeyboardProvider>
         <AuthProvider>
           <PushSetup />
+          <QuickActionsSetup />
+          {/* Share to Splitzy (Android): lib/shareIntent.tsx. Nothing in Expo Go. */}
+          <ShareIntake />
           <AppDialog />
           <UpdateCheck />
           <ScreenTracker />
@@ -215,6 +221,8 @@ export default function RootLayout() {
               }}
             />
           </Stack>
+          {/* After the navigator so it draws over it; in the tree, not a Modal, so the app lock always covers it. */}
+          <WhatsNew />
           <CelebrateHost />
         </AuthProvider>
       </KeyboardProvider>

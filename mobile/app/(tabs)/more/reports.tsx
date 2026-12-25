@@ -220,7 +220,7 @@ export default function ReportsTab() {
       />
 
       <ScrollView
-        contentContainerStyle={{ padding: 16, paddingTop: 4, paddingBottom: 40, gap: 14 }}
+        contentContainerStyle={{ padding: 16, paddingTop: 4, paddingBottom: 132, gap: 14 }}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.accent.indigo} />
         }

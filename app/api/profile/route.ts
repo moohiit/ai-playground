@@ -10,6 +10,7 @@ import {
   DEFAULT_MONTHLY_REQUEST_LIMITS,
   PROJECT_LABELS,
   PROJECT_SLUGS,
+  SYSTEM_AI_ACTIONS,
   currentMonthRange,
   getMonthlyLimit,
   type ProjectSlug,
@@ -35,6 +36,7 @@ export async function GET(req: Request) {
         {
           $match: {
             userId: auth.userId,
+            action: { $nin: SYSTEM_AI_ACTIONS },
             createdAt: { $gte: start, $lt: end },
           },
         },
@@ -47,7 +49,7 @@ export async function GET(req: Request) {
         },
       ]),
       Usage.aggregate<UsageAgg>([
-        { $match: { userId: auth.userId } },
+        { $match: { userId: auth.userId, action: { $nin: SYSTEM_AI_ACTIONS } } },
         {
           $group: {
             _id: "$projectSlug",
