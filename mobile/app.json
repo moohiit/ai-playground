@@ -3,7 +3,7 @@
     "name": "Splitzy AI",
     "slug": "expense-tracker",
     "scheme": "expensetracker",
-    "version": "1.18.0",
+    "version": "1.18.1",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/icon.png",
@@ -117,7 +117,8 @@
           "speechRecognitionPermission": "Splitzy turns what you say into an expense entry.",
           "androidSpeechServicePackages": ["com.google.android.googlequicksearchbox"]
         }
-      ]
+      ],
+      "./plugins/withOptionalMicrophone"
     ],
     "experiments": {
       "typedRoutes": true
