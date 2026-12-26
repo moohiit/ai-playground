@@ -182,8 +182,9 @@ export function GroupExpenseRow({
               </Text>
             </View>
             {!settlement && ways > 0 && (
-              <Text numberOfLines={1} style={{ marginTop: 2, color: t.ink.muted, fontSize: 12 }}>
-                Split: {e.splitAmong!.map((m) => m.name).join(", ")}
+              // Two lines, so a split of three or four people still shows every name.
+              <Text numberOfLines={2} style={{ marginTop: 2, color: t.ink.muted, fontSize: 12 }}>
+                Split: {e.splitAmong!.map((m) => (m.memberId === userId ? "You" : m.name)).join(", ")}
               </Text>
             )}
           </View>

@@ -1591,21 +1591,32 @@ function SettleUpSection({
               className="splitzy-fade-in flex flex-col gap-2.5 rounded-2xl bg-white/[0.04] p-3"
               style={{ animationDelay: `${i * 50}ms` }}
             >
-              <div className="flex items-center gap-2 text-sm">
-                <Avatar name={s.from.name} id={s.from.id} guest={guest(s.from.id)} size="sm" decorative />
-                <span className="min-w-0 truncate font-medium" style={{ color: ROSE }}>
-                  {nameOf(s.from)}
+              {/* Names are never cut short: on a phone "SUSHANT SIN… → Y…"
+                  hid who pays whom. On a phone the payer shares the first
+                  line with the amount and "pays → payee" gets the whole
+                  second line; from sm up it is one line that wraps if it must. */}
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 text-sm sm:flex sm:flex-wrap sm:gap-x-2">
+                <span className="inline-flex min-w-0 items-center gap-2">
+                  <Avatar name={s.from.name} id={s.from.id} guest={guest(s.from.id)} size="sm" decorative />
+                  <span className="min-w-0 break-words font-medium" style={{ color: ROSE }}>
+                    {nameOf(s.from)}
+                  </span>
                 </span>
-                <span className="sr-only">{s.from.id === userId ? "pay" : "pays"}</span>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-zinc-500">
-                  <path d="M5 12h14M13 6l6 6-6 6" />
-                </svg>
-                <Avatar name={s.to.name} id={s.to.id} guest={guest(s.to.id)} size="sm" decorative />
-                <span className="min-w-0 truncate font-medium" style={{ color: MINT }}>
-                  {nameOf(s.to)}
-                </span>
-                <span className="ml-auto whitespace-nowrap pl-2 font-semibold tabular-nums text-zinc-50">
+                <span className="whitespace-nowrap font-semibold tabular-nums text-zinc-50 sm:order-last sm:ml-auto sm:pl-2">
                   {money(s.amount)}
+                </span>
+                <span className="col-span-2 inline-flex min-w-0 items-center gap-2">
+                  <span className="inline-flex shrink-0 items-center gap-1 text-xs text-zinc-400">
+                    {s.from.id === userId ? "pay" : "pays"}
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-zinc-500">
+                      <path d="M5 12h14M13 6l6 6-6 6" />
+                    </svg>
+                  </span>
+                  <Avatar name={s.to.name} id={s.to.id} guest={guest(s.to.id)} size="sm" decorative />
+                  <span className="min-w-0 break-words font-medium" style={{ color: MINT }}>
+                    {/* "Sandeep pays you", not "pays You". */}
+                    {s.to.id === userId ? "you" : s.to.name}
+                  </span>
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
