@@ -13,7 +13,7 @@ import { headlineMoney } from "../../lib/format";
 import { haptic } from "../../lib/haptics";
 import { showActions } from "../../lib/actions";
 import { type Theme, theme, useTheme } from "../../lib/theme";
-import { ChevronLeft, ChevronRight, Pencil, Plus, Target, Trash2, Trophy } from "../../lib/icons";
+import { ChevronLeft, ChevronRight, Pencil, Plus, Sparkles, Target, Trash2, Trophy } from "../../lib/icons";
 import { Glass, GlassSegmented } from "../../components/glass";
 import { CategoryBadge } from "../../components/CategoryBadge";
 import { EmptyState } from "../../components/EmptyState";
@@ -27,6 +27,7 @@ import { ProgressBar } from "../../components/screens/ProgressBar";
 import { celebrateOnce, readMoment, writeMoment } from "../../components/screens/celebrateOnce";
 
 import { Tap } from "../../components/Tap";
+import { AskCoachLink, budgetQuestion, useAskCoach } from "../../components/AskCoachLink";
 type BudgetItem = {
   _id: string;
   scope: "overall" | "category";
@@ -76,10 +77,16 @@ function daysLeftThisMonth() {
   return last - now.getDate() + 1;
 }
 const withinEvery = (items: BudgetItem[]) => items.length > 0 && items.every((b) => b.remaining >= 0);
+/** What to ask the coach about a budget that is close to its limit or past it this month; null otherwise. */
+function coachQuestion(b: BudgetItem, current: boolean): string | null {
+  if (!current || b.status === "ok") return null;
+  return budgetQuestion(b.scope === "overall" ? "overall" : b.category ?? "category", b.status);
+}
 
 export default function BudgetsScreen() {
   const theme = useTheme();
   const { authFetch, user } = useAuth();
+  const askCoach = useAskCoach();
   const [month, setMonth] = useState(thisMonth());
   // null until the first answer, so the screen shows placeholders, not "no budgets".
   const [budgets, setBudgets] = useState<BudgetItem[] | null>(null);
@@ -207,6 +214,14 @@ export default function BudgetsScreen() {
     ]);
   }
 
+  function askCoachAction(b: BudgetItem) {
+    const question = coachQuestion(b, current);
+    if (!question) return undefined;
+    return [
+      { label: "Ask coach", icon: Sparkles, color: theme.accent.violet, onPress: () => askCoach(question) },
+    ];
+  }
+
   const next = () => {
     if (!current) {
       haptic.select();
@@ -258,7 +273,7 @@ export default function BudgetsScreen() {
       </View>
 
       <ScrollView
-        contentContainerStyle={{ padding: 16, paddingTop: 6, paddingBottom: 40, gap: 12 }}
+        contentContainerStyle={{ padding: 16, paddingTop: 6, paddingBottom: 132, gap: 12 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.accent.indigo} />}
       >
         {shown === null ? (
@@ -301,13 +316,16 @@ export default function BudgetsScreen() {
                 accessibilityLabel={budgetLabel(b, base)}
                 accessibilityHint="Opens the limit editor"
                 onPress={() => openEdit(b)}
+                // The row is one element to a screen reader, so the "Ask
+                // coach" link inside it is offered here as an action too.
+                leftActions={askCoachAction(b)}
                 rightActions={[
                   { label: "Edit", icon: Pencil, color: theme.accent.indigo, onPress: () => openEdit(b) },
                   { label: "Delete", icon: Trash2, color: theme.money.owe, onPress: () => confirmDelete(b) },
                 ]}
               >
                 <Pressable onPress={() => openEdit(b)} onLongPress={() => menu(b)}>
-                  <CategoryRow b={b} base={base} />
+                  <CategoryRow b={b} base={base} current={current} />
                 </Pressable>
               </SwipeRow>
             ))}
@@ -368,12 +386,21 @@ function OverallHero({ b, base, current, onPress, onLongPress }: {
   b: BudgetItem; base: string; current: boolean; onPress: () => void; onLongPress: () => void;
 }) {
   const theme = useTheme();
+  const askCoach = useAskCoach();
   const over = b.remaining < 0;
+  // Close to the limit or past it, this month: offer the coach.
+  const question = coachQuestion(b, current);
   return (
     <Tap
       accessibilityRole="button"
       accessibilityLabel={budgetLabel(b, base)}
       accessibilityHint="Opens the limit editor"
+      // The card is one element to a screen reader, so the "Ask coach" link
+      // inside it is offered as an action too.
+      accessibilityActions={question ? [{ name: "ask-coach", label: "Ask coach" }] : undefined}
+      onAccessibilityAction={(e) => {
+        if (question && e.nativeEvent.actionName === "ask-coach") askCoach(question);
+      }}
       onPress={onPress}
       onLongPress={onLongPress}
       style={({ pressed }) => ({ opacity: pressed ? 0.9 : 1 })}
@@ -402,6 +429,7 @@ function OverallHero({ b, base, current, onPress, onLongPress }: {
         <Text style={{ color: theme.ink.secondary, fontSize: 13, marginTop: 14 }}>
           {paceLine(b.remaining, b.status, current, base)}
         </Text>
+        {question ? <AskCoachLink question={question} style={{ marginTop: 10 }} /> : null}
       </Glass>
     </Tap>
   );
@@ -457,10 +485,11 @@ function CombinedHero({ items, base, current, onAddOverall }: {
   );
 }
 
-function CategoryRow({ b, base }: { b: BudgetItem; base: string }) {
+function CategoryRow({ b, base, current }: { b: BudgetItem; base: string; current: boolean }) {
   const theme = useTheme();
   const title = b.category ?? "Category";
   const over = b.remaining < 0;
+  const question = coachQuestion(b, current);
   return (
     <Glass radius={theme.radius.md} style={{ padding: 14 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
@@ -491,6 +520,13 @@ function CategoryRow({ b, base }: { b: BudgetItem; base: string }) {
         colors={[`${categoryColor(title)}aa`, categoryColor(title)]}
         style={{ marginTop: 12 }}
       />
+      {question ? (
+        <AskCoachLink
+          question={question}
+          accessibilityLabel={`Ask coach about the ${title} budget`}
+          style={{ marginTop: 10 }}
+        />
+      ) : null}
     </Glass>
   );
 }

@@ -29,6 +29,7 @@ import {
 } from "../../components/home/InsightCarousel";
 import { ForecastCard, type Forecast } from "../../components/home/ForecastCard";
 import { NetFlowCard } from "../../components/home/NetFlowCard";
+import { CheckinCard } from "../../components/home/CheckinCard";
 import { theme, useTheme } from "../../lib/theme";
 import { ArrowRight, WifiOff } from "../../lib/icons";
 
@@ -343,6 +344,9 @@ export default function Dashboard() {
                 onOpenBudgets={() => router.push("/budgets")}
               />
             </Animated.View>
+
+            {/* Last week's AI check-in: fetches by itself, absent until it has one. */}
+            <CheckinCard />
 
             {cards.length > 0 && (
               <Animated.View entering={FadeInDown.duration(400).delay(60)}>

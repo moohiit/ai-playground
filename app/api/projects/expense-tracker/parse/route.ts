@@ -13,7 +13,7 @@ export const maxDuration = 30;
 const PROJECT_SLUG = "expense-tracker";
 const ACTION = "parse";
 
-// Natural-language entry: text → structured draft (not saved; the client confirms it).
+// Smart entry: text → up to 10 drafts (not saved; the client confirms them).
 // Calls Gemini, so it's rate-limited and metered exactly like /scan — without this
 // any authenticated user could burn unbounded LLM quota.
 export async function POST(req: Request) {
@@ -44,7 +44,11 @@ export async function POST(req: Request) {
     if (!parsed.success) {
       throw new ApiError(400, parsed.error.issues[0]?.message ?? "Invalid input");
     }
-    const result = await parseNaturalExpense(parsed.data.text, auth);
+    // { drafts, warnings, draft }: draft is drafts[0], what apps up to 1.17 read.
+    const result = await parseNaturalExpense(parsed.data.text, auth, {
+      groupId: parsed.data.groupId,
+      today: parsed.data.today,
+    });
 
     logAiUsage({
       userId,

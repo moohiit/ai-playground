@@ -42,6 +42,15 @@ const MAX_RETRY_AFTER_MS = 4000;
 const DEFAULT_RETRY_BUDGET_MS = 20_000;
 /** Thinking is switched off for these when they run as a fallback (it eats the output budget). */
 const NO_THINKING_FALLBACK_MODELS = new Set(["gemini-2.5-flash"]);
+/**
+ * Whether to send `thinkingBudget: 0` to this model. Only the 2.5 family
+ * takes it: Gemini 3.x rejects the field with a 400 (checked on
+ * gemini-3.5-flash-lite, 2026-12-25), and its lite models do not think
+ * unless asked, so there is nothing to switch off.
+ */
+function thinkingOff(model: string, wanted: boolean): boolean {
+  return wanted && model.startsWith("gemini-2.5-");
+}
 
 const BUSY_MESSAGE =
   "The AI model is busy right now. Please try again in a moment.";
@@ -110,20 +119,47 @@ async function geminiFetch(
 }
 
 /**
+ * Models that answered with a per-day quota 429, and until when to skip them.
+ * A per-day 429 will not clear until the daily reset, so calling that model
+ * again (in the same request or the next one) only adds latency. The skip is
+ * short so a quota bump or the reset is picked up without a restart; a probe
+ * that is refused costs no quota.
+ */
+const dailyQuotaSkipUntil = new Map<string, number>();
+const DAILY_QUOTA_SKIP_MS = 30 * 60 * 1000;
+
+function skipForDailyQuota(model: string): boolean {
+  const until = dailyQuotaSkipUntil.get(model);
+  if (until === undefined) return false;
+  if (Date.now() < until) return true;
+  dailyQuotaSkipUntil.delete(model);
+  return false;
+}
+
+/**
  * Try each model in order, moving on only when the previous one was busy or
  * out of quota (GeminiError). Every model has its own free-tier daily quota,
- * so a fallback both dodges overload and adds capacity.
+ * so a fallback both dodges overload and adds capacity. Models recently out
+ * of their daily quota are skipped; if that is all of them, fail at once.
  */
 async function withModelFallback<T>(
-  models: string[],
+  allModels: string[],
   run: (model: string, isFallback: boolean) => Promise<T>,
   retryBudgetMs = DEFAULT_RETRY_BUDGET_MS
 ): Promise<T> {
   const started = Date.now();
+  const models = allModels.filter((m) => !skipForDailyQuota(m));
+  if (allModels.length > 0 && models.length === 0) {
+    throw new GeminiError(503, DAILY_QUOTA_MESSAGE, 429);
+  }
   for (const [i, model] of models.entries()) {
     try {
-      return await run(model, i > 0);
+      // "Fallback" means not the caller's first choice, even when that was skipped.
+      return await run(model, allModels.indexOf(model) > 0);
     } catch (err) {
+      if (err instanceof GeminiError && err.message === DAILY_QUOTA_MESSAGE) {
+        dailyQuotaSkipUntil.set(model, Date.now() + DAILY_QUOTA_SKIP_MS);
+      }
       const next = models[i + 1];
       const outOfTime = Date.now() - started >= retryBudgetMs;
       if (!(err instanceof GeminiError) || !next || outOfTime) throw err;
@@ -143,14 +179,23 @@ type CompleteOptions = {
   model?: string;
   /** Models to try, in order, when `model` is busy or out of quota. */
   fallbackModels?: string[];
+  /**
+   * Switch thinking off (thinkingBudget 0) on every model tried, not only on
+   * fallbacks. For 2.5 Flash used as a primary: its thinking tokens otherwise
+   * eat the output budget. Not valid for Pro models, which always think.
+   */
+  disableThinking?: boolean;
   /** Stop scheduling retries and fallbacks after this many ms (default 20s). */
   retryBudgetMs?: number;
+  /** Abort the request (and, for streamText, stop reading the stream). */
+  signal?: AbortSignal;
 };
 
 async function callGeminiRaw(
   model: string,
   body: Record<string, unknown>,
-  retryBudgetMs?: number
+  retryBudgetMs?: number,
+  signal?: AbortSignal
 ): Promise<string> {
   const url = `${API_BASE}/${model}:generateContent?key=${GEMINI_API_KEY}`;
   const res = await geminiFetch(
@@ -159,6 +204,7 @@ async function callGeminiRaw(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
+      ...(signal ? { signal } : {}),
     },
     "API",
     retryBudgetMs
@@ -228,9 +274,14 @@ export async function complete(
         buildTextBody(
           prompt,
           opts,
-          isFallback && NO_THINKING_FALLBACK_MODELS.has(model)
+          thinkingOff(
+            model,
+            opts.disableThinking === true ||
+              (isFallback && NO_THINKING_FALLBACK_MODELS.has(model))
+          )
         ),
-        opts.retryBudgetMs
+        opts.retryBudgetMs,
+        opts.signal
       ),
     opts.retryBudgetMs
   );
@@ -255,27 +306,33 @@ export async function* streamText(
   prompt: string,
   opts: Omit<CompleteOptions, "responseSchema"> = {}
 ): AsyncGenerator<string> {
-  const modelName = opts.model ?? DEFAULT_TEXT_MODEL;
-  const body: Record<string, unknown> = {
-    contents: [{ role: "user", parts: [{ text: prompt }] }],
-    generationConfig: {
-      maxOutputTokens: opts.maxOutputTokens ?? 65536,
-      temperature: opts.temperature ?? 0.3,
-    },
-  };
-  if (opts.system) {
-    body.systemInstruction = { parts: [{ text: opts.system }] };
-  }
-
-  const url = `${API_BASE}/${modelName}:streamGenerateContent?alt=sse&key=${GEMINI_API_KEY}`;
-  const res = await geminiFetch(
-    url,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    },
-    "stream",
+  // Fallback models (when given) are only tried while opening the stream: once
+  // text has started flowing, switching models would repeat or garble it.
+  const models = [opts.model ?? DEFAULT_TEXT_MODEL, ...(opts.fallbackModels ?? [])];
+  const res = await withModelFallback(
+    models,
+    (modelName, isFallback) =>
+      geminiFetch(
+        `${API_BASE}/${modelName}:streamGenerateContent?alt=sse&key=${GEMINI_API_KEY}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(
+            buildTextBody(
+              prompt,
+              opts,
+              thinkingOff(
+                modelName,
+                opts.disableThinking === true ||
+                  (isFallback && NO_THINKING_FALLBACK_MODELS.has(modelName))
+              )
+            )
+          ),
+          ...(opts.signal ? { signal: opts.signal } : {}),
+        },
+        "stream",
+        opts.retryBudgetMs
+      ),
     opts.retryBudgetMs
   );
 
@@ -284,30 +341,39 @@ export async function* streamText(
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  let finished = false;
 
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) {
+        finished = true;
+        break;
+      }
+      buffer += decoder.decode(value, { stream: true });
 
-    const lines = buffer.split("\n");
-    buffer = lines.pop() ?? "";
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
 
-    for (const line of lines) {
-      if (!line.startsWith("data:")) continue;
-      const payload = line.slice(5).trim();
-      if (!payload) continue;
-      try {
-        const parsed = JSON.parse(payload);
-        const parts: Array<{ text?: string }> =
-          parsed?.candidates?.[0]?.content?.parts ?? [];
-        for (const part of parts) {
-          if (part.text) yield part.text;
+      for (const line of lines) {
+        if (!line.startsWith("data:")) continue;
+        const payload = line.slice(5).trim();
+        if (!payload) continue;
+        try {
+          const parsed = JSON.parse(payload);
+          const parts: Array<{ text?: string }> =
+            parsed?.candidates?.[0]?.content?.parts ?? [];
+          for (const part of parts) {
+            if (part.text) yield part.text;
+          }
+        } catch {
+          // partial JSON — skip, next chunk will complete it
         }
-      } catch {
-        // partial JSON — skip, next chunk will complete it
       }
     }
+  } finally {
+    // The caller stopped early (or the request was aborted): stop downloading.
+    if (!finished) reader.cancel().catch(() => {});
   }
 }
 
@@ -333,10 +399,17 @@ type VisionInput = {
   system?: string;
   responseSchema?: Schema;
   maxOutputTokens?: number;
+  /** The model to try first (default: the shared vision model). */
+  model?: string;
+  /** Models to try, in order, when the vision model is busy or out of quota. */
+  fallbackModels?: string[];
 };
 
 export async function vision(input: VisionInput): Promise<string> {
-  const body: Record<string, unknown> = {
+  const buildBody = (disableThinking: boolean): Record<string, unknown> => ({
+    ...(input.system
+      ? { systemInstruction: { parts: [{ text: input.system }] } }
+      : {}),
     contents: [
       {
         role: "user",
@@ -360,14 +433,22 @@ export async function vision(input: VisionInput): Promise<string> {
             responseSchema: input.responseSchema,
           }
         : {}),
+      ...(disableThinking ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
     },
-  };
+  });
 
-  if (input.system) {
-    body.systemInstruction = { parts: [{ text: input.system }] };
-  }
-
-  return callGeminiRaw(DEFAULT_VISION_MODEL, body);
+  // Same per-model daily buckets as text: a fallback keeps receipt scans
+  // working when the first model's free allowance for the day is gone.
+  return withModelFallback(
+    [input.model ?? DEFAULT_VISION_MODEL, ...(input.fallbackModels ?? [])],
+    (model, isFallback) =>
+      callGeminiRaw(
+        model,
+        buildBody(
+          thinkingOff(model, isFallback && NO_THINKING_FALLBACK_MODELS.has(model))
+        )
+      )
+  );
 }
 
 async function embedRest(

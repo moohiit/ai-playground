@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   LayoutAnimation,
   Pressable,
@@ -30,7 +31,16 @@ import { formatDay, localISODate } from "../../lib/dates";
 import { headlineMoney, toDaySections, type DaySection } from "../../lib/format";
 import { showActions, type ActionOption } from "../../lib/actions";
 import { haptic } from "../../lib/haptics";
-import { getBaseCurrency } from "../../lib/prefs";
+import { getBaseCurrency, getPrefs } from "../../lib/prefs";
+import {
+  SMART_SEARCH_HINT,
+  parseSmartSearch,
+  removeSmartPhrase,
+  withoutSmartKinds,
+  type SmartChip,
+  type SmartChipKind,
+  type SmartSearchOptions,
+} from "../../lib/smartSearch";
 import { theme, useTheme, darkTheme, lightTheme, type Theme } from "../../lib/theme";
 
 import { Glass } from "../../components/glass";
@@ -88,6 +98,30 @@ function rangeToDateFrom(range: RangeKey): string | null {
 
 const baseAmount = (e: Expense) => e.amountBase ?? e.amount;
 
+/**
+ * The filters the list, the totals above it and the CSV export all send, so
+ * the three always describe the same rows.
+ */
+type SharedFilters = {
+  category: string;
+  q: string;
+  dateFrom: string | null;
+  dateTo: string | null;
+  amountMin?: number;
+  amountMax?: number;
+  mine: boolean;
+};
+
+function setSharedFilters(params: URLSearchParams, f: SharedFilters) {
+  if (f.category) params.set("category", f.category);
+  if (f.q) params.set("q", f.q);
+  if (f.dateFrom) params.set("dateFrom", f.dateFrom);
+  if (f.dateTo) params.set("dateTo", f.dateTo);
+  if (f.amountMin !== undefined) params.set("amountMin", String(f.amountMin));
+  if (f.amountMax !== undefined) params.set("amountMax", String(f.amountMax));
+  if (f.mine) params.set("mine", "true");
+}
+
 export default function ExpensesScreen() {
   const theme = useTheme();
   const styles = STYLES[theme.scheme];
@@ -100,9 +134,11 @@ export default function ExpensesScreen() {
   const [totalAmount, setTotalAmount] = useState(0);
   const [incomeAmount, setIncomeAmount] = useState(0);
   const [netAmount, setNetAmount] = useState(0);
-  const [view, setView] = useState<ViewMode>("all");
-  const [direction, setDirection] = useState<DirectionFilter>("expense");
-  const [category, setCategory] = useState<string>("");
+  // What the filter chips are set to. The list uses `view`, `direction` and
+  // `category` below, which smart search can override.
+  const [viewPick, setView] = useState<ViewMode>("all");
+  const [directionPick, setDirection] = useState<DirectionFilter>("expense");
+  const [categoryPick, setCategory] = useState<string>("");
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [range, setRange] = useState<RangeKey>("all");
@@ -120,6 +156,35 @@ export default function ExpensesScreen() {
   const [exporting, setExporting] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const [base, setBase] = useState("INR");
+  const [weekStart, setWeekStart] = useState<0 | 1>(1);
+
+  // Smart search: "swiggy last month over 200" is read into filters by plain
+  // code (lib/smartSearch.ts — no AI, so it is instant and free). Whatever it
+  // understands wins over the matching filter chips for as long as the words
+  // are in the box; the leftover words are the ordinary text search.
+  const today = localISODate();
+  const baseSymbol = currencySymbol(base);
+  const smartOpts = useMemo<SmartSearchOptions>(
+    () => ({
+      today,
+      weekStart,
+      categories: CATEGORIES,
+      incomeCategories: INCOME_CATEGORIES,
+      currencySymbol: baseSymbol,
+    }),
+    [today, weekStart, baseSymbol]
+  );
+  const smart = useMemo(
+    () => parseSmartSearch(debouncedSearch, smartOpts),
+    [debouncedSearch, smartOpts]
+  );
+  const view: ViewMode = smart.type ?? viewPick;
+  const direction: DirectionFilter = smart.direction ?? directionPick;
+  const category = smart.category ?? categoryPick;
+  const dateFrom = smart.date ? smart.date.from : rangeToDateFrom(range);
+  const dateTo = smart.date ? smart.date.to : null;
+  const searchText = smart.text.slice(0, 100); // the API's limit on q
+  const { amountMin, amountMax } = smart;
 
   // Only the latest in-flight fetch may write state — changing a filter on
   // page > 1 fires two overlapping requests (stale-page + page-reset), and a
@@ -128,25 +193,27 @@ export default function ExpensesScreen() {
 
   const fetchExpenses = useCallback(async () => {
     const seq = ++fetchSeqRef.current;
-    const dateFrom = rangeToDateFrom(range);
+    const shared: SharedFilters = {
+      category,
+      q: searchText,
+      dateFrom,
+      dateTo,
+      amountMin,
+      amountMax,
+      mine,
+    };
     const params = new URLSearchParams({
       limit: String(PAGE_SIZE),
       page: String(page),
     });
     if (view !== "all") params.set("type", view);
     params.set("direction", direction);
-    if (category) params.set("category", category);
-    if (debouncedSearch) params.set("q", debouncedSearch);
-    if (dateFrom) params.set("dateFrom", dateFrom);
     params.set("settled", settled);
-    if (mine) params.set("mine", "true");
+    setSharedFilters(params, shared);
 
     // Summary is direction-agnostic so Income/Net always reflect the full picture.
     const summaryParams = new URLSearchParams({ scope: view, settled });
-    if (mine) summaryParams.set("mine", "true");
-    if (category) summaryParams.set("category", category);
-    if (debouncedSearch) summaryParams.set("q", debouncedSearch);
-    if (dateFrom) summaryParams.set("dateFrom", dateFrom);
+    setSharedFilters(summaryParams, shared);
 
     try {
       const [expRes, sumRes] = await Promise.all([
@@ -165,7 +232,20 @@ export default function ExpensesScreen() {
     } catch {
       // keep last good state on transient errors
     }
-  }, [view, direction, category, debouncedSearch, range, settled, mine, page, authFetch]);
+  }, [
+    view,
+    direction,
+    category,
+    searchText,
+    dateFrom,
+    dateTo,
+    amountMin,
+    amountMax,
+    settled,
+    mine,
+    page,
+    authFetch,
+  ]);
 
   useFocusEffect(
     useCallback(() => {
@@ -185,7 +265,17 @@ export default function ExpensesScreen() {
 
   useEffect(() => {
     getBaseCurrency(authFetch).then(setBase);
+    // "this week" in the search box starts on the day the person chose.
+    getPrefs(authFetch).then((p) => {
+      if (p?.weekStart === 0 || p?.weekStart === 1) setWeekStart(p.weekStart);
+    });
   }, [authFetch]);
+
+  // Say what the search was understood as, for anyone not looking at the chips.
+  const understood = smart.chips.map((c) => c.label).join(", ");
+  useEffect(() => {
+    if (understood) AccessibilityInfo.announceForAccessibility(`Search understood: ${understood}`);
+  }, [understood]);
 
   useEffect(() => {
     setPage(1);
@@ -200,15 +290,19 @@ export default function ExpensesScreen() {
   async function handleExportCsv() {
     if (exporting || total === 0) return;
     setExporting(true);
-    const dateFrom = rangeToDateFrom(range);
     const params = new URLSearchParams();
     if (view !== "all") params.set("type", view);
     params.set("direction", direction);
-    if (category) params.set("category", category);
-    if (debouncedSearch) params.set("q", debouncedSearch);
-    if (dateFrom) params.set("dateFrom", dateFrom);
     params.set("settled", settled);
-    if (mine) params.set("mine", "true");
+    setSharedFilters(params, {
+      category,
+      q: searchText,
+      dateFrom,
+      dateTo,
+      amountMin,
+      amountMax,
+      mine,
+    });
     try {
       await exportExpensesCsv({ authFetch, params });
     } catch {
@@ -302,24 +396,72 @@ export default function ExpensesScreen() {
   }
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  // Filters behind the "Filters" toggle — search and range stay in view.
+  // Filters behind the "Filters" toggle — search and range stay in view. A
+  // group the search is currently speaking for is not counted: it shows as a
+  // chip under the search box instead.
   const panelFilterCount =
-    (view !== "all" ? 1 : 0) +
-    (direction !== "expense" ? 1 : 0) +
-    (category !== "" ? 1 : 0) +
+    (!smart.type && viewPick !== "all" ? 1 : 0) +
+    (!smart.direction && directionPick !== "expense" ? 1 : 0) +
+    (!smart.category && categoryPick !== "" ? 1 : 0) +
     (settled !== "false" ? 1 : 0) +
     (mine ? 1 : 0);
   const hasFilters = panelFilterCount > 0 || search !== "" || range !== "all";
+
+  // New text for the search box, applied at once rather than after the
+  // typing debounce: it came from a tap, so there is nothing to wait for.
+  function applySearch(next: string) {
+    setSearch(next);
+    setDebouncedSearch(next.trim());
+  }
 
   function clearFilters() {
     haptic.select();
     setView("all");
     setDirection("expense");
     setCategory("");
-    setSearch("");
+    applySearch("");
     setRange("all");
     setSettled("false");
     setMine(false);
+  }
+
+  function removeSearchChip(chip: SmartChip) {
+    applySearch(removeSmartPhrase(search, chip));
+  }
+
+  // Picking a filter chip while the search is speaking for that group hands
+  // the group back: the words that pinned it leave the search box, and the
+  // pick applies.
+  function releaseFromSearch(kinds: SmartChipKind[]): string {
+    const next = withoutSmartKinds(search, kinds, smartOpts);
+    if (next !== search) applySearch(next);
+    return next;
+  }
+
+  function pickView(v: ViewMode) {
+    if (smart.type) releaseFromSearch(["type"]);
+    setView(v);
+  }
+
+  function pickDirection(d: DirectionFilter) {
+    if (smart.direction) {
+      const next = releaseFromSearch(["direction"]);
+      // A category brings its own flow (Salary is income). If that still
+      // disagrees with the pick, the category has to go too.
+      const implied = parseSmartSearch(next, smartOpts).direction;
+      if (implied && implied !== d) applySearch(withoutSmartKinds(next, ["category"], smartOpts));
+    }
+    setDirection(d);
+  }
+
+  function pickCategory(c: string) {
+    if (smart.category) releaseFromSearch(["category"]);
+    setCategory(c);
+  }
+
+  function pickRange(r: RangeKey) {
+    if (smart.date) releaseFromSearch(["date"]);
+    setRange(r);
   }
 
   // Headline follows the active flow filter so it matches the listed rows.
@@ -426,7 +568,7 @@ export default function ExpensesScreen() {
           <Input
             value={search}
             onChangeText={setSearch}
-            placeholder="Search description, items, category…"
+            placeholder={SMART_SEARCH_HINT}
             accessibilityLabel="Search expenses"
             autoCapitalize="none"
             autoCorrect={false}
@@ -435,7 +577,7 @@ export default function ExpensesScreen() {
           />
           {search !== "" && (
             <Pressable
-              onPress={() => setSearch("")}
+              onPress={() => applySearch("")}
               accessibilityRole="button"
               accessibilityLabel="Clear search"
               hitSlop={12}
@@ -445,6 +587,22 @@ export default function ExpensesScreen() {
           )}
         </View>
       </Glass>
+
+      {/* What the search was understood as. Tapping one takes its words back out. */}
+      {smart.chips.length > 0 && (
+        <Animated.View
+          entering={reduceMotion ? undefined : FadeInDown.duration(180)}
+          style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}
+        >
+          {smart.chips.map((c) => (
+            <SearchChip
+              key={`${c.kind}-${c.start}`}
+              label={c.label}
+              onRemove={() => removeSearchChip(c)}
+            />
+          ))}
+        </Animated.View>
+      )}
 
       {/* Filters toggle + date range, always in reach */}
       <ScrollView
@@ -460,12 +618,14 @@ export default function ExpensesScreen() {
           expanded={showFilters}
           onPress={() => setShowFilters((s) => !s)}
         />
+        {smart.date ? <FromSearch what="Dates" /> : null}
         {RANGES.map((r) => (
           <Chip
             key={r.key}
             label={r.label}
-            active={range === r.key}
-            onPress={() => setRange(r.key)}
+            active={!smart.date && range === r.key}
+            dimmed={!!smart.date}
+            onPress={() => pickRange(r.key)}
           />
         ))}
         {hasFilters && <Chip label="Clear all" onPress={clearFilters} active={false} />}
@@ -474,18 +634,19 @@ export default function ExpensesScreen() {
       {showFilters && (
         <Animated.View entering={FadeInDown.duration(220)}>
           <Glass radius={theme.radius.lg} style={{ padding: 14, gap: 12 }}>
-            <FilterRow label="Show">
+            <FilterRow label="Show" fromSearch={!!smart.type}>
               {(["all", "personal", "group"] as const).map((v) => (
                 <Chip
                   key={v}
                   label={v === "all" ? "All" : v === "personal" ? "Personal" : "Group"}
                   active={view === v}
-                  onPress={() => setView(v)}
+                  dimmed={!!smart.type}
+                  onPress={() => pickView(v)}
                 />
               ))}
             </FilterRow>
 
-            <FilterRow label="Flow">
+            <FilterRow label="Flow" fromSearch={!!smart.direction}>
               {([
                 ["expense", "Expense"],
                 ["income", "Income"],
@@ -495,7 +656,8 @@ export default function ExpensesScreen() {
                   key={val}
                   label={label}
                   active={direction === val}
-                  onPress={() => setDirection(val)}
+                  dimmed={!!smart.direction}
+                  onPress={() => pickDirection(val)}
                 />
               ))}
             </FilterRow>
@@ -521,7 +683,10 @@ export default function ExpensesScreen() {
             </FilterRow>
 
             <View>
-              <Text style={styles.filterLabel}>Category</Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <Text style={styles.filterLabel}>Category</Text>
+                {smart.category ? <FromSearch /> : null}
+              </View>
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
@@ -531,7 +696,8 @@ export default function ExpensesScreen() {
                 <Chip
                   label="All categories"
                   active={category === ""}
-                  onPress={() => setCategory("")}
+                  dimmed={!!smart.category}
+                  onPress={() => pickCategory("")}
                 />
                 {/* Income rows carry their own categories (Salary, Refund…),
                     which were absent from this picker — so filtering income by
@@ -548,7 +714,8 @@ export default function ExpensesScreen() {
                     label={c}
                     icon={categoryIcon(c)}
                     active={category === c}
-                    onPress={() => setCategory(c)}
+                    dimmed={!!smart.category}
+                    onPress={() => pickCategory(c)}
                   />
                 ))}
               </ScrollView>
@@ -717,14 +884,80 @@ export default function ExpensesScreen() {
   );
 }
 
-function FilterRow({ label, children }: { label: string; children: React.ReactNode }) {
+/**
+ * Marks a filter group the search box is currently speaking for: "from
+ * search", or "Dates from search" where there is no label beside it.
+ */
+function FromSearch({ what }: { what?: string }) {
+  const theme = useTheme();
+  return (
+    <View style={{ justifyContent: "center" }}>
+      <Text style={{ color: theme.accent.violet, fontSize: 11, fontWeight: "600" }}>
+        {what ? `${what} from search` : "from search"}
+      </Text>
+    </View>
+  );
+}
+
+function FilterRow({
+  label,
+  fromSearch = false,
+  children,
+}: {
+  label: string;
+  /** The search box named this filter, so it wins while those words are there. */
+  fromSearch?: boolean;
+  children: React.ReactNode;
+}) {
   const theme = useTheme();
   const styles = STYLES[theme.scheme];
   return (
     <View>
-      <Text style={styles.filterLabel}>{label}</Text>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <Text style={styles.filterLabel}>{label}</Text>
+        {fromSearch ? <FromSearch /> : null}
+      </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 }}>{children}</View>
     </View>
+  );
+}
+
+/** One thing smart search understood. Tapping it takes those words back out. */
+function SearchChip({ label, onRemove }: { label: string; onRemove: () => void }) {
+  const theme = useTheme();
+  return (
+    <Tap
+      onPress={() => {
+        haptic.select();
+        onRemove();
+      }}
+      accessibilityRole="button"
+      accessibilityLabel={`${label}, from your search`}
+      accessibilityHint="Removes it from the search"
+      hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+      style={({ pressed }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 5,
+        minHeight: 30,
+        maxWidth: "100%",
+        paddingLeft: 12,
+        paddingRight: 8,
+        borderRadius: theme.radius.pill,
+        borderWidth: StyleSheet.hairlineWidth * 2,
+        borderColor: "rgba(139,124,255,0.6)",
+        backgroundColor: "rgba(139,124,255,0.2)",
+        opacity: pressed ? 0.7 : 1,
+      })}
+    >
+      <Text
+        numberOfLines={1}
+        style={{ flexShrink: 1, color: theme.ink.primary, fontSize: 12, fontWeight: "700" }}
+      >
+        {label}
+      </Text>
+      <X size={13} color={theme.ink.secondary} strokeWidth={2.5} />
+    </Tap>
   );
 }
 
@@ -732,12 +965,18 @@ function Chip({
   label,
   icon,
   active,
+  dimmed = false,
   expanded,
   onPress,
 }: {
   label: string;
   icon?: LucideIcon;
   active: boolean;
+  /**
+   * The search box is speaking for this chip's group. It still works:
+   * picking it takes the words back out of the search.
+   */
+  dimmed?: boolean;
   expanded?: boolean;
   onPress: () => void;
 }) {
@@ -750,6 +989,7 @@ function Chip({
       }}
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityHint={dimmed ? "Set by your search. Choosing this replaces it." : undefined}
       accessibilityState={expanded === undefined ? { selected: active } : { expanded }}
       hitSlop={{ top: 6, bottom: 6 }}
       style={({ pressed }) => ({
@@ -762,7 +1002,7 @@ function Chip({
         borderWidth: StyleSheet.hairlineWidth * 2,
         borderColor: active ? "rgba(139,124,255,0.6)" : theme.glass.stroke,
         backgroundColor: active ? "rgba(139,124,255,0.2)" : theme.glass.fill,
-        opacity: pressed ? 0.7 : 1,
+        opacity: pressed ? 0.7 : dimmed ? 0.45 : 1,
       })}
     >
       {icon

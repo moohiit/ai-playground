@@ -20,7 +20,7 @@ export const SPLIT_HINT: Record<SplitMode, string> = {
   shares: "Shares per person (a couple counting double is 2)",
   exact: "Amount per person",
   percent: "Percent per person",
-  items: "Tap the people each line is for — anything left unassigned is shared",
+  items: "Tap who had each item — tax, service and tip follow what each person had",
 };
 
 /** Short label for a non-equal split, shown on expense rows. */

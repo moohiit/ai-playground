@@ -33,11 +33,29 @@ import {
   SheetFrame,
 } from "../../../components/screens/SheetFrame";
 import { Tap } from "../../../components/Tap";
+import { CollapsibleCard, SectionHeading, ShowAllRow } from "../../../components/notes/CollapsibleCard";
+import { DueChips } from "../../../components/notes/DueChips";
+import { SettledNoteRow } from "../../../components/notes/SettledNoteRow";
+import {
+  DONE_PREVIEW,
+  SETTLED_PREVIEW,
+  TODO_SECTIONS,
+  dueText,
+  groupNotes,
+  groupTodos,
+  storedDay,
+  type TodoSectionId,
+} from "../../../components/notes/organize";
+
 type TodoItem = {
   _id: string;
   text: string;
   done: boolean;
   dueDate: string | null;
+  // Sent by the server; used only to order the lists.
+  doneAt?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
 };
 
 const shortDate = (iso: string) => formatDay(iso, { day: "numeric", month: "short" });
@@ -94,6 +112,14 @@ export default function NotesScreen() {
   const [editTodoDue, setEditTodoDue] = useState("");
   const [todoPicker, setTodoPicker] = useState(false);
   const [savingTodo, setSavingTodo] = useState(false);
+
+  // Settled notes and done to-dos start folded away behind one row each.
+  // These last while the screen is open; nothing is stored.
+  const [settledOpen, setSettledOpen] = useState(false);
+  const [settledAll, setSettledAll] = useState(false);
+  const [doneOpen, setDoneOpen] = useState(false);
+  const [doneAll, setDoneAll] = useState(false);
+  const [clearingDone, setClearingDone] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -429,6 +455,7 @@ export default function NotesScreen() {
       }
       haptic.success();
       setTodoDue("");
+      setNewTodoPicker(false);
       setTodoText("");
       load();
     } catch {
@@ -481,8 +508,57 @@ export default function NotesScreen() {
     ]);
   }
 
+  function confirmClearDone() {
+    if (clearingDone) return;
+    const done = todos.filter((t) => t.done);
+    if (done.length === 0) return;
+    showAlert(
+      "Clear done to-dos?",
+      done.length === 1
+        ? "This deletes 1 done to-do. You can't undo it."
+        : `This deletes ${done.length} done to-dos. You can't undo it.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Clear", style: "destructive", onPress: () => clearDone(done) },
+      ]
+    );
+  }
+
+  // One by one with the same call a single delete uses, so a failure half
+  // way leaves the rest in place and can be reported.
+  async function clearDone(done: TodoItem[]) {
+    if (clearingDone) return;
+    setClearingDone(true);
+    if (editingTodoId && done.some((t) => t._id === editingTodoId)) cancelEditTodo();
+    let failed = 0;
+    for (const t of done) {
+      try {
+        const res = await authFetch(`/api/projects/expense-tracker/todos/${t._id}`, {
+          method: "DELETE",
+        });
+        // 404: already deleted somewhere else, which is where it was headed.
+        if (!res.ok && res.status !== 404) failed += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    await load();
+    setClearingDone(false);
+    if (failed === 0) {
+      haptic.success();
+    } else if (failed === done.length) {
+      showAlert("Couldn't clear them", "None of the done to-dos were deleted. Check your connection and try again.");
+    } else {
+      showAlert(
+        "Some are still here",
+        `${failed} of ${done.length} done to-dos couldn't be deleted. Try again.`
+      );
+    }
+  }
+
   const openNotes = notes.filter((n) => !n.settledAt);
-  const settledNotes = notes.filter((n) => n.settledAt);
+  // They owe you / You owe / Settled, each already in order.
+  const noteGroups = useMemo(() => groupNotes(notes), [notes]);
   // Notes are recorded in whatever currency the money changed hands in, and
   // there is no conversion here — adding them into one number and labelling
   // it with the first note's currency invented a figure. Total per currency
@@ -514,7 +590,23 @@ export default function NotesScreen() {
   }, [people, linkedEmail]);
 
   function noteMenu(n: MoneyNote) {
-    if (n.mirrored) return;
+    if (n.mirrored) {
+      // Someone else's note: all you can do is take it off your list. Open
+      // ones have that button on the card; a settled row has no buttons.
+      if (!n.settledAt) return;
+      showActions(
+        n.personName,
+        [
+          {
+            label: n.linkPending ? "Decline note" : "Hide note",
+            destructive: true,
+            onPress: () => confirmHideNote(n),
+          },
+        ],
+        `Added by ${n.ownerName || n.personName}`
+      );
+      return;
+    }
     showActions(n.personName, [
       { label: "Edit note", onPress: () => openEdit(n) },
       { label: n.settledAt ? "Reopen" : n.direction === "lent" ? "Mark returned" : "Mark repaid", onPress: () => toggleSettled(n) },
@@ -524,6 +616,9 @@ export default function NotesScreen() {
 
   const today = localISODate();
   const openTodos = todos.filter((t) => !t.done).length;
+  const todoGroups = useMemo(() => groupTodos(todos, today), [todos, today]);
+  const settledShown = settledAll ? noteGroups.settled : noteGroups.settled.slice(0, SETTLED_PREVIEW);
+  const doneShown = doneAll ? todoGroups.done : todoGroups.done.slice(0, DONE_PREVIEW);
 
   const renderNote = (n: MoneyNote) => (
     <NoteCard
@@ -539,6 +634,144 @@ export default function NotesScreen() {
       onAccept={() => acceptNote(n)}
     />
   );
+
+  // One to-do row; `section` is the list it sits in. Swaps to the inline
+  // editor while that row is being edited.
+  const renderTodo = (t: TodoItem, section: TodoSectionId, withDivider: boolean) => {
+    const overdue = section === "overdue";
+    const due = storedDay(t.dueDate);
+    // The Today heading already says when; every other row names its day.
+    const dueLine = due && section !== "today" ? dueText(due, today) : "";
+    const divider = withDivider
+      ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.glass.stroke }
+      : null;
+    // Being deleted by "Clear done": leave it alone until that finishes.
+    const clearing = clearingDone && t.done;
+
+    if (editingTodoId === t._id) {
+      return (
+        <View key={t._id} style={[{ padding: 12, gap: 10, backgroundColor: "rgba(99,102,241,0.08)" }, divider]}>
+          <Input
+            value={editTodoText}
+            onChangeText={setEditTodoText}
+            onSubmitEditing={saveTodoEdit}
+            placeholder="What needs doing?"
+            accessibilityLabel="Edit to-do"
+            returnKeyType="done"
+            autoFocus
+            className={FIELD_CLASS}
+          />
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <PickerField
+                value={editTodoDue ? `Due ${formatDay(editTodoDue)}` : ""}
+                icon={CalendarDays}
+                placeholder="Due date (optional)"
+                onPress={() => setTodoPicker(true)}
+                accessibilityLabel="Due date"
+              />
+            </View>
+            {editTodoDue !== "" && <ClearLink onPress={() => setEditTodoDue("")} />}
+          </View>
+          {todoPicker && (
+            <DateTimePicker
+              value={editTodoDue ? new Date(editTodoDue) : new Date()}
+              mode="date"
+              onChange={(_, d) => {
+                setTodoPicker(false);
+                if (d) setEditTodoDue(localISODate(d));
+              }}
+            />
+          )}
+          <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
+            <HeaderButton compact label="Cancel" disabled={savingTodo} onPress={cancelEditTodo} />
+            <HeaderButton
+              compact
+              prominent
+              label={savingTodo ? "…" : "Save"}
+              disabled={savingTodo || !editTodoText.trim()}
+              onPress={saveTodoEdit}
+              accessibilityLabel="Save to-do"
+            />
+          </View>
+        </View>
+      );
+    }
+
+    return (
+      <View key={t._id} style={[{ flexDirection: "row", alignItems: "center", paddingRight: 6 }, divider]}>
+        <Tap
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: t.done, busy: busyId === t._id || clearing, disabled: clearing }}
+          accessibilityLabel={`${t.text}${due ? `, ${dueText(due, today)}` : ""}${overdue ? ", overdue" : ""}`}
+          accessibilityHint="Double-tap to tick off. Long-press for more."
+          disabled={clearing}
+          onPress={() => toggleTodo(t)}
+          onLongPress={() =>
+            showActions(t.text, [
+              { label: "Edit", onPress: () => startEditTodo(t) },
+              { label: "Delete", destructive: true, onPress: () => confirmDeleteTodo(t) },
+            ])
+          }
+          style={({ pressed }) => ({
+            flex: 1,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 12,
+            paddingHorizontal: 14,
+            paddingVertical: 12,
+            minHeight: 56,
+            opacity: clearing ? 0.35 : t.done ? 0.55 : pressed ? 0.8 : 1,
+          })}
+        >
+          <View
+            style={{
+              width: 24,
+              height: 24,
+              borderRadius: 12,
+              alignItems: "center",
+              justifyContent: "center",
+              borderWidth: 1.5,
+              borderColor: t.done ? theme.money.owed : overdue ? theme.money.owe : theme.ink.muted,
+              backgroundColor: t.done ? `${theme.money.owed}33` : "transparent",
+            }}
+          >
+            {t.done && <Check size={14} color={theme.money.owed} strokeWidth={3} />}
+          </View>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text
+              style={{
+                color: t.done ? theme.ink.muted : theme.ink.primary,
+                fontSize: 15,
+                textDecorationLine: t.done ? "line-through" : "none",
+              }}
+            >
+              {t.text}
+            </Text>
+            {dueLine !== "" && (
+              <Text
+                style={{
+                  marginTop: 2,
+                  fontSize: 12,
+                  fontWeight: overdue ? "700" : "400",
+                  color: overdue ? theme.money.owe : theme.ink.muted,
+                }}
+              >
+                {dueLine}
+              </Text>
+            )}
+          </View>
+        </Tap>
+        <HeaderButton
+          compact
+          label="Edit"
+          disabled={clearing}
+          onPress={() => startEditTodo(t)}
+          accessibilityLabel={`Edit ${t.text}`}
+        />
+      </View>
+    );
+  };
 
   return (
     <SafeAreaView className="flex-1" edges={["top"]}>
@@ -567,7 +800,7 @@ export default function NotesScreen() {
       </View>
 
       <KeyboardAwareScreen
-        contentContainerStyle={{ padding: 16, paddingTop: 10, paddingBottom: 40, gap: 12 }}
+        contentContainerStyle={{ padding: 16, paddingTop: 10, paddingBottom: 132, gap: 12 }}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.accent.indigo} />
         }
@@ -606,7 +839,7 @@ export default function NotesScreen() {
             )}
 
             {/* Money notes */}
-            {openNotes.length === 0 && settledNotes.length === 0 ? (
+            {notes.length === 0 ? (
               <EmptyState
                 icon={Handshake}
                 title="No money notes yet"
@@ -616,8 +849,18 @@ export default function NotesScreen() {
               />
             ) : (
               <>
-                {openNotes.length > 0 && <SectionLabel>{`Open · ${openNotes.length}`}</SectionLabel>}
-                {openNotes.map(renderNote)}
+                {noteGroups.theyOwe.length > 0 && (
+                  <>
+                    <SectionLabel>{`They owe you · ${noteGroups.theyOwe.length}`}</SectionLabel>
+                    {noteGroups.theyOwe.map(renderNote)}
+                  </>
+                )}
+                {noteGroups.youOwe.length > 0 && (
+                  <>
+                    <SectionLabel>{`You owe · ${noteGroups.youOwe.length}`}</SectionLabel>
+                    {noteGroups.youOwe.map(renderNote)}
+                  </>
+                )}
                 {openNotes.length === 0 && (
                   <EmptyState
                     compact
@@ -628,8 +871,28 @@ export default function NotesScreen() {
                     tone={theme.money.owed}
                   />
                 )}
-                {settledNotes.length > 0 && <SectionLabel>{`Settled · ${settledNotes.length}`}</SectionLabel>}
-                {settledNotes.map(renderNote)}
+                {noteGroups.settled.length > 0 && (
+                  <CollapsibleCard
+                    label="Settled"
+                    count={noteGroups.settled.length}
+                    open={settledOpen}
+                    onToggle={() => setSettledOpen((v) => !v)}
+                  >
+                    {settledShown.map((n, i) => (
+                      <SettledNoteRow
+                        key={n._id}
+                        note={n}
+                        busy={busyId === n._id}
+                        divider={i > 0}
+                        onPress={() => (n.mirrored ? noteMenu(n) : openEdit(n))}
+                        onLongPress={() => noteMenu(n)}
+                      />
+                    ))}
+                    {noteGroups.settled.length > settledShown.length && (
+                      <ShowAllRow count={noteGroups.settled.length} onPress={() => setSettledAll(true)} />
+                    )}
+                  </CollapsibleCard>
+                )}
                 <Text style={{ textAlign: "center", color: theme.ink.muted, fontSize: 11, paddingHorizontal: 4 }}>
                   Tap a note to edit · long-press for more
                 </Text>
@@ -658,18 +921,16 @@ export default function NotesScreen() {
                   accessibilityLabel="Add to-do"
                 />
               </View>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-                <View style={{ flex: 1 }}>
-                  <PickerField
-                    value={todoDue ? `Due ${formatDay(todoDue)}` : ""}
-                    icon={CalendarDays}
-                    placeholder="Due date (optional)"
-                    onPress={() => setNewTodoPicker(true)}
-                    accessibilityLabel="Due date for the new to-do"
-                  />
-                </View>
-                {todoDue !== "" && <ClearLink onPress={() => setTodoDue("")} label="Clear" />}
-              </View>
+              <DueChips
+                value={todoDue}
+                today={today}
+                onChange={(day) => {
+                  setTodoDue(day);
+                  setNewTodoPicker(false);
+                }}
+                // A second tap puts the picker away again without choosing.
+                onPick={() => setNewTodoPicker((v) => !v)}
+              />
             </Glass>
             {newTodoPicker && (
               <DateTimePicker
@@ -691,125 +952,58 @@ export default function NotesScreen() {
                 tone={theme.money.owed}
               />
             ) : (
-              <Glass radius={theme.radius.lg}>
-                {todos.map((t, i) => {
-                  const overdue = !t.done && !!t.dueDate && t.dueDate.slice(0, 10) < today;
-                  const divider = i > 0 ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.glass.stroke } : null;
-                  if (editingTodoId === t._id) {
-                    return (
-                      <View key={t._id} style={[{ padding: 12, gap: 10, backgroundColor: "rgba(99,102,241,0.08)" }, divider]}>
-                        <Input
-                          value={editTodoText}
-                          onChangeText={setEditTodoText}
-                          onSubmitEditing={saveTodoEdit}
-                          placeholder="What needs doing?"
-                          accessibilityLabel="Edit to-do"
-                          returnKeyType="done"
-                          autoFocus
-                          className={FIELD_CLASS}
-                        />
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-                          <View style={{ flex: 1 }}>
-                            <PickerField
-                              value={editTodoDue ? `Due ${formatDay(editTodoDue)}` : ""}
-                              icon={CalendarDays}
-                              placeholder="Due date (optional)"
-                              onPress={() => setTodoPicker(true)}
-                              accessibilityLabel="Due date"
-                            />
-                          </View>
-                          {editTodoDue !== "" && <ClearLink onPress={() => setEditTodoDue("")} />}
-                        </View>
-                        {todoPicker && (
-                          <DateTimePicker
-                            value={editTodoDue ? new Date(editTodoDue) : new Date()}
-                            mode="date"
-                            onChange={(_, d) => {
-                              setTodoPicker(false);
-                              if (d) setEditTodoDue(localISODate(d));
-                            }}
-                          />
-                        )}
-                        <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
-                          <HeaderButton compact label="Cancel" disabled={savingTodo} onPress={cancelEditTodo} />
-                          <HeaderButton
-                            compact
-                            prominent
-                            label={savingTodo ? "…" : "Save"}
-                            disabled={savingTodo || !editTodoText.trim()}
-                            onPress={saveTodoEdit}
-                            accessibilityLabel="Save to-do"
-                          />
-                        </View>
-                      </View>
-                    );
-                  }
+              <>
+                {openTodos === 0 && (
+                  <EmptyState
+                    compact
+                    icon={PartyPopper}
+                    title="All done"
+                    text="Nothing left on your list."
+                    tone={theme.money.owed}
+                  />
+                )}
+                {TODO_SECTIONS.map((section) => {
+                  // Done is the folded card below.
+                  if (section.id === "done") return null;
+                  const items = todoGroups[section.id];
+                  if (items.length === 0) return null;
+                  const warn = section.id === "overdue";
                   return (
-                    <View key={t._id} style={[{ flexDirection: "row", alignItems: "center", paddingRight: 6 }, divider]}>
-                      <Tap
-                        accessibilityRole="checkbox"
-                        accessibilityState={{ checked: t.done, busy: busyId === t._id }}
-                        accessibilityLabel={`${t.text}${t.dueDate ? `, due ${shortDate(t.dueDate)}` : ""}${overdue ? ", overdue" : ""}`}
-                        accessibilityHint="Double-tap to tick off. Long-press for more."
-                        onPress={() => toggleTodo(t)}
-                        onLongPress={() =>
-                          showActions(t.text, [
-                            { label: "Edit", onPress: () => startEditTodo(t) },
-                            { label: "Delete", destructive: true, onPress: () => confirmDeleteTodo(t) },
-                          ])
-                        }
-                        style={({ pressed }) => ({
-                          flex: 1,
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 12,
-                          paddingHorizontal: 14,
-                          paddingVertical: 12,
-                          minHeight: 56,
-                          opacity: t.done ? 0.55 : pressed ? 0.8 : 1,
-                        })}
-                      >
-                        <View
-                          style={{
-                            width: 24,
-                            height: 24,
-                            borderRadius: 12,
-                            alignItems: "center",
-                            justifyContent: "center",
-                            borderWidth: 1.5,
-                            borderColor: t.done ? theme.money.owed : "rgba(255,255,255,0.35)",
-                            backgroundColor: t.done ? `${theme.money.owed}33` : "transparent",
-                          }}
-                        >
-                          {t.done && <Check size={14} color={theme.money.owed} strokeWidth={3} />}
-                        </View>
-                        <View style={{ flex: 1, minWidth: 0 }}>
-                          <Text
-                            style={{
-                              color: t.done ? theme.ink.muted : theme.ink.primary,
-                              fontSize: 15,
-                              textDecorationLine: t.done ? "line-through" : "none",
-                            }}
-                          >
-                            {t.text}
-                          </Text>
-                          {t.dueDate && (
-                            <Text style={{ marginTop: 2, fontSize: 12, fontWeight: overdue ? "700" : "400", color: overdue ? theme.money.owe : theme.ink.muted }}>
-                              {overdue ? "Overdue · " : "Due "}{shortDate(t.dueDate)}
-                            </Text>
-                          )}
-                        </View>
-                      </Tap>
-                      <HeaderButton compact label="Edit" onPress={() => startEditTodo(t)} accessibilityLabel={`Edit ${t.text}`} />
+                    <View key={section.id} style={{ gap: 6 }}>
+                      <SectionHeading
+                        label={section.label}
+                        count={items.length}
+                        tone={warn ? theme.money.owe : undefined}
+                      />
+                      <Glass radius={theme.radius.lg} tint={warn ? `${theme.money.owe}14` : undefined}>
+                        {items.map((t, i) => renderTodo(t, section.id, i > 0))}
+                      </Glass>
                     </View>
                   );
                 })}
-              </Glass>
-            )}
-            {todos.length > 0 && (
-              <Text style={{ textAlign: "center", color: theme.ink.muted, fontSize: 11, paddingHorizontal: 4 }}>
-                Tap to tick off · long-press for more
-              </Text>
+                {todoGroups.done.length > 0 && (
+                  <CollapsibleCard
+                    label="Done"
+                    count={todoGroups.done.length}
+                    open={doneOpen}
+                    onToggle={() => setDoneOpen((v) => !v)}
+                    action={{
+                      label: clearingDone ? "Clearing…" : "Clear done",
+                      onPress: confirmClearDone,
+                      disabled: clearingDone,
+                      accessibilityLabel: "Clear done to-dos",
+                    }}
+                  >
+                    {doneShown.map((t, i) => renderTodo(t, "done", i > 0))}
+                    {todoGroups.done.length > doneShown.length && (
+                      <ShowAllRow count={todoGroups.done.length} onPress={() => setDoneAll(true)} />
+                    )}
+                  </CollapsibleCard>
+                )}
+                <Text style={{ textAlign: "center", color: theme.ink.muted, fontSize: 11, paddingHorizontal: 4 }}>
+                  Tap to tick off · long-press for more
+                </Text>
+              </>
             )}
           </>
         )}

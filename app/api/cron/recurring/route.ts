@@ -4,6 +4,7 @@ import { runDueRecurring, runDailyGroupJobs } from "@/modules/expense-tracker/se
 import { connectDB } from "@/lib/db";
 import { RecurringRule } from "@/modules/expense-tracker/models";
 import { getUserPushConfig, notifyBillsDue } from "@/modules/expense-tracker/push";
+import { runWeeklyCheckinPush } from "@/modules/expense-tracker/checkin/cron";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,6 +33,7 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  const cronStarted = Date.now();
   try {
     const now = new Date();
     const result = await runDueRecurring(now);
@@ -72,7 +74,20 @@ export async function GET(req: Request) {
       console.error("[cron/recurring] group jobs failed", err);
     }
 
-    return NextResponse.json({ ok: true, ...result, groupJobs });
+    // Monday's weekly AI check-in push, last so it gets whatever time is
+    // left: it stops starting new users after ~25s (sooner if the jobs above
+    // were slow) to stay inside maxDuration. Anyone not reached sees the
+    // check-in on Home instead. Isolated like the group jobs.
+    let weeklyCheckins: Awaited<ReturnType<typeof runWeeklyCheckinPush>> | null = null;
+    try {
+      weeklyCheckins = await runWeeklyCheckinPush(now, {
+        deadline: Math.min(Date.now() + 25_000, cronStarted + 42_000),
+      });
+    } catch (err) {
+      console.error("[cron/recurring] weekly check-ins failed", err);
+    }
+
+    return NextResponse.json({ ok: true, ...result, groupJobs, weeklyCheckins });
   } catch (err) {
     console.error("[cron/recurring]", err);
     return NextResponse.json({ error: "Cron run failed" }, { status: 500 });

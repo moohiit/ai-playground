@@ -227,7 +227,7 @@ export default function WarrantyScreen() {
       />
 
       <ScrollView
-        contentContainerStyle={{ padding: 16, paddingTop: 4, paddingBottom: 40, gap: 10 }}
+        contentContainerStyle={{ padding: 16, paddingTop: 4, paddingBottom: 132, gap: 10 }}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.accent.indigo} />
         }

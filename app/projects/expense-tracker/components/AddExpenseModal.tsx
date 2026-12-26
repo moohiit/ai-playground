@@ -29,10 +29,27 @@ import { SPLIT_HINT, SPLIT_MODES } from "../splits";
 import { getBaseCurrency } from "../prefs";
 import { Avatar, AvatarStack } from "../ui";
 import { AiFill, type AiDraft } from "./add/AiFill";
+import { ReviewDrafts } from "./add/ReviewDrafts";
+import { isGroupDraft } from "./add/smartDraft";
 import { AmountField } from "./add/AmountField";
 import { CategoryGrid } from "./add/CategoryGrid";
 import { RecentChips, useRecentEntries, type RecentEntry } from "./add/RecentChips";
 import { amountText, shortMoney } from "./add/amount";
+import { ItemSplit, ItemSplitOffer } from "./add/ItemSplit";
+import {
+  cleanItemSplit,
+  itemSplitBlocker,
+  itemsFromScan,
+  type BillCharge,
+} from "./add/ItemSplitModel";
+import {
+  DuplicateWarning,
+  findSimilar,
+  similarKey,
+  type SimilarEntry,
+  type SimilarExpense,
+} from "./add/DuplicateWarning";
+import { scanFill } from "./add/scanResult";
 import { emitExpenseSaved } from "./shell/events";
 import { PHONE_QUERY, useMediaQuery } from "./shell/useAnySheetOpen";
 
@@ -70,6 +87,7 @@ type EditExpense = {
   splitMode?: SplitMode;
   splitValues?: { memberId: string; value: number }[];
   items?: ExpenseItem[];
+  charges?: BillCharge[];
 };
 
 // A draft to pre-populate a NEW entry (e.g. parsed from natural language). Not edit mode.
@@ -217,6 +235,11 @@ export function AddExpenseModal({ onClose, onSaved, preselectedGroupId, editExpe
   const [items, setItems] = useState<ExpenseItem[]>(
     () => editExpense?.items ?? []
   );
+  // Tax, service, tip, fees and discounts from the bill, kept apart from the
+  // items and shared by what each person had.
+  const [charges, setCharges] = useState<BillCharge[]>(() => editExpense?.charges ?? []);
+  // After a scan: offer the item split in a group, never force it.
+  const [itemOffer, setItemOffer] = useState(false);
   // Kept as text, keyed by member: a partially typed "1." must survive a
   // re-render, which a number state would round away mid-keystroke.
   const [splitInputs, setSplitInputs] = useState<Record<string, string>>(() => {
@@ -229,6 +252,15 @@ export function AddExpenseModal({ onClose, onSaved, preselectedGroupId, editExpe
   const [scanning, setScanning] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Duplicate warning: the saved expense this new entry seems to repeat,
+  // shown in place of Save until "Add anyway" or "Cancel". `dupeAccepted` is
+  // the entry "Add anyway" was said for, so a retry does not ask again.
+  const [dupe, setDupe] = useState<SimilarExpense | null>(null);
+  const dupeAccepted = useRef<string | null>(null);
+  // The warning is about the entry as it was: change the entry and it goes.
+  useEffect(() => {
+    setDupe(null);
+  }, [amount, description, date, direction, type, groupId, currency]);
 
   const recent = useRecentEntries(!isEdit);
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -322,17 +354,57 @@ export function AddExpenseModal({ onClose, onSaved, preselectedGroupId, editExpe
     pickCurrency(c);
   }
 
-  // The AI box: the draft fills the form. Drafts are personal, but an expense
-  // keeps a group the person already chose; income can't be in a group.
+  // The AI box. One draft fills the form: a group draft also switches to its
+  // group and sets the payer, who's in and the split with the setters their
+  // chips use; a personal expense keeps a group the person already chose;
+  // income can't be in a group. Several drafts open a review list.
+  const [review, setReview] = useState<{ key: number; drafts: AiDraft[]; warnings: string[] } | null>(null);
+  // A group draft waits here until its group is the selected one.
+  const pendingGroupDraft = useRef<AiDraft | null>(null);
+
+  function applyGroupDraft(d: AiDraft) {
+    if (d.paidBy) {
+      setPaidById(d.paidBy.memberId);
+      setPaidByName(d.paidBy.name);
+    }
+    if (d.splitAmong && d.splitAmong.length > 0) {
+      setPresentMembers(new Set(d.splitAmong.map((m) => m.memberId)));
+    }
+    setSplitMode(d.splitMode ?? "equal");
+    if (d.splitValues && d.splitValues.length > 0) {
+      setSplitInputs(Object.fromEntries(d.splitValues.map((v) => [v.memberId, String(v.value)])));
+    }
+  }
+
+  // Runs after the group's own reset above (effects run in order), so the
+  // draft's payer and split are what stay.
+  useEffect(() => {
+    const d = pendingGroupDraft.current;
+    if (!d || !selectedGroup || selectedGroup._id !== d.groupId) return;
+    pendingGroupDraft.current = null;
+    applyGroupDraft(d);
+  }, [selectedGroup]);
+
   function applyDraft(d: AiDraft) {
-    const dir: Direction = d.direction === "income" ? "income" : "expense";
+    const toGroup = isGroupDraft(d) && groups.some((g) => g._id === d.groupId);
+    const dir: Direction = toGroup ? "expense" : d.direction === "income" ? "income" : "expense";
     if (dir === "income" && lockedToGroup) setLockedToGroup(false);
+    if (toGroup && lockedToGroup && d.groupId !== groupId) setLockedToGroup(false);
     if (dir !== direction) changeDirection(dir);
     if (typeof d.amount === "number" && d.amount > 0) setAmount(amountText(d.amount));
     if (d.description) setDescription(d.description);
     const list: readonly string[] = dir === "income" ? INCOME_CATEGORIES : CATEGORIES;
     if (d.category && list.includes(d.category)) pickCategory(d.category);
-    if (isCurrency(d.currency) && !(dir === "expense" && type === "group" && groupCurrency)) {
+    if (toGroup && d.groupId) {
+      // The group's own currency, without marking it as the user's pick.
+      if (isCurrency(d.currency)) setCurrency(d.currency);
+      setType("group");
+      if (groupId === d.groupId && selectedGroup) applyGroupDraft(d);
+      else {
+        pendingGroupDraft.current = d;
+        setGroupId(d.groupId);
+      }
+    } else if (isCurrency(d.currency) && !(dir === "expense" && type === "group" && groupCurrency)) {
       pickCurrency(d.currency);
     }
     if (d.date && /^\d{4}-\d{2}-\d{2}$/.test(d.date)) setDate(d.date);
@@ -359,21 +431,6 @@ export function AddExpenseModal({ onClose, onSaved, preselectedGroupId, editExpe
     if (padOpen && !amountAreaRef.current?.contains(e.target as Node)) setPadOpen(false);
   }
 
-  function toggleItemMember(index: number, memberId: string) {
-    setItems((prev) =>
-      prev.map((it, i) => {
-        if (i !== index) return it;
-        const current = it.assignedTo ?? [];
-        return {
-          ...it,
-          assignedTo: current.includes(memberId)
-            ? current.filter((m) => m !== memberId)
-            : [...current, memberId],
-        };
-      })
-    );
-  }
-
   function toggleMember(id: string) {
     setPresentMembers((prev) => {
       const next = new Set(prev);
@@ -398,20 +455,27 @@ export function AddExpenseModal({ onClose, onSaved, preselectedGroupId, editExpe
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Scan failed");
       const r = data.result;
-      if (Array.isArray(r.items)) {
-        setItems(
-          r.items.map((it: ExpenseItem) => ({
-            name: it.name,
-            quantity: it.quantity ?? 1,
-            price: it.price,
-            assignedTo: [],
-          }))
-        );
+      // A receipt, or a payment screenshot (GPay, PhonePe, Paytm…): for that,
+      // who was paid plus the typed note, and which way the money went.
+      const fill = scanFill(r);
+      // Unit-priced lines and the bill's charges, ready to split by item. A
+      // payment has neither, so there is nothing to offer.
+      const bill = itemsFromScan(r);
+      setItems(bill.items);
+      setCharges(bill.charges);
+      setItemOffer(!fill.payment && bill.items.length >= 2 && splitMode !== "items");
+      if (fill.payment && splitMode === "items") setSplitMode("equal");
+      // Money received is income, and income is personal: leave the group.
+      if (fill.direction === "income" && direction !== "income") {
+        if (lockedToGroup) setLockedToGroup(false);
+        changeDirection("income");
       }
       setAmount(amountText(Number(r.total)));
-      setDescription(r.vendor);
-      // The receipt's category, not a guess from the vendor name's history.
-      if (r.category) pickCategory(r.category);
+      setDescription(fill.description);
+      // The scan's category, not a guess from the vendor name's history.
+      const scanCategories: readonly string[] =
+        fill.direction === "income" ? INCOME_CATEGORIES : CATEGORIES;
+      if (r.category && scanCategories.includes(r.category)) pickCategory(r.category);
       if (r.date) setDate(r.date);
       setPadOpen(false);
     } catch (err) {
@@ -461,16 +525,16 @@ export function AddExpenseModal({ onClose, onSaved, preselectedGroupId, editExpe
     const total = splitValues.reduce((sum, v) => sum + v.value, 0);
     const amt = parseFloat(amount) || 0;
     if (splitMode === "items") {
-      const unassigned = items.filter(
-        (it) => (it.assignedTo?.length ?? 0) === 0
-      ).length;
-      return {
-        ok: true,
-        message:
-          unassigned > 0
-            ? `${unassigned} line${unassigned === 1 ? "" : "s"} unassigned — shared by everyone`
-            : "Every line is assigned",
-      };
+      // Every item needs someone, and listed charges must add up with them.
+      const bill = cleanItemSplit(items, charges);
+      const blocker = itemSplitBlocker(
+        amt,
+        bill.items,
+        bill.charges,
+        splitMembers.map((m) => m.memberId),
+        currency
+      );
+      return { ok: !blocker, message: blocker ?? "Every item is assigned" };
     }
     if (splitMode === "shares") {
       return total > 0
@@ -496,10 +560,11 @@ export function AddExpenseModal({ onClose, onSaved, preselectedGroupId, editExpe
               ? `${formatMoney(off, currency)} left to assign`
               : `${formatMoney(-off, currency)} over the total`,
         };
-  }, [amount, currency, splitMode, splitValues]);
+  }, [amount, charges, currency, items, splitMembers, splitMode, splitValues]);
 
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
+  // `addAnyway`: the duplicate warning's own button — save without asking.
+  async function handleSubmit(e?: FormEvent, addAnyway = false) {
+    e?.preventDefault();
     if (saving) return;
     // The amount is free text — validate before sending (a -100 income
     // silently shrank totals once).
@@ -527,6 +592,31 @@ export function AddExpenseModal({ onClose, onSaved, preselectedGroupId, editExpe
     setSaving(true);
     setError(null);
 
+    // A new entry: ask first whether it is already there (same amount, a day
+    // either side, a similar description, in the same place). A match shows
+    // the warning in place of Save. No answer within 1.5 s, or an error, and
+    // it saves as normal.
+    if (!isEdit) {
+      const entry: SimilarEntry = {
+        amount: amt,
+        date,
+        description,
+        direction,
+        groupId: direction === "expense" && type === "group" ? groupId : undefined,
+        currency,
+      };
+      const key = similarKey(entry);
+      if (addAnyway) dupeAccepted.current = key;
+      else if (dupeAccepted.current !== key) {
+        const [match] = await findSimilar(authFetch, [entry]);
+        if (match) {
+          setDupe(match.expense);
+          setSaving(false);
+          return;
+        }
+      }
+    }
+
     try {
       const splitAmong =
         type === "group" && selectedGroup
@@ -548,6 +638,8 @@ export function AddExpenseModal({ onClose, onSaved, preselectedGroupId, editExpe
       const url = isEdit
         ? `/api/projects/expense-tracker/expenses/${editExpense._id}`
         : "/api/projects/expense-tracker/expenses";
+      // Lines and charges as they are stored (blank rows dropped, names filled).
+      const bill = cleanItemSplit(items, charges);
 
       const res = await authFetch(url, {
         method: isEdit ? "PUT" : "POST",
@@ -565,7 +657,15 @@ export function AddExpenseModal({ onClose, onSaved, preselectedGroupId, editExpe
           category,
           date,
           splitAmong,
-          items: items.length > 0 ? items : undefined,
+          // Both sent empty on an edit that removed them all, so they clear.
+          items:
+            bill.items.length > 0 || (editExpense?.items?.length ?? 0) > 0
+              ? bill.items
+              : undefined,
+          charges:
+            bill.charges.length > 0 || (editExpense?.charges?.length ?? 0) > 0
+              ? bill.charges
+              : undefined,
           splitMode: type === "group" ? splitMode : undefined,
           // An item split's values are the server's to derive.
           splitValues:
@@ -591,6 +691,8 @@ export function AddExpenseModal({ onClose, onSaved, preselectedGroupId, editExpe
     } catch (err) {
       setError(err instanceof Error ? err.message : "Save failed");
       setSaving(false);
+      // Back to the form, where the error shows; "Add anyway" is remembered.
+      setDupe(null);
     }
   }
 
@@ -700,7 +802,32 @@ export function AddExpenseModal({ onClose, onSaved, preselectedGroupId, editExpe
               </div>
             )}
 
-            {!isEdit && <AiFill onDraft={applyDraft} />}
+            {!isEdit && (
+              <AiFill
+                onDraft={applyDraft}
+                onDrafts={(drafts, warnings) => setReview({ key: Date.now(), drafts, warnings })}
+                groupId={
+                  direction === "expense" && type === "group" && groupId
+                    ? groupId
+                    : preselectedGroupId
+                }
+              />
+            )}
+            {/* Several entries from the AI box: reviewed, then saved
+                together; saving all closes this sheet as a save does. */}
+            {review && (
+              <ReviewDrafts
+                key={review.key}
+                drafts={review.drafts}
+                warnings={review.warnings}
+                groups={groups}
+                onClose={() => setReview(null)}
+                onDone={() => {
+                  setReview(null);
+                  onSaved();
+                }}
+              />
+            )}
 
             {!isEdit && <RecentChips entries={recent} direction={direction} onPick={applyRecent} />}
 
@@ -812,6 +939,17 @@ export function AddExpenseModal({ onClose, onSaved, preselectedGroupId, editExpe
 
                 {selectedGroup && (
                   <>
+                    {itemOffer && splitMode !== "items" && items.length >= 2 && (
+                      <ItemSplitOffer
+                        count={items.length}
+                        onAccept={() => {
+                          setSplitMode("items");
+                          setItemOffer(false);
+                        }}
+                        onDismiss={() => setItemOffer(false)}
+                      />
+                    )}
+
                     <div>
                       <span id="splitzy-payer-label" className={fieldLabel}>
                         Paid by
@@ -904,14 +1042,15 @@ export function AddExpenseModal({ onClose, onSaved, preselectedGroupId, editExpe
                         How to divide it
                       </span>
                       <div role="group" aria-labelledby="splitzy-mode-label" className="flex flex-wrap gap-2">
-                        {SPLIT_MODES.filter(
-                          (m) => m.id !== "items" || items.length > 0
-                        ).map((m) => (
+                        {SPLIT_MODES.map((m) => (
                           <button
                             key={m.id}
                             type="button"
                             aria-pressed={splitMode === m.id}
-                            onClick={() => setSplitMode(m.id)}
+                            onClick={() => {
+                              setSplitMode(m.id);
+                              if (m.id === "items") setItemOffer(false);
+                            }}
                             className={chipClass(splitMode === m.id)}
                           >
                             {m.label}
@@ -922,49 +1061,22 @@ export function AddExpenseModal({ onClose, onSaved, preselectedGroupId, editExpe
 
                     {splitMode === "items" && (
                       <div>
-                        <span className={fieldLabel}>{SPLIT_HINT.items}</span>
-                        <div className="flex flex-col gap-3">
-                          {items.map((it, idx) => (
-                            <div key={`${it.name}-${idx}`} className="flex flex-col gap-1.5">
-                              <div className="flex items-center justify-between gap-3">
-                                <span className="min-w-0 truncate text-sm text-zinc-200">
-                                  {it.name}
-                                  {it.quantity > 1 ? ` ×${it.quantity}` : ""}
-                                </span>
-                                <span className="font-mono text-sm tabular-nums text-zinc-400">
-                                  {formatMoney(it.price * (it.quantity || 1), currency)}
-                                </span>
-                              </div>
-                              <div className="flex flex-wrap gap-1.5">
-                                {splitMembers.map((m) => {
-                                  const on = it.assignedTo?.includes(m.memberId) ?? false;
-                                  return (
-                                    <button
-                                      key={m.memberId}
-                                      type="button"
-                                      aria-pressed={on}
-                                      onClick={() => toggleItemMember(idx, m.memberId)}
-                                      className={chipClass(on, "min-h-[40px] px-3 text-xs")}
-                                    >
-                                      {m.name}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          ))}
-                          <p className="text-xs text-zinc-400">{splitStatus.message}</p>
-                          <div className="flex flex-col gap-1 border-t !border-white/10 pt-2">
-                            {splitMembers.map((m) => (
-                              <div key={m.memberId} className="flex justify-between">
-                                <span className="text-xs text-zinc-400">{m.name}</span>
-                                <span className="font-mono text-xs font-semibold tabular-nums text-[#5cf2b5]">
-                                  {splitPreview.get(m.memberId) ?? ""}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
+                        <p className="mb-3 text-xs text-zinc-400">{SPLIT_HINT.items}</p>
+                        <ItemSplit
+                          items={items}
+                          charges={charges}
+                          onItemsChange={setItems}
+                          onChargesChange={setCharges}
+                          people={splitMembers.map((m) => ({
+                            memberId: m.memberId,
+                            name: m.name,
+                            guest: selectedGroup.members.find((x) => x.userId === m.memberId)?.isGuest,
+                          }))}
+                          meId={user?.userId}
+                          amount={parseFloat(amount) || 0}
+                          currency={currency}
+                          onUseAmount={(n) => setAmount(amountText(n))}
+                        />
                       </div>
                     )}
 
@@ -1160,9 +1272,11 @@ export function AddExpenseModal({ onClose, onSaved, preselectedGroupId, editExpe
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium text-zinc-100">
-                    {scanning ? "Scanning receipt…" : "Scan a receipt"}
+                    {scanning ? "Reading your image…" : "Scan a receipt or payment screenshot"}
                   </span>
-                  <span className="block text-[11px] text-zinc-400">Auto-fill with Gemini Vision</span>
+                  <span className="block text-[11px] text-zinc-400">
+                    A bill, or a GPay, PhonePe or Paytm payment screen
+                  </span>
                 </span>
               </label>
             )}
@@ -1175,7 +1289,23 @@ export function AddExpenseModal({ onClose, onSaved, preselectedGroupId, editExpe
           </div>
         </form>
 
-        <div className="flex items-center gap-3 border-t !border-white/10 bg-[#0a0b16]/70 px-5 py-3 sm:px-6 sm:py-4">
+        {/* Duplicate warning: takes the place of Save until it is answered. */}
+        {dupe && (
+          <div className="border-t !border-white/10 bg-[#0a0b16]/70 px-5 py-3 sm:px-6 sm:py-4">
+            <DuplicateWarning
+              match={dupe}
+              busy={saving}
+              onAddAnyway={() => void handleSubmit(undefined, true)}
+              onCancel={() => setDupe(null)}
+            />
+          </div>
+        )}
+        <div
+          className={cn(
+            "flex items-center gap-3 border-t !border-white/10 bg-[#0a0b16]/70 px-5 py-3 sm:px-6 sm:py-4",
+            dupe && "hidden"
+          )}
+        >
           <button
             type="button"
             onClick={onClose}

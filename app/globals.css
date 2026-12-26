@@ -218,6 +218,11 @@ html {
   pointer-events: none;
   background: #04050b;
 }
+/* Web app lock (components/shell/AppLock.tsx): an opaque cover over the app. */
+.splitzy-lock { background: #04050b; }
+@media (prefers-color-scheme: light) {
+  .splitzy-lock { background: #f4f5fb; }
+}
 .splitzy-aurora span {
   position: absolute;
   border-radius: 9999px;

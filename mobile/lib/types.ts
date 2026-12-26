@@ -82,6 +82,8 @@ export type Expense = {
   splitMode?: SplitMode;
   splitValues?: { memberId: string; value: number }[];
   items?: ExpenseItem[];
+  /** Tax, service, tip, fees and discounts (negative) listed apart from the items. */
+  charges?: BillCharge[];
   isSettlement?: boolean;
   // Set once the row has been swept into a settlement batch. Settled rows are
   // history: the API refuses to edit or delete them.
@@ -324,3 +326,54 @@ export type PairBalance = {
   net: number;
   expenses: Expense[];
 };
+
+/**
+ * A bill-level charge kept apart from the items: tax/GST, service charge,
+ * tip, delivery or packaging fees, a round-off — and discounts, as negative
+ * amounts. Shared by what each person had; see lib/splits.ts.
+ */
+export type BillCharge = { label: string; amount: number };
+
+/**
+ * What POST /scan returns, besides the lines and charges (lib/splits.ts reads
+ * those). A scan is a receipt, or a payment confirmation screen from a UPI,
+ * wallet or bank app: for a payment `vendor` is who was paid (or who paid,
+ * when `direction` is "income"), `total` the amount, and `note` the message
+ * typed with it. A server from before payments were read sends neither
+ * `kind` nor `direction`: that is a receipt.
+ */
+export type ScanResult = {
+  kind?: "receipt" | "payment";
+  direction?: Direction;
+  vendor?: string;
+  date?: string;
+  total?: number;
+  category?: string;
+  note?: string;
+};
+
+/** Duplicate warning: one entry to check with POST /expenses/similar. */
+export type SimilarEntry = {
+  amount: number;
+  /** YYYY-MM-DD */
+  date: string;
+  description: string;
+  direction?: Direction;
+  /** Set for a group expense only. */
+  groupId?: string;
+  currency?: string;
+};
+
+/** Duplicate warning: the saved expense an entry seems to repeat. */
+export type SimilarExpense = {
+  _id: string;
+  description: string;
+  amount: number;
+  currency: string;
+  date: string;
+  type: ExpenseType;
+  groupName?: string;
+};
+
+/** `index` points into the entries that were sent. */
+export type SimilarMatch = { index: number; expense: SimilarExpense };

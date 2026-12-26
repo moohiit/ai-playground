@@ -7,6 +7,7 @@ import {
   getMonthlyLimit,
   isProjectSlug,
   PROJECT_LABELS,
+  SYSTEM_AI_ACTIONS,
   type ProjectSlug,
 } from "./limits";
 
@@ -39,9 +40,12 @@ export async function requireAiUsageSlot(
   );
 
   const { start, end } = currentMonthRange();
+  // System-written entries (the weekly check-in) are logged for visibility
+  // but are not requests the user made, so they don't use up their allowance.
   const count = await Usage.countDocuments({
     userId,
     projectSlug: slug,
+    action: { $nin: SYSTEM_AI_ACTIONS },
     createdAt: { $gte: start, $lt: end },
   });
 

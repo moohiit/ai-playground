@@ -7,7 +7,7 @@ import { useTheme } from "../../lib/theme";
 
 // Screens with their own bottom-anchored controls (the coach's message box,
 // the settings form) where a floating "+" would sit on top of them.
-const FAB_HIDDEN = new Set(["/more/coach", "/more/settings"]);
+const FAB_HIDDEN = new Set(["/more/coach", "/more/settings", "/more/notes"]);
 
 /**
  * The tab bar is the platform's own (Liquid Glass redesign, Dec 2026).

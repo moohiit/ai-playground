@@ -36,6 +36,7 @@ import {
 import { GroupExpenseList } from "./group/GroupExpenseList";
 import { GroupActivityView } from "./group/GroupActivity";
 import { GroupDetailSkeleton } from "./group/GroupDetailSkeleton";
+import { AskCoachLink, groupQuestion } from "./shell/AskCoachLink";
 import {
   EXPENSE_SAVED_EVENT,
   onSplitzyEvent,
@@ -1063,6 +1064,19 @@ export function GroupDetail({ groupId, onBack }: Props) {
               cur={baseCurrency}
               userId={user?.userId}
               onManage={() => setShowSettings(true)}
+              // A quiet way into the coach, under the balances it will explain.
+              footer={
+                expenseTotal > 0 || activeAmount > 0 ? (
+                  <div className="mt-1 flex justify-end">
+                    <AskCoachLink
+                      question={groupQuestion(group.name)}
+                      label="Ask coach for a summary"
+                      ariaLabel={`Ask coach for a summary of ${group.name}`}
+                      className="-mb-3 -mr-2"
+                    />
+                  </div>
+                ) : null
+              }
             />
 
             {activeMembers.length > 1 && (
@@ -1396,12 +1410,15 @@ function MembersSection({
   cur,
   userId,
   onManage,
+  footer,
 }: {
   members: Member[];
   balances: Balance[];
   cur: string;
   userId?: string;
   onManage: () => void;
+  /** Shown under the member chips, e.g. the "Ask coach" link. */
+  footer?: React.ReactNode;
 }) {
   const money = (n: number) => formatMoney(n, cur);
   const activeCount = members.filter((m) => m.isActive).length;
@@ -1468,6 +1485,7 @@ function MembersSection({
           );
         })}
       </ul>
+      {footer}
     </section>
   );
 }

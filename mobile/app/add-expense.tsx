@@ -20,6 +20,7 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import * as ImagePicker from "expo-image-picker";
+import * as Clipboard from "expo-clipboard";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { LinearGradient } from "expo-linear-gradient";
 import Animated, {
@@ -55,6 +56,7 @@ import {
   SPLIT_HINT,
   SPLIT_MODES,
   calculateSplits,
+  itemsFromScan,
   splitValuesFromItems,
 } from "../lib/splits";
 import { getBaseCurrency } from "../lib/prefs";
@@ -71,7 +73,9 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  ClipboardPaste,
   Sparkles,
+  TriangleAlert,
   type LucideIcon,
 } from "../lib/icons";
 import { AppBackground, GradientButton, KeyboardAwareScreen } from "../components/ui";
@@ -79,8 +83,22 @@ import { Glass, GlassSegmented } from "../components/glass";
 import { CategoryBadge } from "../components/CategoryBadge";
 import { Avatar, AvatarStack } from "../components/Avatar";
 import { NumberPad } from "../components/NumberPad";
+import { ReviewDraftsSheet } from "../components/add/ReviewDraftsSheet";
+import { draftsOf, type ParseResponse, type SmartDraft } from "../components/add/smartDraft";
+import { VoiceChip } from "../components/add/VoiceChip";
+import { useVoiceInput } from "../lib/speech";
 
 import { Tap } from "../components/Tap";
+import {
+  ItemSplit,
+  ItemSplitOffer,
+  cleanItemSplit,
+  itemSplitBlocker,
+} from "../components/add/ItemSplit";
+import type { BillCharge } from "../lib/types";
+import { DuplicateWarning, findSimilar, similarKey } from "../components/add/DuplicateWarning";
+import { scanFill } from "../components/add/scanResult";
+import type { ScanResult, SimilarEntry, SimilarExpense } from "../lib/types";
 const todayISO = () => localISODate();
 const yesterdayISO = () => {
   const now = new Date();
@@ -251,6 +269,11 @@ export default function AddExpenseScreen() {
   const [items, setItems] = useState<ExpenseItem[]>(
     () => editExpense?.items ?? []
   );
+  // Tax, service, tip, fees and discounts from the bill, kept apart from the
+  // items and shared by what each person had.
+  const [charges, setCharges] = useState<BillCharge[]>(() => editExpense?.charges ?? []);
+  // After a scan: offer the item split in a group, never force it.
+  const [itemOffer, setItemOffer] = useState(false);
   // Kept as text, keyed by member: a partially typed "1." must survive a
   // re-render, which a number state would round away mid-keystroke.
   const [splitInputs, setSplitInputs] = useState<Record<string, string>>(() => {
@@ -264,6 +287,16 @@ export default function AddExpenseScreen() {
   const [saving, setSaving] = useState(false);
   const [showDate, setShowDate] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Duplicate warning: the saved expense this new entry seems to repeat,
+  // shown in place of the Save button until "Add anyway" or "Cancel".
+  // `dupeAccepted` is the entry "Add anyway" was said for, so a retry does
+  // not ask again.
+  const [dupe, setDupe] = useState<SimilarExpense | null>(null);
+  const dupeAccepted = useRef<string | null>(null);
+  // The warning is about the entry as it was: change the entry and it goes.
+  useEffect(() => {
+    setDupe(null);
+  }, [amount, description, date, direction, type, groupId, currency]);
 
   useEffect(() => {
     if (error) AccessibilityInfo.announceForAccessibility(error);
@@ -363,58 +396,230 @@ export default function AddExpenseScreen() {
     setError(null);
   }
 
-  // The AI box: the same parse endpoint the dashboard's quick add used,
-  // filling this form in place instead of opening a second screen.
+  // The AI box: a note, several entries at once, a shared expense with people
+  // from the groups, or a pasted bank SMS. One entry fills this form in place
+  // (a group one also picks the group, payer and split, as taps would); more
+  // than one opens a review sheet that saves them all.
   const [nlText, setNlText] = useState("");
   const [nlBusy, setNlBusy] = useState(false);
   const [nlError, setNlError] = useState<string | null>(null);
+  const [nlWarnings, setNlWarnings] = useState<string[]>([]);
+  const [review, setReview] = useState<{ id: number; drafts: SmartDraft[]; warnings: string[] } | null>(null);
+  // A group draft waits here until its group is the selected one (see the
+  // effect after the group's own reset below).
+  const pendingGroupDraft = useRef<SmartDraft | null>(null);
 
-  function applyDraft(d: Partial<Expense>) {
-    const dir: Direction = lockedToGroup ? "expense" : d.direction === "income" ? "income" : "expense";
+  // The payer, the members and the split, with the setters their chips use.
+  function applyGroupDraft(d: SmartDraft) {
+    if (d.paidBy) {
+      setPaidById(d.paidBy.memberId);
+      setPaidByName(d.paidBy.name);
+    }
+    if (d.splitAmong && d.splitAmong.length > 0) {
+      setPresent(new Set(d.splitAmong.map((m) => m.memberId)));
+    }
+    setSplitMode(d.splitMode ?? "equal");
+    if (d.splitValues && d.splitValues.length > 0) {
+      setSplitInputs(Object.fromEntries(d.splitValues.map((v) => [v.memberId, String(v.value)])));
+    }
+  }
+
+  function applyDraft(d: SmartDraft) {
+    const toGroup =
+      d.type === "group" &&
+      d.direction !== "income" &&
+      !!d.groupId &&
+      groups.some((g) => g._id === d.groupId);
+    const dir: Direction =
+      lockedToGroup || toGroup ? "expense" : d.direction === "income" ? "income" : "expense";
     if (dir !== direction) changeDirection(dir);
     const list: readonly string[] = dir === "income" ? INCOME_CATEGORIES : CATEGORIES;
     if (d.amount != null && d.amount > 0) setAmount(String(d.amount));
     if (d.description) setDescription(d.description);
     if (d.category && list.includes(d.category)) pickCategory(d.category);
     if (d.date) setDate(d.date.slice(0, 10));
-    // The parser falls back to the base currency when none was said; only a
-    // currency actually named should override a group's own.
-    if (d.currency && d.currency !== baseCurrency) pickCurrency(d.currency);
+    if (toGroup && d.groupId) {
+      // The group's own currency, without marking it as the user's pick.
+      if (d.currency) setCurrency(d.currency);
+      setType("group");
+      if (groupId === d.groupId && selectedGroup) applyGroupDraft(d);
+      else {
+        pendingGroupDraft.current = d;
+        setGroupId(d.groupId);
+      }
+    } else if (d.currency && d.currency !== baseCurrency) {
+      // The parser falls back to the base currency when none was said; only a
+      // currency actually named should override a group's own.
+      pickCurrency(d.currency);
+    }
     setPadOpen(false);
   }
 
-  async function handleNlParse() {
-    const text = nlText.trim();
+  async function handleNlParse(pasted?: string) {
+    const text = (pasted ?? nlText).trim().slice(0, 1500);
     if (!text || nlBusy) return;
     setNlBusy(true);
     setNlError(null);
+    setNlWarnings([]);
     try {
       const res = await authFetch("/api/projects/expense-tracker/parse", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({
+          text,
+          // The group this form is on, so "split with everyone" means it.
+          groupId: (type === "group" && groupId) || preGroupId || undefined,
+          today: todayISO(),
+        }),
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data?.draft) throw new Error(data?.error ?? "Couldn't understand that");
-      const draft = data.draft as Partial<Expense>;
-      applyDraft(draft);
+      const data = (await res.json().catch(() => ({}))) as ParseResponse;
+      const drafts = res.ok ? draftsOf(data) : [];
+      if (drafts.length === 0) {
+        throw new Error(data?.error ?? "Couldn't understand that — try rephrasing, or fill it in below.");
+      }
+      const warnings = data.warnings ?? [];
       setNlText("");
       Keyboard.dismiss();
-      haptic.success();
+      if (drafts.length > 1) {
+        haptic.success();
+        setReview({ id: Date.now(), drafts, warnings });
+        AccessibilityInfo.announceForAccessibility(`Read ${drafts.length} entries. Review them, then save.`);
+        return;
+      }
+      const draft = drafts[0];
+      applyDraft(draft);
+      setNlWarnings(warnings);
+      if (warnings.length > 0) haptic.warning();
+      else haptic.success();
       AccessibilityInfo.announceForAccessibility(
-        `Filled in ${draft.description ?? "the entry"}${
-          draft.amount != null ? `, ${formatMoney(draft.amount, draft.currency ?? currency)}` : ""
-        }. Check it and save.`
+        `Filled in ${draft.description}, ${formatMoney(draft.amount, draft.currency ?? currency)}${
+          draft.groupName ? `, in ${draft.groupName}` : ""
+        }. ${warnings.join(". ")}${warnings.length ? ". " : ""}Check it and save.`
       );
     } catch (e) {
       const message = e instanceof Error ? e.message : "Couldn't understand that";
       haptic.warning();
       setNlError(message);
-      AccessibilityInfo.announceForAccessibility(`${message}. Try rephrasing.`);
+      AccessibilityInfo.announceForAccessibility(message);
     } finally {
       setNlBusy(false);
     }
   }
+
+  // Paste: read the clipboard (a bank SMS, a UPI message, a list) and parse it.
+  async function pasteAndParse() {
+    if (nlBusy) return;
+    try {
+      const clip = (await Clipboard.getStringAsync()).trim();
+      if (!clip) {
+        setNlError("Nothing to paste. Copy the message first.");
+        return;
+      }
+      setNlText(clip.slice(0, 1500));
+      await handleNlParse(clip);
+    } catch {
+      setNlError("Couldn't read the clipboard. Paste into the box instead.");
+    }
+  }
+
+  // Speak: say the entry instead of typing it (lib/speech.ts). The words land
+  // in the box as they are heard, after anything already there, and stay to
+  // be checked. Nothing is sent until the arrow is tapped: a mis-heard
+  // sentence would waste an AI request.
+  const voiceBase = useRef("");
+  const voiceWrote = useRef<string | null>(null);
+  const voice = useVoiceInput({
+    onTranscript: (spoken) => {
+      const base = voiceBase.current;
+      const next = `${base}${base ? " " : ""}${spoken}`.slice(0, 1500);
+      voiceWrote.current = next;
+      setNlText(next);
+    },
+    onProblem: (message) => {
+      haptic.warning();
+      setNlError(message);
+      AccessibilityInfo.announceForAccessibility(message);
+    },
+    onEnd: () => {
+      haptic.press();
+      AccessibilityInfo.announceForAccessibility("Stopped listening. Check the text, then send it.");
+    },
+  });
+  const { cancel: cancelVoice } = voice;
+
+  function toggleVoice() {
+    if (voice.listening) {
+      voice.stop();
+      return;
+    }
+    if (nlBusy) return;
+    Keyboard.dismiss();
+    setNlError(null);
+    voiceBase.current = nlText.trim();
+    voiceWrote.current = null;
+    void voice.start();
+  }
+
+  // A read in flight empties the box when it lands; stop listening first so
+  // late words don't refill it.
+  useEffect(() => {
+    if (nlBusy) cancelVoice();
+  }, [nlBusy, cancelVoice]);
+
+  // Share to Splitzy (Android, lib/shareIntent.tsx). Text shared from another
+  // app arrives as ?sharedText= and is read straight away: it was shared on
+  // purpose. Reading waits a moment for the groups, so "dinner 1200 with
+  // Rahul" can land in the right one.
+  const shared = useLocalSearchParams<{
+    sharedText?: string;
+    sharedImage?: string;
+    sharedMime?: string;
+    sharedName?: string;
+    sharedSize?: string;
+  }>();
+  const sharedText = typeof shared.sharedText === "string" ? shared.sharedText.trim().slice(0, 1500) : "";
+  const sharedTextRead = useRef<string | null>(null);
+  const groupsAtOpen = useRef(groups);
+  useEffect(() => {
+    if (!sharedText || isEdit) return;
+    setNlText(sharedText);
+    setPadOpen(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sharedText]);
+  useEffect(() => {
+    if (!sharedText || isEdit || sharedTextRead.current === sharedText) return;
+    const read = () => {
+      sharedTextRead.current = sharedText;
+      void handleNlParse(sharedText);
+    };
+    if (groups !== groupsAtOpen.current) {
+      read();
+      return;
+    }
+    const id = setTimeout(read, 2500);
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sharedText, groups]);
+
+  // A shared picture (a receipt photo, a payment screenshot) arrives as
+  // ?sharedImage=<file uri> and is scanned like one picked in the app.
+  const sharedImage = typeof shared.sharedImage === "string" ? shared.sharedImage : "";
+  const sharedImageRead = useRef<string | null>(null);
+  useEffect(() => {
+    if (!sharedImage || isEdit || sharedImageRead.current === sharedImage) return;
+    sharedImageRead.current = sharedImage;
+    setPadOpen(false);
+    // The scan endpoint takes up to 5 MB. A picture picked in the app is
+    // shrunk first; a shared one arrives as it is.
+    if (Number(shared.sharedSize) > 5 * 1024 * 1024) {
+      setError(
+        "That picture is over 5 MB, too large to read as shared. Tap Scan a receipt or payment and pick it from your photos instead."
+      );
+      return;
+    }
+    void scanImageAt(sharedImage, shared.sharedMime || undefined, shared.sharedName || undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sharedImage]);
 
   const selectedGroup = useMemo(
     () => groups.find((g) => g._id === groupId),
@@ -439,20 +644,15 @@ export default function AddExpenseScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedGroup]);
 
-  function toggleItemMember(index: number, memberId: string) {
-    setItems((prev) =>
-      prev.map((it, i) => {
-        if (i !== index) return it;
-        const current = it.assignedTo ?? [];
-        return {
-          ...it,
-          assignedTo: current.includes(memberId)
-            ? current.filter((id) => id !== memberId)
-            : [...current, memberId],
-        };
-      })
-    );
-  }
+  // AI box: once a group draft's group is selected, and the reset above has
+  // run for it (effects run in order), apply the draft's payer and split.
+  useEffect(() => {
+    const d = pendingGroupDraft.current;
+    if (!d || !selectedGroup || selectedGroup._id !== d.groupId) return;
+    pendingGroupDraft.current = null;
+    applyGroupDraft(d);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedGroup]);
 
   function toggleMember(memberId: string) {
     setPresent((prev) => {
@@ -461,6 +661,69 @@ export default function AddExpenseScreen() {
       else next.add(memberId);
       return next;
     });
+  }
+
+  // Scanning reads a receipt, or a payment screenshot (GPay, PhonePe, Paytm,
+  // BHIM, a bank's app). This half uploads an image and fills the form from
+  // the answer; it stands apart from the picker so an image shared into the
+  // app can be read the same way.
+  async function scanImageAt(uri: string, mimeType?: string, fileName?: string): Promise<void> {
+    setScanning(true);
+    setError(null);
+    try {
+      const form = new FormData();
+      form.append("file", {
+        uri,
+        name: fileName ?? "receipt.jpg",
+        type: mimeType ?? "image/jpeg",
+      } as unknown as Blob);
+
+      const res = await authFetch("/api/projects/expense-tracker/scan", {
+        method: "POST",
+        body: form,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Scan failed");
+      const r = (data.result ?? {}) as ScanResult;
+      // For a payment: who was paid plus the typed note, and which way the
+      // money went.
+      const fill = scanFill(r);
+      // Unit-priced lines and the bill's charges, ready to split by item. A
+      // payment has neither, so there is nothing to offer.
+      const bill = itemsFromScan(r);
+      setItems(bill.items);
+      setCharges(bill.charges);
+      setItemOffer(!fill.payment && bill.items.length >= 2 && splitMode !== "items");
+      if (fill.payment && splitMode === "items") setSplitMode("equal");
+      // Money received is income; a form opened inside a group only takes
+      // expenses, so there it stays one and says so.
+      const dir: Direction = lockedToGroup ? "expense" : fill.direction;
+      if (dir !== direction) changeDirection(dir);
+      if (typeof r.total === "number" && r.total > 0) setAmount(String(r.total));
+      if (fill.description) setDescription(fill.description);
+      const scanCategories: readonly string[] = dir === "income" ? INCOME_CATEGORIES : CATEGORIES;
+      if (r.category && scanCategories.includes(r.category)) pickCategory(r.category);
+      if (r.date) setDate(r.date.slice(0, 10));
+      setPadOpen(false);
+      haptic.success();
+      if (fill.payment && fill.direction === "income" && lockedToGroup) {
+        setError("This looks like money received. A group only takes expenses, so check it before you save.");
+      } else if (fill.payment) {
+        AccessibilityInfo.announceForAccessibility(
+          `Payment read: ${fill.description}${
+            typeof r.total === "number" ? `, ${formatMoney(r.total, currency)}` : ""
+          }${dir === "income" ? ", as income" : ""}. Check it and save.`
+        );
+      } else if (bill.items.length >= 2 && type === "group") {
+        AccessibilityInfo.announceForAccessibility(
+          `Receipt read, ${bill.items.length} items. You can split it by item below.`
+        );
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Scan failed");
+    } finally {
+      setScanning(false);
+    }
   }
 
   async function pickAndScan(source: "camera" | "library") {
@@ -483,56 +746,37 @@ export default function AddExpenseScreen() {
           : await ImagePicker.launchImageLibraryAsync(opts);
       if (result.canceled || !result.assets?.[0]) return;
       const asset = result.assets[0];
-
-      setScanning(true);
-      setError(null);
-      const form = new FormData();
-      form.append("file", {
-        uri: asset.uri,
-        name: asset.fileName ?? "receipt.jpg",
-        type: asset.mimeType ?? "image/jpeg",
-      } as unknown as Blob);
-
-      const res = await authFetch("/api/projects/expense-tracker/scan", {
-        method: "POST",
-        body: form,
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Scan failed");
-      const r = data.result;
-      if (Array.isArray(r.items)) {
-        setItems(
-          r.items.map((it: ExpenseItem) => ({
-            name: it.name,
-            quantity: it.quantity ?? 1,
-            price: it.price,
-            assignedTo: [],
-          }))
-        );
-      }
-      if (r.total != null) setAmount(String(r.total));
-      if (r.vendor) setDescription(r.vendor);
-      if (r.category) pickCategory(r.category);
-      if (r.date) setDate(r.date);
-      setPadOpen(false);
-      haptic.success();
+      await scanImageAt(asset.uri, asset.mimeType ?? undefined, asset.fileName ?? undefined);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Scan failed");
-    } finally {
-      setScanning(false);
     }
   }
 
   function onScanPress() {
     showActions(
-      "Scan receipt",
+      "Scan a receipt or payment",
       [
         { label: "Camera", onPress: () => pickAndScan("camera") },
         { label: "Photo library", onPress: () => pickAndScan("library") },
       ],
-      "Choose a source"
+      "A photo of a bill, or a payment screenshot from GPay, PhonePe or Paytm"
     );
   }
+
+  // Opened with ?scan=1 (the app icon's "Scan receipt" shortcut): go straight
+  // to the scan chooser, once, when the screen has settled.
+  const { scan: scanOnOpen } = useLocalSearchParams<{ scan?: string }>();
+  const scanOpened = useRef(false);
+  useEffect(() => {
+    if (scanOnOpen !== "1" || isEdit || scanOpened.current) return;
+    const id = setTimeout(() => {
+      if (scanOpened.current) return;
+      scanOpened.current = true;
+      onScanPress();
+    }, 450);
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scanOnOpen, isEdit]);
 
   // The members the split actually applies to, in the order the API will see.
   const splitMembers = useMemo(() => {
@@ -578,16 +822,16 @@ export default function AddExpenseScreen() {
     const total = splitValues.reduce((sum, v) => sum + v.value, 0);
     const amt = parseAmount(amount) ?? 0;
     if (splitMode === "items") {
-      const unassigned = items.filter(
-        (it) => (it.assignedTo?.length ?? 0) === 0
-      ).length;
-      return {
-        ok: true,
-        message:
-          unassigned > 0
-            ? `${unassigned} line${unassigned === 1 ? "" : "s"} unassigned — shared by everyone`
-            : "Every line is assigned",
-      };
+      // Every item needs someone, and listed charges must add up with them.
+      const bill = cleanItemSplit(items, charges);
+      const blocker = itemSplitBlocker(
+        amt > 0 ? amt : 0,
+        bill.items,
+        bill.charges,
+        splitMembers.map((m) => m.memberId),
+        currency
+      );
+      return { ok: !blocker, message: blocker ?? "Every item is assigned" };
     }
     if (splitMode === "shares") {
       return total > 0
@@ -613,14 +857,15 @@ export default function AddExpenseScreen() {
               ? `${formatMoney(off, currency)} left to assign`
               : `${formatMoney(-off, currency)} over the total`,
         };
-  }, [amount, currency, splitMode, splitValues]);
+  }, [amount, charges, currency, items, splitMembers, splitMode, splitValues]);
 
   function fail(message: string) {
     haptic.warning();
     setError(message);
   }
 
-  async function handleSave() {
+  // `addAnyway`: the duplicate warning's own button — save without asking.
+  async function handleSave(addAnyway?: boolean) {
     if (saving) return;
     setError(null);
     const amt = parseAmount(amount);
@@ -639,6 +884,34 @@ export default function AddExpenseScreen() {
     }
 
     setSaving(true);
+
+    // A new entry: ask first whether it is already there (same amount, a day
+    // either side, a similar description, in the same place). A match shows
+    // the warning in place of the Save button. No answer within 1.5 s, or an
+    // error, and it saves as normal.
+    if (!isEdit) {
+      const entry: SimilarEntry = {
+        amount: amt,
+        date,
+        description: description.trim(),
+        direction,
+        groupId: effectiveType === "group" ? groupId : undefined,
+        currency,
+      };
+      const key = similarKey(entry);
+      if (addAnyway === true) dupeAccepted.current = key;
+      else if (dupeAccepted.current !== key) {
+        const [match] = await findSimilar(authFetch, [entry]);
+        if (match) {
+          Keyboard.dismiss();
+          haptic.warning();
+          setDupe(match.expense);
+          setSaving(false);
+          return;
+        }
+      }
+    }
+
     try {
       const splitAmong =
         effectiveType === "group" && selectedGroup
@@ -660,6 +933,8 @@ export default function AddExpenseScreen() {
       const url = isEdit
         ? `/api/projects/expense-tracker/expenses/${editExpense!._id}`
         : "/api/projects/expense-tracker/expenses";
+      // Lines and charges as they are stored (blank rows dropped, names filled).
+      const bill = cleanItemSplit(items, charges);
 
       const res = await authFetch(url, {
         method: isEdit ? "PUT" : "POST",
@@ -676,7 +951,15 @@ export default function AddExpenseScreen() {
           category,
           date,
           splitAmong,
-          items: items.length > 0 ? items : undefined,
+          // Both sent empty on an edit that removed them all, so they clear.
+          items:
+            bill.items.length > 0 || (editExpense?.items?.length ?? 0) > 0
+              ? bill.items
+              : undefined,
+          charges:
+            bill.charges.length > 0 || (editExpense?.charges?.length ?? 0) > 0
+              ? bill.charges
+              : undefined,
           splitMode: effectiveType === "group" ? splitMode : undefined,
           splitValues:
             effectiveType === "group" &&
@@ -695,6 +978,8 @@ export default function AddExpenseScreen() {
       haptic.warning();
       setError(err instanceof Error ? err.message : "Save failed");
       setSaving(false);
+      // Back to the form, where the error shows; "Add anyway" is remembered.
+      setDupe(null);
     }
   }
 
@@ -792,19 +1077,27 @@ export default function AddExpenseScreen() {
                   t={t}
                   value={nlText}
                   onChangeText={(v) => {
+                    // Typing takes over from the mic.
+                    if (voice.listening && v !== voiceWrote.current) cancelVoice();
                     setNlText(v);
                     if (nlError) setNlError(null);
                   }}
                   onFocus={() => setPadOpen(false)}
-                  onSubmitEditing={handleNlParse}
-                  placeholder="Type it: 250 coffee yesterday"
+                  onSubmitEditing={() => handleNlParse()}
+                  // Grows to about four lines; Return reads it, and pasted
+                  // text keeps its line breaks (one entry per line).
+                  multiline
+                  submitBehavior="submit"
+                  maxLength={1500}
+                  placeholder="dinner 1200 with Rahul, I paid · or paste a bank SMS"
                   returnKeyType="go"
                   accessibilityLabel="Type the entry in your own words"
-                  accessibilityHint="For example, 250 coffee yesterday. Fills in the form for you."
+                  accessibilityHint="For example, dinner 1200 with Rahul, I paid. Several at once, or a pasted bank SMS, work too. Fills in the form for you."
                   style={{ flex: 1 }}
+                  inputStyle={{ maxHeight: 92, lineHeight: 21, textAlignVertical: "top" }}
                 />
                 <Pressable
-                  onPress={handleNlParse}
+                  onPress={() => handleNlParse()}
                   disabled={nlBusy || !nlText.trim()}
                   accessibilityRole="button"
                   accessibilityLabel="Fill in from text"
@@ -826,22 +1119,57 @@ export default function AddExpenseScreen() {
                   </View>
                 </Pressable>
               </View>
-              {nlError && (
-                <Text style={{ color: t.accent.rose, fontSize: 13, marginLeft: 4 }}>
-                  {nlError} — try rephrasing, or fill it in below.
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <Chip
+                  t={t}
+                  icon={ClipboardPaste}
+                  label="Paste"
+                  active={false}
+                  accessibilityLabel="Paste and fill in"
+                  onPress={pasteAndParse}
+                />
+                {voice.available && (
+                  <VoiceChip t={t} listening={voice.listening} disabled={nlBusy} onPress={toggleVoice} />
+                )}
+                <Text style={{ flex: 1, color: t.ink.muted, fontSize: 12 }}>
+                  {voice.listening
+                    ? "Listening. Tap Stop when you're done, then check it and send."
+                    : "Several at once work too: coffee 120, uber 340"}
                 </Text>
+              </View>
+              {nlError && (
+                <Text
+                  accessibilityLiveRegion="polite"
+                  style={{ color: t.accent.rose, fontSize: 13, marginLeft: 4 }}
+                >
+                  {nlError}
+                </Text>
+              )}
+              {nlWarnings.length > 0 && (
+                <View accessibilityLiveRegion="polite" style={{ gap: 4, marginLeft: 4 }}>
+                  {nlWarnings.map((w) => (
+                    <View key={w} style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
+                      <View style={{ marginTop: 2 }}>
+                        <TriangleAlert size={13} color={t.accent.amber} strokeWidth={2.25} />
+                      </View>
+                      <Text style={{ flex: 1, color: t.accent.amber, fontSize: 12, lineHeight: 17 }}>
+                        {w}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
               )}
               {direction === "expense" && (
                 <Tap
                   onPress={onScanPress}
                   disabled={scanning}
                   accessibilityRole="button"
-                  accessibilityLabel={scanning ? "Reading your receipt" : "Scan a receipt"}
-                  accessibilityHint="Fills in the amount, place and items from a photo"
+                  accessibilityLabel={scanning ? "Reading your image" : "Scan a receipt or payment screenshot"}
+                  accessibilityHint="Fills in the amount, who it went to and the date from a photo of a bill, or a GPay, PhonePe or Paytm screenshot"
                   accessibilityState={{ busy: scanning }}
                   style={({ pressed }) => [
                     styles.scanRow,
-                    { borderColor: t.glass.stroke, opacity: pressed ? 0.7 : 1 },
+                    { borderColor: t.glass.stroke, paddingVertical: 8, opacity: pressed ? 0.7 : 1 },
                   ]}
                 >
                   {scanning ? (
@@ -849,12 +1177,14 @@ export default function AddExpenseScreen() {
                   ) : (
                     <Camera size={18} color={t.accent.violet} strokeWidth={2} />
                   )}
-                  <Text style={{ color: t.ink.primary, fontSize: 14, fontWeight: "600" }}>
-                    {scanning ? "Reading your receipt…" : "Scan a receipt"}
-                  </Text>
-                  <Text style={{ color: t.ink.muted, fontSize: 12, marginLeft: "auto" }}>
-                    Gemini Vision
-                  </Text>
+                  <View style={{ flex: 1, gap: 1 }}>
+                    <Text style={{ color: t.ink.primary, fontSize: 14, fontWeight: "600" }}>
+                      {scanning ? "Reading your image…" : "Scan a receipt or payment"}
+                    </Text>
+                    <Text style={{ color: t.ink.muted, fontSize: 12, lineHeight: 16 }}>
+                      A bill, or a GPay, PhonePe or Paytm screenshot
+                    </Text>
+                  </View>
                 </Tap>
               )}
             </Glass>
@@ -1101,6 +1431,17 @@ export default function AddExpenseScreen() {
 
             {selectedGroup && (
               <>
+                {itemOffer && splitMode !== "items" && items.length >= 2 && (
+                  <ItemSplitOffer
+                    count={items.length}
+                    onAccept={() => {
+                      setSplitMode("items");
+                      setItemOffer(false);
+                    }}
+                    onDismiss={() => setItemOffer(false)}
+                  />
+                )}
+
                 <View style={{ gap: 10 }}>
                   <Label t={t}>Paid by</Label>
                   <ScrollView
@@ -1161,60 +1502,38 @@ export default function AddExpenseScreen() {
                     style={{ marginHorizontal: -16 }}
                     contentContainerStyle={{ gap: 8, paddingHorizontal: 16 }}
                   >
-                    {SPLIT_MODES.filter(
-                      (m) => m.id !== "items" || items.length > 0
-                    ).map((m) => (
+                    {SPLIT_MODES.map((m) => (
                       <Chip
                         key={m.id}
                         t={t}
                         active={splitMode === m.id}
                         label={m.label}
-                        onPress={() => setSplitMode(m.id)}
+                        onPress={() => {
+                          setSplitMode(m.id);
+                          if (m.id === "items") setItemOffer(false);
+                        }}
                       />
                     ))}
                   </ScrollView>
                 </View>
 
                 {splitMode === "items" && (
-                  <View style={{ gap: 12 }}>
-                    <Label t={t}>{SPLIT_HINT.items}</Label>
-                    {items.map((it, idx) => (
-                      <View key={`${it.name}-${idx}`} style={{ gap: 8 }}>
-                        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                          <Text numberOfLines={1} style={{ flex: 1, color: t.ink.primary, fontSize: 14 }}>
-                            {it.name}
-                            {it.quantity > 1 ? ` ×${it.quantity}` : ""}
-                          </Text>
-                          <Text style={{ color: t.ink.secondary, fontSize: 14, fontVariant: ["tabular-nums"] }}>
-                            {formatMoney(it.price * (it.quantity || 1), currency)}
-                          </Text>
-                        </View>
-                        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-                          {splitMembers.map((m) => (
-                            <Chip
-                              key={m.memberId}
-                              t={t}
-                              active={it.assignedTo?.includes(m.memberId) ?? false}
-                              label={m.name}
-                              accessibilityLabel={`${it.name}: ${m.name}`}
-                              onPress={() => toggleItemMember(idx, m.memberId)}
-                            />
-                          ))}
-                        </View>
-                      </View>
-                    ))}
-                    <Text style={{ color: t.ink.muted, fontSize: 12 }}>{splitStatus.message}</Text>
-                    <View style={[styles.previewList, { borderTopColor: t.glass.stroke }]}>
-                      {splitMembers.map((m) => (
-                        <View key={m.memberId} style={{ flexDirection: "row", justifyContent: "space-between" }}>
-                          <Text style={{ color: t.ink.secondary, fontSize: 13 }}>{m.name}</Text>
-                          <Text style={{ color: t.money.owed, fontSize: 13, fontWeight: "700", fontVariant: ["tabular-nums"] }}>
-                            {splitPreview.get(m.memberId) ?? ""}
-                          </Text>
-                        </View>
-                      ))}
-                    </View>
-                  </View>
+                  <ItemSplit
+                    items={items}
+                    charges={charges}
+                    onItemsChange={setItems}
+                    onChargesChange={setCharges}
+                    people={splitMembers.map((m) => ({
+                      memberId: m.memberId,
+                      name: m.name,
+                      guest: selectedGroup.members.find((x) => x.userId === m.memberId)?.isGuest,
+                    }))}
+                    meId={user?.userId}
+                    amount={parseAmount(amount)}
+                    currency={currency}
+                    onUseAmount={(n) => setAmount(String(n))}
+                    onFieldFocus={() => setPadOpen(false)}
+                  />
                 )}
 
                 {splitMode !== "equal" && splitMode !== "items" && (
@@ -1388,13 +1707,40 @@ export default function AddExpenseScreen() {
           locations={[0, 0.4, 1]}
           style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) }]}
         >
-          <GradientButton
-            label={isEdit ? "Save changes" : direction === "income" ? "Add income" : "Add expense"}
-            onPress={handleSave}
-            loading={saving}
-          />
+          {dupe ? (
+            <DuplicateWarning
+              match={dupe}
+              busy={saving}
+              onAddAnyway={() => handleSave(true)}
+              onCancel={() => setDupe(null)}
+            />
+          ) : (
+            <GradientButton
+              label={isEdit ? "Save changes" : direction === "income" ? "Add income" : "Add expense"}
+              onPress={() => handleSave()}
+              loading={saving}
+            />
+          )}
         </LinearGradient>
       </KeyboardStickyView>
+
+      {/* Several entries from the AI box: reviewed, then saved together.
+          Saving all leaves this screen, so the one below refreshes. */}
+      {review && (
+        <ReviewDraftsSheet
+          key={review.id}
+          drafts={review.drafts}
+          warnings={review.warnings}
+          groups={groups}
+          me={{ userId: user?.userId, name: user?.name || paidByName || undefined }}
+          authFetch={authFetch}
+          onClose={() => setReview(null)}
+          onSaved={() => {
+            setReview(null);
+            leave();
+          }}
+        />
+      )}
     </SafeAreaView>
   );
 }

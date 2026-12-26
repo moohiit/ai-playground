@@ -1,14 +1,27 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bell, Check, Handshake, ListChecks, Pencil, Trash2 } from "lucide-react";
+import { Bell, Check, EyeOff, Handshake, ListChecks, PartyPopper, Pencil, RotateCcw, Trash2 } from "lucide-react";
 import { useAuth } from "../../../../lib/authContext";
 import { formatMoney } from "../../../../modules/expense-tracker/currencies";
 import { cn, formatDay } from "../../../../lib/utils";
 import { showAlert, confirmDialog } from "../dialog";
 import type { KnownPerson } from "../types";
-import { Avatar, EmptyState, RowMenu, Skeleton, SkeletonList, dayKey, dayLabel, headlineMoney } from "../ui";
+import { Avatar, EmptyState, RowMenu, Skeleton, SkeletonList, headlineMoney } from "../ui";
 import { ActionButton, FormPanel, ListLabel, TabHeader } from "../components/tabs/TabChrome";
+import { CollapsibleCard, ShowAllRow } from "../components/notes/CollapsibleCard";
+import { DueChips } from "../components/notes/DueChips";
+import { SettledNoteRow } from "../components/notes/SettledNoteRow";
+import {
+  DONE_PREVIEW,
+  SETTLED_PREVIEW,
+  TODO_SECTIONS,
+  dueText,
+  groupNotes,
+  groupTodos,
+  storedDay,
+  type TodoSectionId,
+} from "../components/notes/organize";
 
 type MoneyNote = {
   _id: string;
@@ -34,6 +47,8 @@ type MoneyNote = {
   linkPending?: boolean;
   /** Owner's view: the linked person hid (declined) it. */
   hiddenByLinked?: boolean;
+  /** Sent by the server; used only to order the lists. */
+  createdAt?: string;
 };
 
 const REMIND_COOLDOWN_MS = 24 * 60 * 60 * 1000;
@@ -43,6 +58,10 @@ type TodoItem = {
   text: string;
   done: boolean;
   dueDate: string | null;
+  // Sent by the server; used only to order the lists.
+  doneAt?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
 };
 
 const todayLocal = () => {
@@ -93,6 +112,15 @@ export function NotesTab() {
   const [editTodoDue, setEditTodoDue] = useState("");
   const [savingTodo, setSavingTodo] = useState(false);
   const todoInputRef = useRef<HTMLInputElement>(null);
+
+  // Settled notes and done to-dos start folded away behind one row each.
+  // These last while the tab is open; nothing is stored.
+  const [settledOpen, setSettledOpen] = useState(false);
+  const [settledAll, setSettledAll] = useState(false);
+  const [doneOpen, setDoneOpen] = useState(false);
+  const [doneAll, setDoneAll] = useState(false);
+  const [clearingDone, setClearingDone] = useState(false);
+  const noteFormRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
     try {
@@ -159,6 +187,14 @@ export function NotesTab() {
     setLinkedEmail("");
     setOriginalLinkedEmail("");
   }
+
+  // The form sits above the list. Editing a note from far down (a settled
+  // row, say) would open it off screen, so bring it into view.
+  useEffect(() => {
+    if (!showAdd || !editingId) return;
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    noteFormRef.current?.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" });
+  }, [showAdd, editingId]);
 
   function openEditNote(n: MoneyNote) {
     if (n.mirrored) return; // someone else's note — read-only here
@@ -438,8 +474,51 @@ export function NotesTab() {
     }
   }
 
+  // One by one with the same call a single delete uses, so a failure half
+  // way leaves the rest in place and can be reported.
+  async function clearDone() {
+    if (clearingDone || busyId) return;
+    const done = todos.filter((t) => t.done);
+    if (done.length === 0) return;
+    const ok = await confirmDialog(
+      done.length === 1
+        ? "This deletes 1 done to-do. You can't undo it."
+        : `This deletes ${done.length} done to-dos. You can't undo it.`,
+      { title: "Clear done to-dos?", confirmText: "Clear", destructive: true }
+    );
+    if (!ok) return;
+    setClearingDone(true);
+    if (editingTodoId && done.some((t) => t._id === editingTodoId)) cancelEditTodo();
+    let failed = 0;
+    for (const t of done) {
+      try {
+        const res = await authFetch(`/api/projects/expense-tracker/todos/${t._id}`, {
+          method: "DELETE",
+        });
+        // 404: already deleted somewhere else, which is where it was headed.
+        if (!res.ok && res.status !== 404) failed += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    await load();
+    setClearingDone(false);
+    if (failed === done.length) {
+      showAlert(
+        "None of the done to-dos were deleted. Check your connection and try again.",
+        "Couldn't clear them"
+      );
+    } else if (failed > 0) {
+      showAlert(
+        `${failed} of ${done.length} done to-dos couldn't be deleted. Try again.`,
+        "Some are still here"
+      );
+    }
+  }
+
   const openNotes = notes.filter((n) => !n.settledAt);
-  const settledNotes = notes.filter((n) => n.settledAt);
+  // They owe you / You owe / Settled, each already in order.
+  const noteGroups = useMemo(() => groupNotes(notes), [notes]);
   // Notes are recorded in whatever currency the money changed hands in, and
   // there is no conversion here — adding them into one number and labelling
   // it with the first note's currency invented a figure. Total per currency
@@ -455,6 +534,9 @@ export function NotesTab() {
   };
   const openTodoCount = todos.filter((t) => !t.done).length;
   const today = todayLocal();
+  const todoGroups = useMemo(() => groupTodos(todos, today), [todos, today]);
+  const settledShown = settledAll ? noteGroups.settled : noteGroups.settled.slice(0, SETTLED_PREVIEW);
+  const doneShown = doneAll ? todoGroups.done : todoGroups.done.slice(0, DONE_PREVIEW);
   const outstandingLent = totalsByCurrency("lent");
   const outstandingBorrowed = totalsByCurrency("borrowed");
 
@@ -477,6 +559,169 @@ export function NotesTab() {
       </div>
     );
   }
+
+  const renderNote = (n: MoneyNote) => (
+    <NoteRow
+      key={n._id}
+      n={n}
+      busy={busyId === n._id}
+      reminding={remindingId === n._id}
+      onSettle={() => toggleSettled(n)}
+      onEdit={() => openEditNote(n)}
+      onDelete={() => deleteNote(n._id)}
+      onRemind={() => remindNote(n)}
+      onHide={() => hideNote(n)}
+      onAccept={() => acceptNote(n)}
+    />
+  );
+
+  // One to-do row; `section` is the list it sits in. Swaps to the inline
+  // editor while that row is being edited.
+  const renderTodo = (t: TodoItem, section: TodoSectionId) => {
+    const overdue = section === "overdue";
+    const due = storedDay(t.dueDate);
+    // The Today heading already says when; every other row names its day.
+    const dueLine = due && section !== "today" ? dueText(due, today) : "";
+    // Being deleted by "Clear done": leave it alone until that finishes.
+    const clearing = clearingDone && t.done;
+
+    if (editingTodoId === t._id) {
+      return (
+        <li
+          key={t._id}
+          className="flex flex-col gap-2 bg-brand-500/10 px-3 py-2.5"
+          onKeyDown={(e) => {
+            // Enter saves from the fields only — on Cancel / Clear it must
+            // stay that button's own click.
+            if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") {
+              e.preventDefault();
+              saveTodo();
+            }
+            if (e.key === "Escape") cancelEditTodo();
+          }}
+        >
+          <input
+            autoFocus
+            value={editTodoText}
+            onChange={(e) => setEditTodoText(e.target.value)}
+            maxLength={300}
+            aria-label="To-do text"
+            className={FIELD}
+          />
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <label className="text-xs text-zinc-400">
+              Due date (optional)
+              <span className="mt-1 flex items-center gap-2">
+                <input
+                  type="date"
+                  value={editTodoDue}
+                  onChange={(e) => setEditTodoDue(e.target.value)}
+                  className={cn(FIELD, "w-auto")}
+                />
+                {editTodoDue && (
+                  <button
+                    type="button"
+                    onClick={() => setEditTodoDue("")}
+                    className="min-h-[44px] rounded-lg px-2 text-xs font-medium text-zinc-400 hover:text-zinc-200"
+                  >
+                    Clear
+                  </button>
+                )}
+              </span>
+            </label>
+            <div className="flex items-center gap-2">
+              <ActionButton
+                variant="glass"
+                onClick={cancelEditTodo}
+                disabled={savingTodo}
+                className="px-3 text-xs"
+              >
+                Cancel
+              </ActionButton>
+              <ActionButton
+                onClick={saveTodo}
+                disabled={savingTodo || !editTodoText.trim()}
+                className="px-4 text-xs"
+              >
+                {savingTodo ? "Saving…" : "Save"}
+              </ActionButton>
+            </div>
+          </div>
+        </li>
+      );
+    }
+
+    return (
+      <li
+        key={t._id}
+        className={cn(
+          "flex items-center gap-1 py-1 pl-1 pr-1 transition-opacity",
+          clearing ? "opacity-40" : t.done && "opacity-60"
+        )}
+      >
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={t.done}
+          aria-label={t.done ? `Mark "${t.text}" as not done` : `Mark "${t.text}" as done`}
+          onClick={() => toggleTodo(t)}
+          disabled={busyId !== null || clearing}
+          className="group inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl disabled:opacity-60"
+        >
+          <span
+            aria-hidden="true"
+            className={cn(
+              "flex h-6 w-6 items-center justify-center rounded-full border transition-colors",
+              t.done ? "text-[#04050b]" : "text-transparent group-hover:text-zinc-500"
+            )}
+            style={
+              t.done
+                ? { background: "#5cf2b5", borderColor: "#5cf2b5" }
+                : { borderColor: "rgba(255,255,255,0.28)" }
+            }
+          >
+            <Check className="h-3.5 w-3.5" strokeWidth={3} />
+          </span>
+        </button>
+        <span className="min-w-0 flex-1 py-2">
+          <span
+            className={cn("block text-sm", t.done ? "text-zinc-500 line-through" : "text-zinc-100")}
+          >
+            {t.text}
+          </span>
+          {dueLine && (
+            <span
+              className={cn(
+                "mt-0.5 block text-[11px]",
+                overdue ? "font-medium text-[#ff8fab]" : "text-zinc-400"
+              )}
+            >
+              {dueLine}
+            </span>
+          )}
+        </span>
+        <RowMenu
+          label={`Actions for "${t.text}"`}
+          title={t.text}
+          items={[
+            {
+              label: "Edit",
+              icon: <Pencil />,
+              disabled: busyId !== null || savingTodo || clearing,
+              onSelect: () => openEditTodo(t),
+            },
+            {
+              label: "Delete",
+              icon: <Trash2 />,
+              destructive: true,
+              disabled: busyId !== null || clearing,
+              onSelect: () => deleteTodo(t._id),
+            },
+          ]}
+        />
+      </li>
+    );
+  };
 
   return (
     <div className="flex flex-col gap-6">
@@ -566,6 +811,7 @@ export function NotesTab() {
       )}
 
       {showAdd && (
+        <div ref={noteFormRef} className="scroll-mt-20">
         <FormPanel
           title={editingId ? "Edit money note" : "New money note"}
           onClose={() => { setShowAdd(false); setEditingId(null); }}
@@ -704,9 +950,10 @@ export function NotesTab() {
             </ActionButton>
           </div>
         </FormPanel>
+        </div>
       )}
 
-      {openNotes.length === 0 && settledNotes.length === 0 ? (
+      {notes.length === 0 ? (
         <div className="glass rounded-[28px]">
           <EmptyState
             icon={<Handshake />}
@@ -716,41 +963,91 @@ export function NotesTab() {
           />
         </div>
       ) : (
-        <div className="flex flex-col gap-2">
-          {openNotes.map((n) => (
-            <NoteRow
-              key={n._id}
-              n={n}
-              busy={busyId === n._id}
-              reminding={remindingId === n._id}
-              onSettle={() => toggleSettled(n)}
-              onEdit={() => openEditNote(n)}
-              onDelete={() => deleteNote(n._id)}
-              onRemind={() => remindNote(n)}
-              onHide={() => hideNote(n)}
-              onAccept={() => acceptNote(n)}
-            />
-          ))}
-          {settledNotes.length > 0 && (
-            <>
-              <div className="mt-3">
-                <ListLabel>Settled</ListLabel>
-              </div>
-              {settledNotes.map((n) => (
-                <NoteRow
-                  key={n._id}
-                  n={n}
-                  busy={busyId === n._id}
-                  reminding={remindingId === n._id}
-                  onSettle={() => toggleSettled(n)}
-                  onEdit={() => openEditNote(n)}
-                  onDelete={() => deleteNote(n._id)}
-                  onRemind={() => remindNote(n)}
-                  onHide={() => hideNote(n)}
-                  onAccept={() => acceptNote(n)}
-                />
-              ))}
-            </>
+        <div className="flex flex-col gap-5">
+          {noteGroups.theyOwe.length > 0 && (
+            <section className="flex flex-col gap-2">
+              <ListLabel>They owe you · {noteGroups.theyOwe.length}</ListLabel>
+              {noteGroups.theyOwe.map(renderNote)}
+            </section>
+          )}
+          {noteGroups.youOwe.length > 0 && (
+            <section className="flex flex-col gap-2">
+              <ListLabel>You owe · {noteGroups.youOwe.length}</ListLabel>
+              {noteGroups.youOwe.map(renderNote)}
+            </section>
+          )}
+          {openNotes.length === 0 && (
+            <div className="glass rounded-2xl">
+              <EmptyState
+                compact
+                icon={<PartyPopper />}
+                title="All square"
+                text="Nobody owes anybody right now."
+                action={showAdd ? undefined : { label: "Add a note", onClick: openNewNote }}
+              />
+            </div>
+          )}
+          {noteGroups.settled.length > 0 && (
+            <CollapsibleCard
+              label="Settled"
+              count={noteGroups.settled.length}
+              open={settledOpen}
+              onToggle={() => setSettledOpen((v) => !v)}
+            >
+              <ul className="divide-y divide-white/[0.06]">
+                {settledShown.map((n) => (
+                  <SettledNoteRow
+                    key={n._id}
+                    note={n}
+                    busy={busyId === n._id}
+                    onOpen={n.mirrored ? undefined : () => openEditNote(n)}
+                    menu={
+                      <RowMenu
+                        label={`More actions for the settled note with ${n.personName}`}
+                        title={n.personName}
+                        items={
+                          n.mirrored
+                            ? // Someone else's note: all you can do is take it off your list.
+                              [
+                                {
+                                  label: n.linkPending ? "Decline note" : "Hide note",
+                                  icon: <EyeOff />,
+                                  destructive: true,
+                                  disabled: busyId !== null,
+                                  onSelect: () => hideNote(n),
+                                },
+                              ]
+                            : [
+                                {
+                                  label: "Edit note",
+                                  icon: <Pencil />,
+                                  disabled: busyId !== null,
+                                  onSelect: () => openEditNote(n),
+                                },
+                                {
+                                  label: "Reopen",
+                                  icon: <RotateCcw />,
+                                  disabled: busyId !== null,
+                                  onSelect: () => toggleSettled(n),
+                                },
+                                {
+                                  label: "Delete note",
+                                  icon: <Trash2 />,
+                                  destructive: true,
+                                  disabled: busyId !== null,
+                                  onSelect: () => deleteNote(n._id),
+                                },
+                              ]
+                        }
+                      />
+                    }
+                  />
+                ))}
+              </ul>
+              {noteGroups.settled.length > settledShown.length && (
+                <ShowAllRow count={noteGroups.settled.length} onClick={() => setSettledAll(true)} />
+              )}
+            </CollapsibleCard>
           )}
         </div>
       )}
@@ -771,31 +1068,26 @@ export function NotesTab() {
       />
 
       <form
-        className="glass flex flex-wrap gap-2 rounded-2xl p-2"
+        className="glass flex flex-col gap-2 rounded-2xl p-2"
         onSubmit={(e) => {
           e.preventDefault();
           addTodo();
         }}
       >
-        <input
-          ref={todoInputRef}
-          value={todoText}
-          onChange={(e) => setTodoText(e.target.value)}
-          placeholder="e.g. Remind Rahul about the ₹2,000"
-          aria-label="New to-do"
-          className={cn(FIELD, "min-w-[180px] flex-1 basis-full sm:basis-auto")}
-        />
-        <input
-          type="date"
-          value={todoDue}
-          onChange={(e) => setTodoDue(e.target.value)}
-          aria-label="Due date (optional)"
-          title="Due date (optional)"
-          className={cn(FIELD, "w-auto flex-1 text-zinc-300 sm:w-40 sm:flex-none")}
-        />
-        <ActionButton type="submit" disabled={addingTodo || !todoText.trim()}>
-          {addingTodo ? "Adding…" : "Add"}
-        </ActionButton>
+        <div className="flex gap-2">
+          <input
+            ref={todoInputRef}
+            value={todoText}
+            onChange={(e) => setTodoText(e.target.value)}
+            placeholder="e.g. Remind Rahul about the ₹2,000"
+            aria-label="New to-do"
+            className={cn(FIELD, "min-w-0 flex-1")}
+          />
+          <ActionButton type="submit" disabled={addingTodo || !todoText.trim()}>
+            {addingTodo ? "Adding…" : "Add"}
+          </ActionButton>
+        </div>
+        <DueChips value={todoDue} today={today} onChange={setTodoDue} />
       </form>
 
       {todos.length === 0 ? (
@@ -808,153 +1100,66 @@ export function NotesTab() {
           />
         </div>
       ) : (
-        <ul className="flex flex-col gap-2">
-          {todos.map((t) =>
-            editingTodoId === t._id ? (
-            <li
-              key={t._id}
-              className="glass flex flex-col gap-2 rounded-2xl px-3 py-2.5"
-              style={{ borderColor: "rgba(129, 140, 248, 0.5)" }}
-              onKeyDown={(e) => {
-                // Enter saves from the fields only — on Cancel / Clear it must
-                // stay that button's own click.
-                if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") {
-                  e.preventDefault();
-                  saveTodo();
-                }
-                if (e.key === "Escape") cancelEditTodo();
-              }}
-            >
-              <input
-                autoFocus
-                value={editTodoText}
-                onChange={(e) => setEditTodoText(e.target.value)}
-                maxLength={300}
-                aria-label="To-do text"
-                className={FIELD}
+        <div className="flex flex-col gap-5">
+          {openTodoCount === 0 && (
+            <div className="glass rounded-2xl">
+              <EmptyState
+                compact
+                icon={<PartyPopper />}
+                title="All done"
+                text="Nothing left on your list."
               />
-              <div className="flex flex-wrap items-end justify-between gap-2">
-                <label className="text-xs text-zinc-400">
-                  Due date (optional)
-                  <span className="mt-1 flex items-center gap-2">
-                    <input
-                      type="date"
-                      value={editTodoDue}
-                      onChange={(e) => setEditTodoDue(e.target.value)}
-                      className={cn(FIELD, "w-auto")}
-                    />
-                    {editTodoDue && (
-                      <button
-                        type="button"
-                        onClick={() => setEditTodoDue("")}
-                        className="min-h-[44px] rounded-lg px-2 text-xs font-medium text-zinc-400 hover:text-zinc-200"
-                      >
-                        Clear
-                      </button>
-                    )}
-                  </span>
-                </label>
-                <div className="flex items-center gap-2">
-                  <ActionButton
-                    variant="glass"
-                    onClick={cancelEditTodo}
-                    disabled={savingTodo}
-                    className="px-3 text-xs"
-                  >
-                    Cancel
-                  </ActionButton>
-                  <ActionButton
-                    onClick={saveTodo}
-                    disabled={savingTodo || !editTodoText.trim()}
-                    className="px-4 text-xs"
-                  >
-                    {savingTodo ? "Saving…" : "Save"}
-                  </ActionButton>
-                </div>
-              </div>
-            </li>
-            ) : (
-            <li
-              key={t._id}
-              className={cn(
-                "glass flex items-center gap-1 rounded-2xl py-1 pl-1 pr-1",
-                t.done && "opacity-60"
-              )}
-            >
-              <button
-                type="button"
-                role="checkbox"
-                aria-checked={t.done}
-                aria-label={t.done ? `Mark "${t.text}" as not done` : `Mark "${t.text}" as done`}
-                onClick={() => toggleTodo(t)}
-                disabled={busyId !== null}
-                className="group inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl disabled:opacity-60"
-              >
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "flex h-6 w-6 items-center justify-center rounded-full border transition-colors",
-                    t.done
-                      ? "text-[#04050b]"
-                      : "text-transparent group-hover:text-zinc-500"
-                  )}
-                  style={
-                    t.done
-                      ? { background: "#5cf2b5", borderColor: "#5cf2b5" }
-                      : { borderColor: "rgba(255,255,255,0.28)" }
-                  }
-                >
-                  <Check className="h-3.5 w-3.5" strokeWidth={3} />
-                </span>
-              </button>
-              <span className="min-w-0 flex-1 py-2">
-                <span
-                  className={cn(
-                    "block text-sm",
-                    t.done ? "text-zinc-500 line-through" : "text-zinc-100"
-                  )}
-                >
-                  {t.text}
-                </span>
-                {t.dueDate && (
-                  <span
-                    className={cn(
-                      "mt-0.5 block text-[11px]",
-                      !t.done && dayKey(t.dueDate) < today
-                        ? "font-medium text-[#ff8fab]"
-                        : !t.done && dayKey(t.dueDate) === today
-                          ? "font-medium text-amber-300"
-                          : "text-zinc-400"
-                    )}
-                  >
-                    {!t.done && dayKey(t.dueDate) < today ? "Overdue · " : "Due "}
-                    {dayLabel(t.dueDate) || shortDate(t.dueDate)}
-                  </span>
-                )}
-              </span>
-              <RowMenu
-                label={`Actions for "${t.text}"`}
-                title={t.text}
-                items={[
-                  {
-                    label: "Edit",
-                    icon: <Pencil />,
-                    disabled: busyId !== null || savingTodo,
-                    onSelect: () => openEditTodo(t),
-                  },
-                  {
-                    label: "Delete",
-                    icon: <Trash2 />,
-                    destructive: true,
-                    disabled: busyId !== null,
-                    onSelect: () => deleteTodo(t._id),
-                  },
-                ]}
-              />
-            </li>
-            )
+            </div>
           )}
-        </ul>
+          {TODO_SECTIONS.map((section) => {
+            // Done is the folded card below.
+            if (section.id === "done") return null;
+            const items = todoGroups[section.id];
+            if (items.length === 0) return null;
+            const warn = section.id === "overdue";
+            return (
+              <section key={section.id} className="flex flex-col gap-2">
+                <ListLabel>
+                  <span className={warn ? "text-[#ff9fb4]" : undefined}>
+                    {section.label} · {items.length}
+                  </span>
+                </ListLabel>
+                <ul
+                  className="glass divide-y divide-white/[0.06] overflow-hidden rounded-2xl"
+                  style={warn ? { borderColor: "rgba(255, 107, 138, 0.45)" } : undefined}
+                >
+                  {items.map((t) => renderTodo(t, section.id))}
+                </ul>
+              </section>
+            );
+          })}
+          {todoGroups.done.length > 0 && (
+            <CollapsibleCard
+              label="Done"
+              count={todoGroups.done.length}
+              open={doneOpen}
+              onToggle={() => setDoneOpen((v) => !v)}
+              action={
+                <button
+                  type="button"
+                  onClick={clearDone}
+                  disabled={clearingDone || busyId !== null}
+                  aria-label="Clear done to-dos"
+                  className="min-h-[44px] rounded-xl px-2.5 text-xs font-medium text-brand-300 transition-colors hover:bg-white/[0.05] hover:text-brand-200 disabled:opacity-50"
+                >
+                  {clearingDone ? "Clearing…" : "Clear done"}
+                </button>
+              }
+            >
+              <ul className="divide-y divide-white/[0.06]">
+                {doneShown.map((t) => renderTodo(t, "done"))}
+              </ul>
+              {todoGroups.done.length > doneShown.length && (
+                <ShowAllRow count={todoGroups.done.length} onClick={() => setDoneAll(true)} />
+              )}
+            </CollapsibleCard>
+          )}
+        </div>
       )}
       </>
       )}
@@ -999,8 +1204,10 @@ function NoteRow({
         !n.settledAt && n.overdue ? { borderColor: "rgba(255, 107, 138, 0.45)" } : undefined
       }
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-1 items-start gap-3">
+      {/* Phones: the buttons get their own line under the details. Side by
+          side they squeezed the details into a one-word-wide column. */}
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3">
+        <div className="flex min-w-0 items-start gap-3 sm:flex-1">
           <Avatar
             name={n.personName}
             id={n.linkedUserId ?? undefined}
@@ -1069,7 +1276,7 @@ function NoteRow({
           // Someone else's note about you: nothing here can change it. A new
           // one waits for you to accept it (then it counts in your balances)
           // or decline it (it leaves your list); an accepted one can be hidden.
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center justify-end gap-2">
             {pending && !n.settledAt && (
               <button
                 type="button"

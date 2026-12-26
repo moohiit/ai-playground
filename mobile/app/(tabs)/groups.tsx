@@ -179,7 +179,7 @@ export default function GroupsTab() {
       <FlatList
         data={groups}
         keyExtractor={(g) => g._id}
-        contentContainerStyle={{ padding: 16, paddingTop: 8, paddingBottom: 32, gap: 10 }}
+        contentContainerStyle={{ padding: 16, paddingTop: 8, paddingBottom: 132, gap: 10 }}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}

@@ -13,12 +13,22 @@ import {
 import { showAlert, confirmDialog } from "../dialog";
 import { Avatar, EmptyState, Skeleton } from "../ui";
 import { ActionButton, TabHeader } from "../components/tabs/TabChrome";
+import {
+  disableLock,
+  enableLock,
+  isLockEnabled,
+  lockSupport,
+  verifyLock,
+  type LockSupport,
+} from "../components/shell/webLock";
 
 type Prefs = {
   baseCurrency: string;
   locale: string;
   weekStart: number;
   upiId?: string | null;
+  /** Missing from servers that predate the weekly check-in. */
+  weeklyCheckinPush?: boolean;
 };
 
 export function SettingsTab() {
@@ -27,6 +37,7 @@ export function SettingsTab() {
   const [loading, setLoading] = useState(true);
   const [savingBase, setSavingBase] = useState(false);
   const [savingWeek, setSavingWeek] = useState(false);
+  const [savingCheckin, setSavingCheckin] = useState(false);
   const [upiText, setUpiText] = useState("");
   const [savingUpi, setSavingUpi] = useState(false);
   const [upiNote, setUpiNote] = useState<string | null>(null);
@@ -112,6 +123,20 @@ export function SettingsTab() {
       /* keep previous */
     } finally {
       setSavingWeek(false);
+    }
+  }
+
+  async function toggleCheckinPush() {
+    if (!prefs) return;
+    const next = !(prefs.weeklyCheckinPush ?? true);
+    setSavingCheckin(true);
+    setPrefs({ ...prefs, weeklyCheckinPush: next });
+    try {
+      setPrefs(await patch({ weeklyCheckinPush: next }));
+    } catch {
+      setPrefs((p) => (p ? { ...p, weeklyCheckinPush: !next } : p));
+    } finally {
+      setSavingCheckin(false);
     }
   }
 
@@ -215,6 +240,29 @@ export function SettingsTab() {
         <BrowserNotifications />
       </SettingCard>
 
+      {/* App lock for this browser */}
+      {user && (
+        <SettingCard
+          title="App lock"
+          description="Ask for Face ID, Touch ID or your device's screen lock when Splitzy opens in this browser, and after 30 seconds away. Set separately for each browser you use."
+        >
+          <AppLockSetting userId={user.userId} />
+        </SettingCard>
+      )}
+
+      {/* Weekly AI check-in push */}
+      <SettingCard
+        title="Weekly check-in"
+        description="Every Monday morning, a short note from your AI coach about last week's spending, on your phone and in browsers where notifications are on. It still shows on Home either way."
+      >
+        <PrefSwitch
+          label="Weekly check-in notification"
+          on={prefs.weeklyCheckinPush ?? true}
+          busy={savingCheckin}
+          onToggle={toggleCheckinPush}
+        />
+      </SettingCard>
+
       {/* Week start */}
       <SettingCard
         title="Week starts on"
@@ -302,6 +350,112 @@ export function SettingsTab() {
           them. This cannot be undone.
         </p>
       </section>
+    </div>
+  );
+}
+
+/**
+ * App lock for this browser (see components/shell/webLock). Turning it on
+ * saves a passkey on the device; turning it off asks for the same check
+ * first, so only the owner can remove it.
+ */
+function AppLockSetting({ userId }: { userId: string }) {
+  const [support, setSupport] = useState<LockSupport | null>(null);
+  const [on, setOn] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    setOn(isLockEnabled(userId));
+    lockSupport().then(setSupport);
+  }, [userId]);
+
+  async function toggle() {
+    setBusy(true);
+    setNote(null);
+    if (on) {
+      if (await verifyLock(userId)) {
+        disableLock(userId);
+        setOn(false);
+        setNote(
+          "App lock is off. The “Splitzy app lock” passkey stays on this device until you remove it in your Passwords settings."
+        );
+      } else {
+        setNote("Unlock first to turn this off.");
+      }
+    } else if (await enableLock(userId)) {
+      setOn(true);
+      setNote("On. This browser will ask the next time Splitzy opens.");
+    } else {
+      setNote("That didn’t finish. Try again.");
+    }
+    setBusy(false);
+  }
+
+  if (support === null) return <p className="text-sm text-zinc-500">Checking this browser…</p>;
+  if (support !== "ok" && !on) {
+    return (
+      <p className="text-sm text-zinc-400">
+        {support === "insecure"
+          ? "Not available here: it needs a secure (https) connection."
+          : "Not available here: this browser or device has no Face ID, Touch ID or screen lock that websites can use."}
+      </p>
+    );
+  }
+  return (
+    <div>
+      <PrefSwitch label="App lock" on={on} busy={busy} onToggle={toggle} />
+      <p role="status" className="mt-2 min-h-[1rem] text-xs leading-relaxed text-zinc-400">
+        {note ?? ""}
+      </p>
+    </div>
+  );
+}
+
+/** An iPhone-style switch with a 44px tap target, matching BrowserNotifications. */
+function PrefSwitch({
+  label,
+  on,
+  busy,
+  onToggle,
+}: {
+  label: string;
+  on: boolean;
+  busy: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      <button
+        type="button"
+        role="switch"
+        aria-checked={on}
+        aria-label={label}
+        aria-busy={busy}
+        disabled={busy}
+        onClick={onToggle}
+        className="group relative -ml-1 inline-flex h-11 w-[60px] shrink-0 items-center justify-center rounded-full focus-visible:outline-none disabled:opacity-50"
+      >
+        <span
+          aria-hidden="true"
+          className={cn(
+            "relative block h-[30px] w-[50px] rounded-full transition-colors duration-200 motion-reduce:transition-none group-focus-visible:ring-2 group-focus-visible:ring-brand-400/70",
+            on
+              ? "bg-gradient-to-r from-brand-500 to-fuchsia-500 shadow-[inset_0_1px_0_rgba(255,255,255,0.35)]"
+              : "bg-white/[0.12] ring-1 ring-inset ring-white/10"
+          )}
+        >
+          <span
+            className={cn(
+              "absolute top-[3px] h-6 w-6 rounded-full bg-white shadow-[0_2px_6px_rgba(0,0,0,0.3)] transition-[left] duration-200 motion-reduce:transition-none",
+              on ? "left-[23px]" : "left-[3px]"
+            )}
+          />
+        </span>
+      </button>
+      <span className="text-sm text-zinc-300" aria-hidden="true">
+        {on ? "On" : "Off"}
+      </span>
     </div>
   );
 }

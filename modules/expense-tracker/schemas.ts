@@ -38,8 +38,15 @@ export const CATEGORIES = [
  */
 export const LEGACY_EXPENSE_CATEGORIES = ["Other"] as const;
 
+/**
+ * The category to store on an expense. Anything that is not an expense
+ * category becomes "Miscellaneous": the retired "Other", and an income
+ * category that an older app build can send after scanning a "money
+ * received" screenshot (it reads the category but not the direction).
+ */
 export function normalizeExpenseCategory<T extends string | null | undefined>(category: T): T {
-  return (category === "Other" ? "Miscellaneous" : category) as T;
+  if (!category) return category;
+  return ((CATEGORIES as readonly string[]).includes(category) ? category : "Miscellaneous") as T;
 }
 
 // Phase 1A: income categories are a separate set so spending reports don't fragment.
@@ -132,6 +139,19 @@ const expenseObjectSchema = z
           assignedTo: z.array(z.string()).max(100).optional(),
         })
       )
+      .optional(),
+    // Tax, service, tip, fees — discounts negative — listed apart from the
+    // items. Optional: apps up to 1.17 never send them, and without them an
+    // item split divides exactly as before. With them, items + charges must
+    // come to the amount (checked in the service, against what is stored).
+    charges: z
+      .array(
+        z.object({
+          label: z.string().trim().min(1).max(80),
+          amount: z.number().min(-10_000_000).max(10_000_000),
+        })
+      )
+      .max(30)
       .optional(),
     // Create only: also post this expense again every period from the next
     // one on (a recurring rule; for a group, with the same payer and split).
@@ -271,6 +291,15 @@ const isoDate = z
   .refine((d) => !isNaN(Date.parse(d)), "Invalid date")
   .optional();
 
+// Smart search (Dec 2026): "over 500", "between 100 and 500". An inclusive
+// bound on the amount a row shows (amountBase, else amount). Optional, so a
+// client that never sends one — the app in Play today — is unaffected. An
+// empty value means "no bound", not zero.
+const amountBound = z.preprocess(
+  (v) => (v === "" ? undefined : v),
+  z.coerce.number().finite().min(0).max(1e12).optional()
+);
+
 export const expenseFilterSchema = z.object({
   groupId: z.string().optional(),
   type: z.enum(["personal", "group"]).optional(),
@@ -279,6 +308,8 @@ export const expenseFilterSchema = z.object({
   q: z.string().trim().max(100).optional(),
   dateFrom: isoDate,
   dateTo: isoDate,
+  amountMin: amountBound,
+  amountMax: amountBound,
   settled: z.enum(["true", "false", "all"]).optional().default("false"),
   // "true" narrows to entries I carry a share of — my personal entries plus
   // group entries I am split into. Group spend split only among other members
@@ -301,6 +332,9 @@ export const reportFilterSchema = z.object({
   q: z.string().trim().max(100).optional(),
   dateFrom: isoDate,
   dateTo: isoDate,
+  // Mirrors expenseFilterSchema, so the totals cover the same rows as the list.
+  amountMin: amountBound,
+  amountMax: amountBound,
   settled: z.enum(["true", "false", "all"]).optional().default("all"),
   scope: z.enum(["all", "personal", "group"]).optional().default("all"),
   // Mirrors expenseFilterSchema.mine so a filtered list and its summary agree.
@@ -338,6 +372,8 @@ export const updatePrefsSchema = z
       ])
       .transform((v) => (v ? v : null))
       .optional(),
+    // Monday's weekly AI check-in push (on unless turned off).
+    weeklyCheckinPush: z.boolean().optional(),
   })
   .strict();
 
@@ -548,42 +584,100 @@ export type UpdateWarrantyInput = z.infer<typeof updateWarrantySchema>;
 export const geminiReceiptSchema: Schema = {
   type: SchemaType.OBJECT,
   properties: {
+    kind: {
+      type: SchemaType.STRING,
+      format: "enum",
+      enum: ["receipt", "payment"],
+      description:
+        "payment: a payment confirmation screen from a UPI, wallet or bank app. receipt: a bill, invoice or receipt.",
+    },
+    direction: {
+      type: SchemaType.STRING,
+      format: "enum",
+      enum: ["expense", "income"],
+      description: "income only for a payment received; expense for everything else",
+    },
     vendor: {
       type: SchemaType.STRING,
-      description: "Store or vendor name",
+      description:
+        "Receipt: the store or vendor name. Payment: the name of who was paid, or of who paid for money received. Never a UPI ID or a phone number.",
     },
     date: {
       type: SchemaType.STRING,
-      description: "Receipt date in YYYY-MM-DD format",
+      description: "Receipt or payment date in YYYY-MM-DD format",
     },
     items: {
       type: SchemaType.ARRAY,
+      description:
+        "Things bought, one per line. Never tax, service charge, tip, fees or discounts. Empty for a payment.",
       items: {
         type: SchemaType.OBJECT,
         properties: {
           name: { type: SchemaType.STRING },
-          quantity: { type: SchemaType.NUMBER },
-          price: { type: SchemaType.NUMBER },
+          quantity: { type: SchemaType.NUMBER, description: "How many; 1 if not shown" },
+          price: {
+            type: SchemaType.NUMBER,
+            description: "Price of ONE unit (the rate), not the line amount",
+          },
+          lineTotal: {
+            type: SchemaType.NUMBER,
+            description: "The amount printed for the whole line (quantity × unit price)",
+          },
         },
-        required: ["name", "quantity", "price"],
+        required: ["name", "quantity", "price", "lineTotal"],
+      },
+    },
+    charges: {
+      type: SchemaType.ARRAY,
+      description:
+        "Bill-level lines that are not items: tax/GST/VAT, service charge, tip, delivery or packaging fees, round-off, and discounts. Empty if there are none.",
+      items: {
+        type: SchemaType.OBJECT,
+        properties: {
+          label: { type: SchemaType.STRING, description: "As printed, e.g. CGST 2.5%, Service charge, Discount" },
+          amount: {
+            type: SchemaType.NUMBER,
+            description: "Amount added to the bill; NEGATIVE for discounts and a downward round-off",
+          },
+        },
+        required: ["label", "amount"],
       },
     },
     total: {
       type: SchemaType.NUMBER,
-      description: "Total amount on the receipt",
+      description: "Receipt: the grand total actually paid, as printed. Payment: the amount, positive.",
     },
     category: {
       type: SchemaType.STRING,
-      description: `One of: ${CATEGORIES.join(", ")}`,
+      description: `One of: ${CATEGORIES.join(", ")}. For a payment received, one of: ${INCOME_CATEGORIES.join(", ")}`,
+    },
+    note: {
+      type: SchemaType.STRING,
+      description: "Payment only: the message typed with the payment. Leave out when there is none.",
     },
   },
-  required: ["vendor", "date", "items", "total", "category"],
+  required: ["kind", "direction", "vendor", "date", "items", "charges", "total", "category"],
 };
 
 // ── Natural-language entry (Phase 3) ───────────────
 
+// Smart entry: a note, several entries at once, or a pasted bank SMS / UPI
+// message. Apps up to 1.17 send only { text } — still valid.
 export const parseTextSchema = z
-  .object({ text: z.string().min(2).max(300) })
+  .object({
+    text: z
+      .string()
+      .trim()
+      .min(2, "Type a little more")
+      .max(1500, "That's too long — keep it under 1,500 characters"),
+    // The group the add form is on, if any: offered to the model first.
+    groupId: z.string().max(64).optional(),
+    // The caller's local date, so "yesterday" is their yesterday.
+    today: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
+  })
   .strict();
 
 export const coachSchema = z
@@ -602,7 +696,27 @@ export const coachSchema = z
 
 export type CoachInput = z.infer<typeof coachSchema>;
 
-export const geminiNlSchema: Schema = {
+// Coach v2: the client sends only the new message; earlier turns come from the
+// saved chat. `coachSchema` above is the Play-store v1.17 body and still works.
+export const coachChatRequestSchema = z.object({
+  chatId: z.string().trim().min(1).max(64).nullish(),
+  message: z.string().trim().min(1, "Type a question").max(1000, "Keep it under 1000 characters"),
+  today: z
+    .string()
+    .regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, "today must be YYYY-MM-DD")
+    .optional(),
+});
+
+export type CoachChatRequest = z.infer<typeof coachChatRequestSchema>;
+
+export const coachActionStatusSchema = z.object({
+  actionId: z.string().trim().min(1).max(64),
+  status: z.enum(["done", "dismissed"]),
+});
+
+// One transaction as the model reads it. People and groups come back as the
+// names written in the note; smartEntry.ts resolves them to members.
+const geminiNlEntrySchema: Schema = {
   type: SchemaType.OBJECT,
   properties: {
     amount: { type: SchemaType.NUMBER, description: "Numeric amount" },
@@ -612,7 +726,8 @@ export const geminiNlSchema: Schema = {
     },
     direction: {
       type: SchemaType.STRING,
-      description: 'Either "expense" or "income"',
+      format: "enum",
+      enum: ["expense", "income"],
     },
     category: {
       type: SchemaType.STRING,
@@ -620,36 +735,130 @@ export const geminiNlSchema: Schema = {
     },
     description: { type: SchemaType.STRING },
     date: { type: SchemaType.STRING, description: "YYYY-MM-DD" },
+    group: {
+      type: SchemaType.STRING,
+      description: "Shared expenses only: the group's name as listed. Omit for personal entries.",
+    },
+    paidBy: {
+      type: SchemaType.STRING,
+      description: 'Shared expenses only: "me" or the payer\'s name as written',
+    },
+    splitWith: {
+      type: SchemaType.ARRAY,
+      items: { type: SchemaType.STRING },
+      description: 'Shared expenses only: "me", names as written, or "everyone"',
+    },
+    splitMode: {
+      type: SchemaType.STRING,
+      format: "enum",
+      enum: ["equal", "exact", "percent", "shares"],
+    },
+    splitValues: {
+      type: SchemaType.ARRAY,
+      description:
+        "Required when splitMode is exact, percent or shares: one { name, value } per person in splitWith",
+      items: {
+        type: SchemaType.OBJECT,
+        properties: {
+          name: { type: SchemaType.STRING },
+          value: { type: SchemaType.NUMBER },
+        },
+        required: ["name", "value"],
+      },
+    },
   },
   required: ["amount", "direction", "category", "description", "date"],
 };
 
+export const geminiNlSchema: Schema = {
+  type: SchemaType.OBJECT,
+  properties: {
+    entries: { type: SchemaType.ARRAY, items: geminiNlEntrySchema },
+    notATransaction: {
+      type: SchemaType.STRING,
+      description: "Only when nothing should be recorded (an OTP, an offer, a reminder): a short reason",
+    },
+  },
+  required: ["entries"],
+};
+
+// Lenient on purpose: one malformed entry is dropped, not the whole reply.
+export const nlEntryResultSchema = z.object({
+  amount: z.number(),
+  currency: z.string().nullish(),
+  direction: z.string().nullish(),
+  category: z.string().nullish(),
+  description: z.string().nullish(),
+  date: z.string().nullish(),
+  group: z.string().nullish(),
+  paidBy: z.string().nullish(),
+  splitWith: z.array(z.string()).nullish(),
+  splitMode: z.string().nullish(),
+  splitValues: z.array(z.object({ name: z.string(), value: z.number() })).nullish(),
+});
+
+export type NlEntryResult = z.infer<typeof nlEntryResultSchema>;
+
 export const nlResultSchema = z.object({
-  amount: z.number().positive(),
-  currency: z.string().optional(),
-  direction: z.enum(["expense", "income"]),
-  category: z.string(),
-  description: z.string().min(1),
-  date: z.string(),
+  entries: z.array(z.unknown()).default([]),
+  notATransaction: z.string().nullish(),
 });
 
 export type NlResult = z.infer<typeof nlResultSchema>;
 
+// What the model returns. Lenient where it can be: a reply without charges or
+// line totals is still a usable receipt (scanReceipt normalizes it), a reply
+// without `kind` is a receipt, and a payment may leave out its (empty) items.
 export const receiptResultSchema = z.object({
+  kind: z.string().nullish(),
+  direction: z.string().nullish(),
   vendor: z.string(),
   date: z.string(),
-  items: z.array(
-    z.object({
-      name: z.string(),
-      quantity: z.number(),
-      price: z.number(),
-    })
-  ),
+  items: z
+    .array(
+      z.object({
+        name: z.string(),
+        quantity: z.number(),
+        price: z.number(),
+        lineTotal: z.number().nullish(),
+      })
+    )
+    .nullish()
+    .transform((i) => i ?? []),
+  charges: z
+    .array(z.object({ label: z.string(), amount: z.number() }))
+    .nullish()
+    .transform((c) => c ?? []),
   total: z.number(),
   category: z.string(),
+  note: z.string().nullish(),
 });
 
 export type ReceiptResult = z.infer<typeof receiptResultSchema>;
+
+/**
+ * What POST /scan returns. `vendor`, `date`, `items[{name, quantity, price}]`,
+ * `total` and `category` are what apps up to 1.17 read, unchanged; `price` is
+ * the unit price, so a line costs price × quantity. `charges` is new: tax,
+ * service, tip, fees and discounts (negative), never mixed into the items.
+ *
+ * `kind` and `direction` are new too. A "payment" is a payment confirmation
+ * screen from a UPI, wallet or bank app: `vendor` is who was paid (or who
+ * paid, when `direction` is "income"), `total` the amount, `category` one of
+ * the income categories for money received, `items` and `charges` empty, and
+ * `note` the message typed with the payment, when it adds something.
+ */
+export type ScannedReceipt = {
+  kind: "receipt" | "payment";
+  direction: "expense" | "income";
+  vendor: string;
+  date: string;
+  items: { name: string; quantity: number; price: number }[];
+  charges: { label: string; amount: number }[];
+  total: number;
+  category: string;
+  note?: string;
+};
 
 // ── Money notes + to-dos ────────────────────────────
 

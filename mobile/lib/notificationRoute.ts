@@ -8,7 +8,7 @@
  */
 export type NotificationRoute =
   | { pathname: "/group/[id]"; params: { id: string; tab: GroupTab } }
-  | { pathname: "/budgets" | "/expenses" | "/more/recurring" | "/groups" | "/more/notes" };
+  | { pathname: "/budgets" | "/expenses" | "/more/recurring" | "/groups" | "/more/notes" | "/dashboard" };
 
 export type GroupTab = "active" | "settled" | "report";
 
@@ -18,6 +18,8 @@ const SCREENS = {
   recurring: "/more/recurring",
   groups: "/groups",
   notes: "/more/notes",
+  // Home: the Monday weekly check-in.
+  dashboard: "/dashboard",
 } as const;
 
 const TABS: readonly GroupTab[] = ["active", "settled", "report"];

@@ -1,6 +1,6 @@
 import { randomBytes } from "crypto";
 import { connectDB } from "@/lib/db";
-import { vision, completeJSON, complete } from "@/lib/llm";
+import { vision } from "@/lib/llm";
 import type { JWTPayload } from "@/lib/auth";
 import { User } from "@/models/User";
 import mongoose from "mongoose";
@@ -49,6 +49,7 @@ import {
 import { evaluateBudget } from "./budget";
 import { advance, dueOccurrences, isDue, resumeFrom } from "./recurring";
 import { goalProgress } from "./goal";
+import { CoachChat } from "./coach/model";
 
 /**
  * Group membership, for authorization.
@@ -336,7 +337,7 @@ import {
   type CreateExpenseInput,
   type ExpenseFilter,
   type ReportFilter,
-  type ReceiptResult,
+  type ScannedReceipt,
   type UpdatePrefsInput,
   type CreateAccountInput,
   type UpdateAccountInput,
@@ -345,7 +346,6 @@ import {
   type UpdateBudgetInput,
   type CreateRecurringInput,
   type UpdateRecurringInput,
-  type CoachInput,
   type CreateGoalInput,
   type UpdateGoalInput,
   type ContributeGoalInput,
@@ -355,9 +355,6 @@ import {
   type UpdateTodoInput,
   geminiReceiptSchema,
   receiptResultSchema,
-  geminiNlSchema,
-  nlResultSchema,
-  type NlResult,
   CATEGORIES,
   normalizeExpenseCategory,
   DEFAULT_PREFS,
@@ -366,6 +363,7 @@ import {
 import {
   calculateSplits,
   splitValuesFromItems,
+  itemChargesProblem,
   calculateBalances,
   calculateSettlements,
   type MemberBalance,
@@ -374,10 +372,16 @@ import {
 import {
   RECEIPT_SYSTEM_PROMPT,
   RECEIPT_PROMPT,
-  NL_SYSTEM_PROMPT,
-  nlPrompt,
-  coachSystem,
 } from "./prompts";
+import { normalizeReceipt } from "./receipt";
+import { SPLITZY_FALLBACK_MODELS, SPLITZY_MODEL } from "./aiModels";
+import {
+  findMatches,
+  similarWindow,
+  type SimilarEntry,
+  type SimilarMatch,
+} from "./duplicates";
+import { parseSmartEntry } from "./smartEntry";
 import { convert } from "./rates";
 import { isSupportedCurrency } from "./currencies";
 import { projectMonthEnd } from "./forecast";
@@ -1364,6 +1368,11 @@ export async function createExpense(
     // values must follow from the lines actually stored on the expense, or the
     // receipt and the division could disagree.
     const mode = input.splitMode ?? "equal";
+    // Listed charges make the receipt the whole bill: it has to add up.
+    if (mode === "items") {
+      const problem = itemChargesProblem(input.amount, input.items ?? [], input.charges);
+      if (problem) throw new Error(problem);
+    }
     const values =
       mode === "items"
         ? splitValuesFromItems(input.amount, input.items ?? [], splitAmong)
@@ -1411,6 +1420,7 @@ export async function createExpense(
     splitMode: input.type === "group" ? input.splitMode ?? "equal" : "equal",
     splitValues: input.type === "group" ? resolvedSplitValues ?? [] : [],
     items: input.items ?? [],
+    charges: input.charges ?? [],
   });
 
   const created = expense.toObject();
@@ -1514,11 +1524,32 @@ function mineClause(userId: string) {
   };
 }
 
+// Smart search amount bounds ("over 500"), inclusive at both ends. They are
+// compared with the figure a row shows: amountBase, or amount on rows written
+// before amountBase existed (null or absent there). The list, its count, the
+// CSV export and getSummary all use this one clause, so they agree.
+function amountRangeClause(min?: number, max?: number): Record<string, unknown> | null {
+  const range: Record<string, number> = {};
+  if (typeof min === "number") range.$gte = min;
+  if (typeof max === "number") range.$lte = max;
+  if (Object.keys(range).length === 0) return null;
+  return { $or: [{ amountBase: range }, { amountBase: null, amount: range }] };
+}
+
 // Shared query builder for the expense list + CSV export, so both apply identical
 // scoping/filtering. Verifies group access; does NOT page (callers add skip/limit).
 type ExpenseQueryFilter = Pick<
   ExpenseFilter,
-  "groupId" | "type" | "direction" | "category" | "q" | "dateFrom" | "dateTo" | "settled"
+  | "groupId"
+  | "type"
+  | "direction"
+  | "category"
+  | "q"
+  | "dateFrom"
+  | "dateTo"
+  | "amountMin"
+  | "amountMax"
+  | "settled"
 > & { mine?: "true" | "false"; includeSettlements?: "true" | "false" };
 
 async function buildExpenseQuery(
@@ -1608,6 +1639,10 @@ async function buildExpenseQuery(
       (query.date as Record<string, unknown>).$gte = dayStart(filter.dateFrom);
     if (filter.dateTo)
       (query.date as Record<string, unknown>).$lte = dayEnd(filter.dateTo);
+  }
+  const amountClause = amountRangeClause(filter.amountMin, filter.amountMax);
+  if (amountClause) {
+    query.$and = [...(Array.isArray(query.$and) ? query.$and : []), amountClause];
   }
 
   return query;
@@ -1768,6 +1803,15 @@ export async function updateExpense(
       const items = (input.items ??
         (expense.items as { price: number; quantity?: number; assignedTo?: string[] }[])) ??
         [];
+      // Charges sent with the edit must add up with the lines. Stored ones
+      // the request didn't mention may have been outdated by it — an app
+      // that predates charges changing the amount or a line — and then no
+      // longer describe the bill: they are dropped, and the lines divide the
+      // amount as they did before charges existed.
+      const charges = input.charges ?? (expense.charges as { label: string; amount: number }[] | undefined);
+      const problem = itemChargesProblem(amount, items, charges);
+      if (problem && input.charges !== undefined) throw new Error(problem);
+      if (problem) expense.charges = [] as typeof expense.charges;
       effectiveValues = splitValuesFromItems(amount, items, splitAmong ?? []);
     } else {
       const stored = expense.splitValues as
@@ -1822,6 +1866,11 @@ export async function updateExpense(
   }
 
   if (input.amount !== undefined) expense.amount = input.amount;
+  // The lines (with who had them) and charges are stored as sent, so the
+  // next edit reopens the split that was saved. Lines used to be read for
+  // the shares and then dropped, leaving the old assignments behind.
+  if (input.items !== undefined) expense.items = input.items as typeof expense.items;
+  if (input.charges !== undefined) expense.charges = input.charges as typeof expense.charges;
   if (input.description !== undefined) expense.description = input.description;
   if (input.category !== undefined)
     expense.category =
@@ -2097,18 +2146,116 @@ export async function deleteExpense(id: string, auth: JWTPayload) {
   }
 }
 
+// ── Duplicate warning ───────────────────────────────
+
+const SIMILAR_CANDIDATE_LIMIT = 300;
+
+/**
+ * For each entry about to be saved, the saved expense it seems to repeat (at
+ * most one, the closest). The rule itself lives in duplicates.ts; this loads
+ * the rows it can apply to: the caller's own personal entries, and the groups
+ * named that the caller is an active member of. A group they are not in (or
+ * an id that isn't one) simply has no match: the check is advisory, and it
+ * must not say whether such a group exists.
+ */
+export async function findSimilarExpenses(
+  entries: SimilarEntry[],
+  auth: JWTPayload
+): Promise<SimilarMatch[]> {
+  await connectDB();
+
+  const askedGroups = [
+    ...new Set(
+      entries
+        .map((e) => e.groupId)
+        .filter((id): id is string => !!id && mongoose.isValidObjectId(id))
+    ),
+  ];
+  const groups =
+    askedGroups.length > 0
+      ? await Group.find(
+          { _id: { $in: askedGroups }, ...activeMemberFilter(auth.userId) },
+          { name: 1 }
+        ).lean()
+      : [];
+  const groupNames = new Map(groups.map((g) => [String(g._id), g.name]));
+
+  // One clause per entry: its scope, its amount and the three days around it.
+  // Direction, currency and the description are left to the rule.
+  const clauses: Record<string, unknown>[] = [];
+  for (const e of entries) {
+    const window = similarWindow(e.date);
+    if (!window) continue;
+    if (e.groupId && !groupNames.has(e.groupId)) continue;
+    clauses.push({
+      ...(e.groupId
+        ? { groupId: toObjectId(e.groupId, "group") }
+        : { type: "personal", createdBy: auth.userId }),
+      amount: { $gte: e.amount - 0.015, $lte: e.amount + 0.015 },
+      date: { $gte: window.from, $lte: window.to },
+    });
+  }
+  if (clauses.length === 0) return [];
+
+  const rows = await Expense.find(
+    { isSettlement: { $ne: true }, $or: clauses },
+    {
+      type: 1,
+      direction: 1,
+      groupId: 1,
+      createdBy: 1,
+      amount: 1,
+      currency: 1,
+      description: 1,
+      date: 1,
+      isSettlement: 1,
+      createdAt: 1,
+    }
+  )
+    .sort({ date: -1, createdAt: -1 })
+    .limit(SIMILAR_CANDIDATE_LIMIT)
+    .lean();
+
+  return findMatches(entries, rows, {
+    userId: auth.userId,
+    groupIds: new Set(groupNames.keys()),
+  }).map(({ index, expense }) => {
+    const groupName =
+      expense.type === "group" && expense.groupId
+        ? groupNames.get(String(expense.groupId))
+        : undefined;
+    return {
+      index,
+      expense: {
+        _id: String(expense._id),
+        description: expense.description,
+        amount: expense.amount,
+        currency: expense.currency ?? "INR",
+        date: new Date(expense.date).toISOString(),
+        type: expense.type,
+        ...(groupName ? { groupName } : {}),
+      },
+    };
+  });
+}
+
 // ── Receipt scanning ────────────────────────────────
 
+// One model call per image, whether it turns out to be a receipt or a payment
+// confirmation screen (Google Pay, PhonePe, Paytm, BHIM, a bank's app): the
+// reply says which.
 export async function scanReceipt(
   imageBase64: string,
   mimeType: string
-): Promise<ReceiptResult> {
+): Promise<ScannedReceipt> {
   const raw = await vision({
     prompt: RECEIPT_PROMPT,
     imageBase64,
     mimeType,
     system: RECEIPT_SYSTEM_PROMPT,
     responseSchema: geminiReceiptSchema,
+    model: SPLITZY_MODEL,
+    fallbackModels: SPLITZY_FALLBACK_MODELS,
   });
 
   let jsonData: unknown;
@@ -2122,21 +2269,10 @@ export async function scanReceipt(
     throw new Error(`Failed to parse receipt: ${parsed.error.message}`);
   }
 
-  // Normalize against our enums, exactly as parseNaturalExpense does. The
-  // model answers with free text, so a near-miss like "Dining" or "Groceries"
-  // matched no option in the category picker: the web <select> fell back to
-  // its first entry and the mobile chips showed nothing selected, silently
-  // recategorising the expense. A date it cannot read did the same.
-  const r = parsed.data;
-  return {
-    ...r,
-    category: (CATEGORIES as readonly string[]).includes(r.category)
-      ? r.category
-      : "Miscellaneous",
-    date: !isNaN(Date.parse(r.date))
-      ? r.date.slice(0, 10)
-      : new Date().toISOString().slice(0, 10),
-  };
+  // Unit prices, charges apart from items, our categories, a real date; for
+  // a payment screenshot, who was paid, how much and which way the money
+  // went; and nothing private in any string — see receipt.ts.
+  return normalizeReceipt(parsed.data, new Date().toISOString().slice(0, 10));
 }
 
 // ── Reports ─────────────────────────────────────────
@@ -2205,6 +2341,13 @@ export async function getSummary(
       (match.date as Record<string, unknown>).$gte = dayStart(filter.dateFrom);
     if (filter.dateTo)
       (match.date as Record<string, unknown>).$lte = dayEnd(filter.dateTo);
+  }
+
+  // Same clause as the list (buildExpenseQuery), so the totals above a
+  // filtered list add up exactly the rows under them.
+  const amountClause = amountRangeClause(filter.amountMin, filter.amountMax);
+  if (amountClause) {
+    match.$and = [...((match.$and as unknown[]) ?? []), amountClause];
   }
 
   if (filter.settled === "true") {
@@ -3401,6 +3544,8 @@ export async function deleteAccount(auth: JWTPayload) {
     $or: [{ invitedUserId: userId }, { "invitedBy.id": userId }],
   });
   await UserPrefs.deleteMany({ userId });
+  await CoachChat.deleteMany({ userId });
+  await (await import("./checkin/model")).WeeklyCheckin.deleteMany({ userId });
 
   // Deactivate the user in groups owned by others. Their past group expenses
   // stay for those groups' balance accuracy (per the privacy policy), and
@@ -3414,6 +3559,25 @@ export async function deleteAccount(auth: JWTPayload) {
   );
 
   // Finally, delete the account itself.
+  // What still carries this person outside the tracker's own collections:
+  // browser push subscriptions, error reports, their id on the AI usage log
+  // (the counts stay, without the id) and their profile photo. Each is
+  // best-effort so one failing never leaves the account half-deleted.
+  try {
+    const { WebPushSubscription, ClientError } = await import("./models");
+    await WebPushSubscription.deleteMany({ userId });
+    await ClientError.deleteMany({ userId });
+    const { Usage } = await import("@/models/Usage");
+    await Usage.updateMany({ userId }, { $unset: { userId: 1 } });
+    const account = await User.findById(userId).select("profilePhotoPublicId").lean();
+    if (account?.profilePhotoPublicId) {
+      const { deleteProfilePhoto } = await import("@/lib/cloudinary");
+      await deleteProfilePhoto(account.profilePhotoPublicId);
+    }
+  } catch (err) {
+    console.error("[deleteAccount] leftover cleanup failed", err instanceof Error ? err.message : err);
+  }
+
   await User.findByIdAndDelete(userId);
 
   return { deleted: true };
@@ -3508,6 +3672,7 @@ export async function getPrefs(auth: JWTPayload) {
     locale: prefs?.locale ?? DEFAULT_PREFS.locale,
     weekStart: prefs?.weekStart ?? DEFAULT_PREFS.weekStart,
     upiId: prefs?.upiId ?? null,
+    weeklyCheckinPush: prefs?.weeklyCheckinPush ?? true,
   };
 }
 
@@ -3585,6 +3750,7 @@ export async function updatePrefs(input: UpdatePrefsInput, auth: JWTPayload) {
     locale: prefs!.locale,
     weekStart: prefs!.weekStart,
     upiId: prefs!.upiId ?? null,
+    weeklyCheckinPush: prefs!.weeklyCheckinPush ?? true,
   };
 }
 
@@ -4377,47 +4543,26 @@ export async function removeRecurring(id: string, auth: JWTPayload) {
 
 // ── AI: natural-language entry + forecast (Phase 3) ──
 
-// Parse a free-text note into a personal-transaction draft (NOT saved — the client
-// confirms it in the add form). Mirrors the receipt-scan pattern with Gemini.
-export async function parseNaturalExpense(text: string, auth: JWTPayload) {
+// Parse free text — a note, several entries, a shared expense, or a pasted
+// bank SMS — into up to 10 drafts (NOT saved: the client confirms them). The
+// logic lives in smartEntry.ts; this only supplies the user's data, read-only.
+export async function parseNaturalExpense(
+  text: string,
+  auth: JWTPayload,
+  opts: { groupId?: string; today?: string } = {}
+) {
   const { baseCurrency } = await getPrefs(auth);
-  const today = new Date().toISOString().slice(0, 10);
-
-  const raw = await completeJSON<NlResult>(
-    nlPrompt(text, today, baseCurrency),
-    geminiNlSchema,
-    { system: NL_SYSTEM_PROMPT, temperature: 0.2, maxOutputTokens: 512 }
-  );
-
-  const parsed = nlResultSchema.safeParse(raw);
-  if (!parsed.success) {
-    throw new Error("Couldn't understand that — try rephrasing, e.g. '250 coffee'.");
-  }
-  const r = parsed.data;
-
-  // Normalize against our enums so the draft is always valid for the add form.
-  const direction = r.direction;
-  const catList = direction === "income" ? INCOME_CATEGORIES : CATEGORIES;
-  const category = (catList as readonly string[]).includes(r.category)
-    ? r.category
-    : direction === "income"
-      ? "Other"
-      : "Miscellaneous";
-  const currency =
-    r.currency && isSupportedCurrency(r.currency) ? r.currency : baseCurrency;
-  const date = !isNaN(Date.parse(r.date)) ? r.date.slice(0, 10) : today;
-
-  return {
-    draft: {
-      type: "personal" as const,
-      direction,
-      amount: Math.round(r.amount * 100) / 100,
-      currency,
-      category,
-      description: r.description.slice(0, 200),
-      date,
-    },
-  };
+  return parseSmartEntry({
+    text,
+    userId: auth.userId,
+    baseCurrency,
+    currentGroupId: opts.groupId,
+    today: opts.today,
+    loadGroups: () => listGroups(auth),
+    // An older group without a stored currency is in its creator's base;
+    // read it without filling the gap, as parsing must not write.
+    currencyOf: (g) => g.currency || getBaseCurrency(g.createdBy),
+  });
 }
 
 // Month-end spend projection: run-rate from month-to-date personal spending, plus the
@@ -4535,7 +4680,7 @@ export async function getInsights(auth: JWTPayload) {
 
 // A compact financial summary the model answers from — reuses existing analytics so
 // we never hand raw transactions to the LLM.
-async function buildCoachContext(auth: JWTPayload): Promise<string> {
+export async function buildCoachContext(auth: JWTPayload): Promise<string> {
   const [all, budgets, forecast, insights, accounts] = await Promise.all([
     getSummary({ scope: "all", settled: "all", mine: "false" }, auth),
     getBudgets(undefined, auth),
@@ -4580,25 +4725,6 @@ async function buildCoachContext(auth: JWTPayload): Promise<string> {
   ]
     .filter(Boolean)
     .join("\n");
-}
-
-export async function coachReply(input: CoachInput, auth: JWTPayload) {
-  const base = (await getPrefs(auth)).baseCurrency;
-  const today = new Date().toISOString().slice(0, 10);
-  const context = await buildCoachContext(auth);
-  const system = `${coachSystem(base, today)}\n\n=== USER FINANCIAL SUMMARY ===\n${context}`;
-
-  const convo = input.messages
-    .slice(-10)
-    .map((mm) => `${mm.role === "user" ? "User" : "Coach"}: ${mm.content}`)
-    .join("\n");
-
-  const reply = await complete(`${convo}\nCoach:`, {
-    system,
-    temperature: 0.4,
-    maxOutputTokens: 700,
-  });
-  return { reply: reply.trim() };
 }
 
 // ── Savings goals (Phase 4) ─────────────────────────

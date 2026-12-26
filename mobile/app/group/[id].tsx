@@ -75,6 +75,7 @@ import { MyPosition, settleKey } from "../../components/group/MyPosition";
 import { PayEditor } from "../../components/group/PayEditor";
 import { DayHeader, GroupExpenseRow } from "../../components/group/GroupExpenseRow";
 import { MembersCard, PairPicker } from "../../components/group/Members";
+import { AskCoachLink, groupQuestion } from "../../components/AskCoachLink";
 type Tab = "active" | "settled" | "report" | "activity";
 const GROUP_TABS = [
   { id: "active", label: "Active" },
@@ -1072,6 +1073,19 @@ export default function GroupDetailScreen() {
         onManage={() => setSettingsVisible(true)}
       />
     );
+
+    // A quiet way into the coach, right under the balances it will explain.
+    if (spendCount > 0) {
+      activeNodes.push(
+        <AskCoachLink
+          key="ask-coach"
+          question={groupQuestion(group.name)}
+          label="Ask coach for a summary"
+          accessibilityLabel={`Ask coach to summarise ${group.name}`}
+          style={{ alignSelf: "flex-end", marginRight: 4 }}
+        />
+      );
+    }
 
     if (settlements.length > 0) {
       activeNodes.push(
