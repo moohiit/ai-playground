@@ -4,6 +4,7 @@ import { requireAuth } from "@/lib/auth";
 import { ApiError, handleRouteError } from "@/lib/apiError";
 import { User } from "@/models/User";
 import { deleteProfilePhoto, uploadProfilePhoto } from "@/lib/cloudinary";
+import { assertNotDemo } from "@/lib/demo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,6 +16,11 @@ const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 export async function POST(req: Request) {
   try {
     const auth = await requireAuth(req);
+    // Before the body is even read: image hosting is paid for per upload.
+    await assertNotDemo(
+      auth.userId,
+      "Profile photos are turned off for the demo account. Create a free account to add one."
+    );
 
     const form = await req.formData().catch(() => null);
     const file = form?.get("file");

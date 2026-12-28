@@ -3,6 +3,7 @@ import { requireAuth } from "@/lib/auth";
 import { ApiError, handleRouteError } from "@/lib/apiError";
 import { rateLimit, getRateLimitKey } from "@/lib/rateLimit";
 import { logAiUsage } from "@/lib/usageLimit";
+import { isDemoUser } from "@/lib/demo";
 import { ensureCheckin } from "@/modules/expense-tracker/checkin/service";
 import { resolveToday } from "@/modules/expense-tracker/checkin/core";
 
@@ -29,7 +30,11 @@ export async function GET(req: Request) {
     }
 
     const today = resolveToday(new URL(req.url).searchParams.get("today"));
-    const { checkin, ai } = await ensureCheckin(auth, today, { ai: true, retryBudgetMs: 8000 });
+    // This is the one AI call no allowance stands in front of, and Home makes
+    // it by itself. A demo account gets the computed text instead of the
+    // model's, or every visitor who tried the demo would cost a request.
+    const useAi = !(await isDemoUser(auth.userId));
+    const { checkin, ai } = await ensureCheckin(auth, today, { ai: useAi, retryBudgetMs: 8000 });
 
     if (ai) {
       logAiUsage({

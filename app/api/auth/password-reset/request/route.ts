@@ -36,7 +36,9 @@ export async function POST(req: Request) {
 
     await connectDB();
     const user = await User.findOne({ email });
-    if (!user) return NextResponse.json(GENERIC_OK);
+    // A demo account has no inbox (its address cannot receive mail) and no
+    // password to reset. Same answer as for an address nobody uses.
+    if (!user || user.isDemo) return NextResponse.json(GENERIC_OK);
 
     const otp = generateOtp(6);
     user.passwordResetOtpHash = await hashPassword(otp);

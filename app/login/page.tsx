@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { FlaskConical, LoaderCircle } from "lucide-react";
 import { AuthApiError, useAuth } from "../../lib/authContext";
 import { cn } from "../../lib/utils";
 
@@ -78,7 +79,7 @@ function Field({
 }
 
 function LoginContent() {
-  const { login, register, user, applyExistingToken } = useAuth();
+  const { login, register, user, applyExistingToken, logout } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -86,7 +87,17 @@ function LoginContent() {
   const redirectTo =
     redirectParam && redirectParam.startsWith("/") ? redirectParam : "/";
 
-  const [mode, setMode] = useState<Mode>("login");
+  // ?mode=register opens on the register form. It is where the demo banner's
+  // "Create your own account" points.
+  const wantsRegister = searchParams?.get("mode") === "register";
+  // Someone who ARRIVES here on a demo account with ?mode=register is leaving
+  // the demo: they are signed out instead of being sent back in. Cleared when
+  // a demo is started on this page, which must not be thrown out the same way.
+  const [leavingDemo, setLeavingDemo] = useState(wantsRegister);
+
+  const [mode, setMode] = useState<Mode>(wantsRegister ? "register" : "login");
+  const [demoLoading, setDemoLoading] = useState(false);
+  const [demoError, setDemoError] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -129,8 +140,51 @@ function LoginContent() {
   }
 
   useEffect(() => {
-    if (user) router.replace(redirectTo);
-  }, [user, redirectTo, router]);
+    if (!user) return;
+    if (leavingDemo && user.isDemo) {
+      logout();
+      return;
+    }
+    router.replace(redirectTo);
+  }, [user, leavingDemo, redirectTo, router, logout]);
+
+  // One click, no form: the server makes a private account with sample data
+  // and signs this browser in to it.
+  async function handleTryDemo() {
+    setDemoError(null);
+    setError(null);
+    setDemoLoading(true);
+    setLeavingDemo(false);
+    try {
+      // The visitor's own date, so the sample data is dated from their today.
+      const now = new Date();
+      const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(
+        now.getDate()
+      ).padStart(2, "0")}`;
+      const res = await fetch("/api/auth/demo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ today }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.token) {
+        throw new Error(data.error ?? "Couldn't start the demo. Please try again.");
+      }
+      applyExistingToken(data.token, {
+        userId: data.user.id,
+        email: data.user.email,
+        name: data.user.name,
+        isDemo: true,
+        demoExpiresAt: data.expiresAt ?? null,
+      });
+      router.replace(redirectTo);
+    } catch (err) {
+      setDemoError(
+        err instanceof Error ? err.message : "Couldn't start the demo. Please try again."
+      );
+      setDemoLoading(false);
+    }
+  }
 
   async function handleResend(targetEmail: string) {
     setResendState("sending");
@@ -385,6 +439,39 @@ function LoginContent() {
             </Link>
           )}
         </form>
+
+        <div className="mt-6 border-t border-white/10 pt-5">
+          <button
+            type="button"
+            onClick={handleTryDemo}
+            disabled={demoLoading || loading}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] py-2.5 text-sm font-semibold text-zinc-100 transition hover:border-brand-500/50 hover:bg-brand-500/10 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {demoLoading ? (
+              <>
+                <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" />
+                Setting up your demo…
+              </>
+            ) : (
+              <>
+                <FlaskConical aria-hidden="true" className="h-4 w-4 text-brand-300" />
+                Try the demo
+              </>
+            )}
+          </button>
+          <p className="mt-2 text-center text-xs text-zinc-500">
+            No sign-up. You get sample data to play with; it is deleted after 24
+            hours.
+          </p>
+          {demoError && (
+            <p
+              role="alert"
+              className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400"
+            >
+              {demoError}
+            </p>
+          )}
+        </div>
       </AuthCard>
     </>
   );

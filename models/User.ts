@@ -23,6 +23,10 @@ export type UserDoc = {
   // Bumped on password change/reset; JWTs carry it as `tv` and stop
   // validating once it moves — instant revocation of older sessions.
   tokenVersion?: number;
+  // A "Try the demo" sandbox: made without an email, pre-filled with sample
+  // data, and removed once demoExpiresAt has passed (see lib/demo.ts).
+  isDemo?: boolean;
+  demoExpiresAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -52,8 +56,17 @@ const userSchema = new Schema<UserDoc>(
       default: undefined,
     },
     tokenVersion: { type: Number, default: 0 },
+    isDemo: { type: Boolean },
+    demoExpiresAt: { type: Date },
   },
   { timestamps: true }
+);
+
+// Counting the live demo accounts and finding the expired ones. Partial, so
+// ordinary accounts (which carry neither field) take no space in it.
+userSchema.index(
+  { isDemo: 1, demoExpiresAt: 1 },
+  { partialFilterExpression: { isDemo: true } }
 );
 
 export const User: Model<UserDoc> =

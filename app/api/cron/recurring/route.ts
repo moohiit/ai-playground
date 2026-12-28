@@ -5,6 +5,7 @@ import { connectDB } from "@/lib/db";
 import { RecurringRule } from "@/modules/expense-tracker/models";
 import { getUserPushConfig, notifyBillsDue } from "@/modules/expense-tracker/push";
 import { runWeeklyCheckinPush } from "@/modules/expense-tracker/checkin/cron";
+import { cleanupExpiredDemoAccounts } from "@/lib/demoAccounts";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -87,7 +88,20 @@ export async function GET(req: Request) {
       console.error("[cron/recurring] weekly check-ins failed", err);
     }
 
-    return NextResponse.json({ ok: true, ...result, groupJobs, weeklyCheckins });
+    // "Try the demo" accounts past their day. Last, so it never takes time
+    // from the jobs above; it stops starting new ones a few seconds short of
+    // maxDuration, and whatever is left is still expired tomorrow (and is
+    // also cleared a few at a time whenever someone starts a new demo).
+    let demoCleanup: Awaited<ReturnType<typeof cleanupExpiredDemoAccounts>> | null = null;
+    try {
+      demoCleanup = await cleanupExpiredDemoAccounts(60, {
+        deadline: cronStarted + 50_000,
+      });
+    } catch (err) {
+      console.error("[cron/recurring] demo cleanup failed", err);
+    }
+
+    return NextResponse.json({ ok: true, ...result, groupJobs, weeklyCheckins, demoCleanup });
   } catch (err) {
     console.error("[cron/recurring]", err);
     return NextResponse.json({ error: "Cron run failed" }, { status: 500 });

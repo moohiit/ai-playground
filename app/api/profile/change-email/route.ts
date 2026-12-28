@@ -7,6 +7,7 @@ import { User } from "@/models/User";
 import { expiryFromNow, generateToken, TOKEN_TTL } from "@/lib/tokens";
 import { sendPendingEmailChangeEmail } from "@/lib/emailTemplates";
 import { rateLimit } from "@/lib/rateLimit";
+import { assertNotDemo } from "@/lib/demo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,6 +20,12 @@ const schema = z.object({
 export async function POST(req: Request) {
   try {
     const auth = await requireAuth(req);
+    // A demo account has no inbox and no password; it must never cause mail
+    // to be sent to an address its visitor types in.
+    await assertNotDemo(
+      auth.userId,
+      "The demo account's email can't be changed. Create a free account to use your own."
+    );
     const body = await req.json().catch(() => null);
     const parsed = schema.safeParse(body);
     if (!parsed.success) {

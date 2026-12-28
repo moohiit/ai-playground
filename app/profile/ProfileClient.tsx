@@ -8,6 +8,7 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from "react";
+import Link from "next/link";
 import { useAuth } from "@/lib/authContext";
 import { cn } from "@/lib/utils";
 
@@ -19,6 +20,9 @@ type ProfileUser = {
   pendingEmail: string | null;
   profilePhotoUrl: string | null;
   createdAt: string;
+  // A "Try the demo" account. The server refuses a photo upload and an email
+  // or password change for one, so those controls are not offered.
+  isDemo?: boolean;
 };
 
 type ProjectUsage = {
@@ -102,7 +106,7 @@ export function ProfileClient() {
 
       <EmailCard user={data.user} onChange={load} />
 
-      <PasswordCard />
+      <PasswordCard demo={data.user.isDemo === true} />
 
       <UsageCard usage={data.usage} monthStart={data.monthStart} />
     </div>
@@ -121,7 +125,11 @@ function HeaderCard({ user }: { user: ProfileUser }) {
         </div>
         <div className="flex flex-wrap items-center gap-2 text-sm text-zinc-400">
           <span className="truncate">{user.email}</span>
-          {user.emailVerified ? (
+          {user.isDemo ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-brand-500/15 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-brand-300 ring-1 ring-brand-500/30">
+              Demo
+            </span>
+          ) : user.emailVerified ? (
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-emerald-400 ring-1 ring-emerald-500/30">
               Verified
             </span>
@@ -233,6 +241,17 @@ function PhotoCard({
     } finally {
       setBusy(false);
     }
+  }
+
+  if (user.isDemo) {
+    return (
+      <Card title="Profile photo">
+        <div className="flex items-center gap-4">
+          <Avatar url={user.profilePhotoUrl} name={user.name} size={64} />
+          <DemoNote>Photo upload is turned off for the demo account.</DemoNote>
+        </div>
+      </Card>
+    );
   }
 
   return (
@@ -400,6 +419,20 @@ function EmailCard({
     }
   }
 
+  if (user.isDemo) {
+    return (
+      <Card title="Email">
+        <div className="flex flex-col gap-2">
+          <div className="text-sm text-zinc-200">{user.email}</div>
+          <DemoNote>
+            A placeholder address that receives no mail. It can&apos;t be
+            changed on the demo account.
+          </DemoNote>
+        </div>
+      </Card>
+    );
+  }
+
   return (
     <Card
       title="Email"
@@ -490,7 +523,7 @@ function EmailCard({
 
 /* ───────── password ───────── */
 
-function PasswordCard() {
+function PasswordCard({ demo }: { demo: boolean }) {
   const { authFetch, user, applyExistingToken } = useAuth();
   const [open, setOpen] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
@@ -524,6 +557,17 @@ function PasswordCard() {
     } finally {
       setBusy(false);
     }
+  }
+
+  if (demo) {
+    return (
+      <Card title="Password">
+        <DemoNote>
+          The demo account has no password: it is opened from the &quot;Try the
+          demo&quot; button and deleted after 24 hours.
+        </DemoNote>
+      </Card>
+    );
   }
 
   return (
@@ -682,6 +726,21 @@ function Card({
       </div>
       {children}
     </section>
+  );
+}
+
+/** Why a control is missing on a "Try the demo" account, and the way out. */
+function DemoNote({ children }: { children: React.ReactNode }) {
+  return (
+    <p className="text-xs leading-relaxed text-zinc-500">
+      {children}{" "}
+      <Link
+        href="/login?mode=register"
+        className="font-medium text-brand-400 hover:text-brand-300"
+      >
+        Create your own account
+      </Link>
+    </p>
   );
 }
 

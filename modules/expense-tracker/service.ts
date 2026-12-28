@@ -3,6 +3,13 @@ import { connectDB } from "@/lib/db";
 import { vision } from "@/lib/llm";
 import type { JWTPayload } from "@/lib/auth";
 import { User } from "@/models/User";
+import {
+  assertNotDemo,
+  isDemoUser,
+  DEMO_NO_REGISTERED_PEOPLE,
+  REAL_ACCOUNTS_ONLY,
+} from "@/lib/demo";
+import { ApiError } from "@/lib/apiError";
 import mongoose from "mongoose";
 import {
   Group,
@@ -397,10 +404,19 @@ import { buildCategoryMemory } from "./categoryMemory";
 export async function createGroup(input: CreateGroupInput, auth: JWTPayload) {
   await connectDB();
 
-  const allEmails = [...new Set(input.memberEmails.map((e) => e.toLowerCase()))];
+  let allEmails = [...new Set(input.memberEmails.map((e) => e.toLowerCase()))];
+  // A demo account can start a group and fill it with guests, but it cannot
+  // invite anyone with an account. Its own address is the one it may name.
+  if (allEmails.length > 0 && (await isDemoUser(auth.userId))) {
+    if (allEmails.some((e) => e !== auth.email.toLowerCase())) {
+      throw new ApiError(403, DEMO_NO_REGISTERED_PEOPLE);
+    }
+    allEmails = [];
+  }
+  // Nor can anyone invite one: to other people a demo account is not there.
   const users =
     allEmails.length > 0
-      ? await User.find({ email: { $in: allEmails } }).lean()
+      ? await User.find({ email: { $in: allEmails }, ...REAL_ACCOUNTS_ONLY }).lean()
       : [];
 
   const found = new Set(users.map((u) => u.email));
@@ -616,8 +632,12 @@ export async function addMember(
   if (!isActiveMember(group, auth.userId)) {
     throw new Error("You are not a member of this group");
   }
+  await assertNotDemo(auth.userId, DEMO_NO_REGISTERED_PEOPLE);
 
-  const user = await User.findOne({ email: email.toLowerCase() }).lean();
+  const user = await User.findOne({
+    email: email.toLowerCase(),
+    ...REAL_ACCOUNTS_ONLY,
+  }).lean();
   if (!user) throw new Error("User not found. They need to register first.");
   const invitedUserId = user._id.toString();
 
@@ -685,8 +705,15 @@ export async function inviteGuestToClaim(
   }
   const guest = group.members.find((m) => m.userId === guestId && m.isGuest);
   if (!guest) throw new Error("Guest not found in this group");
+  await assertNotDemo(
+    auth.userId,
+    "The demo account can't invite registered people. Create a free account to hand a guest's place to a real person."
+  );
 
-  const user = await User.findOne({ email: email.trim().toLowerCase() })
+  const user = await User.findOne({
+    email: email.trim().toLowerCase(),
+    ...REAL_ACCOUNTS_ONLY,
+  })
     .select("name email")
     .lean();
   if (!user) {
@@ -2879,6 +2906,12 @@ export async function enableGroupShare(groupId: string, auth: JWTPayload) {
   if (group.createdBy !== auth.userId) {
     throw new Error("Only the group creator can share it");
   }
+  // A share link is a public page; a throwaway account does not get to
+  // publish one.
+  await assertNotDemo(
+    auth.userId,
+    "The demo account can't create public share links. Create a free account to share a group."
+  );
   if (!group.shareId) {
     group.shareId = randomBytes(12).toString("base64url");
     await group.save();
@@ -4837,7 +4870,14 @@ export async function removeGoal(id: string, auth: JWTPayload) {
 
 /** Resolve the email on a note form to a registered user other than the caller. */
 async function resolveLinkedUser(email: string, auth: JWTPayload) {
-  const user = await User.findOne({ email: email.trim().toLowerCase() })
+  await assertNotDemo(
+    auth.userId,
+    "The demo account can't link a note to a registered person. Save it with just their name, or create a free account."
+  );
+  const user = await User.findOne({
+    email: email.trim().toLowerCase(),
+    ...REAL_ACCOUNTS_ONLY,
+  })
     .select("name email")
     .lean();
   // Carries its own status: handleRouteError keys on the words "not found",
@@ -5379,8 +5419,16 @@ export async function runDailyGroupJobs(
   );
 
   const ids = new Set<string>([...lastById.keys(), ...activeThisWeek]);
+  // Demo accounts get no pushes, and each one comes with groups of its own:
+  // leave those out up front, or a busy day of demos adds a query or two per
+  // group to this run for nothing. A demo account cannot be invited anywhere,
+  // so the groups it is in are exactly the ones it created.
+  const demoIds = (await User.find({ isDemo: true }).select("_id").lean()).map((u) =>
+    u._id.toString()
+  );
   const groups = await Group.find({
     _id: { $in: Array.from(ids).map((id) => new mongoose.Types.ObjectId(id)) },
+    ...(demoIds.length > 0 ? { createdBy: { $nin: demoIds } } : {}),
   }).lean();
 
   const done = { digests: 0, nudges: 0, settleUps: 0 };

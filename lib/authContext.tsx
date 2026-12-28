@@ -10,10 +10,14 @@ import {
   type ReactNode,
 } from "react";
 
-type User = {
+export type User = {
   userId: string;
   email: string;
   name: string;
+  // A "Try the demo" account: sample data, removed when demoExpiresAt passes.
+  // Set by the server on login, on starting a demo and on /api/auth/me.
+  isDemo?: boolean;
+  demoExpiresAt?: string | null;
 };
 
 export type LoginErrorCode = "EMAIL_NOT_VERIFIED" | "UNKNOWN";
@@ -105,6 +109,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         userId: data.user.id,
         email: data.user.email,
         name: data.user.name,
+        isDemo: data.user.isDemo === true,
+        demoExpiresAt: data.user.demoExpiresAt ?? null,
       });
     },
     [saveAuth]

@@ -5,6 +5,7 @@ import { WebPushSubscription } from "@/modules/expense-tracker/models";
 import { webPushPublicKey } from "@/modules/expense-tracker/webPush";
 import { requireAuth } from "@/lib/auth";
 import { ApiError, handleRouteError } from "@/lib/apiError";
+import { isDemoUser } from "@/lib/demo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,6 +36,11 @@ export async function POST(req: Request) {
       throw new ApiError(400, parsed.error.issues[0]?.message ?? "Invalid subscription");
     }
     const { endpoint, keys } = parsed.data.subscription;
+    // Same answer as for anyone, but a demo account's browser is not stored,
+    // so nothing is ever pushed to it.
+    if (await isDemoUser(auth.userId)) {
+      return NextResponse.json({ ok: true }, { status: 201 });
+    }
     await connectDB();
     // An endpoint is a browser profile, not an account: whoever is signed in
     // now owns it, or the previous user would keep getting this one's pushes.

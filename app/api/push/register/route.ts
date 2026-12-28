@@ -3,6 +3,7 @@ import { connectDB } from "@/lib/db";
 import { UserPrefs } from "@/modules/expense-tracker/models";
 import { requireAuth } from "@/lib/auth";
 import { handleRouteError } from "@/lib/apiError";
+import { isDemoUser } from "@/lib/demo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,6 +15,12 @@ export async function POST(req: Request) {
     const { token } = body as { token?: unknown };
     if (!token || typeof token !== "string") {
       return NextResponse.json({ error: "token required" }, { status: 400 });
+    }
+    // A demo account gets no notifications. The app is told all is well so
+    // it does not keep retrying; nothing is stored, and whoever used this
+    // device before keeps their token.
+    if (await isDemoUser(auth.userId)) {
+      return NextResponse.json({ ok: true });
     }
     await connectDB();
     // A device token identifies a device, not an account. If someone else was

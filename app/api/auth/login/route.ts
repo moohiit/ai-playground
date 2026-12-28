@@ -53,7 +53,13 @@ export async function POST(req: Request) {
 
     return NextResponse.json({
       token,
-      user: { id: user._id.toString(), name: user.name, email: user.email },
+      user: {
+        id: user._id.toString(),
+        name: user.name,
+        email: user.email,
+        isDemo: user.isDemo === true,
+        demoExpiresAt: user.isDemo ? user.demoExpiresAt ?? null : null,
+      },
     });
   } catch (err) {
     return handleRouteError(err);

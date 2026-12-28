@@ -96,6 +96,8 @@ export async function GET(req: Request) {
         pendingEmail: user.pendingEmail ?? null,
         profilePhotoUrl: user.profilePhotoUrl ?? null,
         createdAt: user.createdAt,
+        isDemo: user.isDemo === true,
+        demoExpiresAt: user.isDemo ? user.demoExpiresAt ?? null : null,
       },
       usage,
       monthStart: start.toISOString(),

@@ -60,10 +60,19 @@ export async function getAuthUser(
   // the client then retries instead of discarding the session.
   await connectDB();
   const user = await User.findById(payload.userId)
-    .select("tokenVersion")
+    .select("tokenVersion isDemo demoExpiresAt")
     .lean();
   if (!user) return null;
   if ((payload.tv ?? 0) !== (user.tokenVersion ?? 0)) return null;
+  // A demo account ends when its day is up, not whenever the cleanup job
+  // next reaches it: the token outlives the account by design (7 days).
+  if (
+    user.isDemo &&
+    user.demoExpiresAt &&
+    new Date(user.demoExpiresAt).getTime() <= Date.now()
+  ) {
+    return null;
+  }
   return payload;
 }
 

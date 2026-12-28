@@ -4,6 +4,7 @@ import { connectDB } from "@/lib/db";
 import { comparePassword, hashPassword, requireAuth, signToken } from "@/lib/auth";
 import { ApiError, handleRouteError } from "@/lib/apiError";
 import { User } from "@/models/User";
+import { assertNotDemo } from "@/lib/demo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,6 +25,10 @@ const schema = z
 export async function POST(req: Request) {
   try {
     const auth = await requireAuth(req);
+    await assertNotDemo(
+      auth.userId,
+      "The demo account has no password to change. Create a free account to set your own."
+    );
     const body = await req.json().catch(() => null);
     const parsed = schema.safeParse(body);
     if (!parsed.success) {

@@ -17,12 +17,17 @@ export async function GET(req: Request) {
     // name and email captured when it was signed, so a rename showed the old
     // name again the moment the session was restored from storage.
     await connectDB();
-    const fresh = await User.findById(auth.userId).select("name email").lean();
+    const fresh = await User.findById(auth.userId)
+      .select("name email isDemo demoExpiresAt")
+      .lean();
     return NextResponse.json({
       user: {
         ...auth,
         name: fresh?.name ?? auth.name,
         email: fresh?.email ?? auth.email,
+        // Lets the apps say "this is a demo" and when it ends.
+        isDemo: fresh?.isDemo === true,
+        demoExpiresAt: fresh?.isDemo ? fresh.demoExpiresAt ?? null : null,
       },
     });
   } catch (err) {
