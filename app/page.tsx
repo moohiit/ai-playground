@@ -58,7 +58,11 @@ export default function HomePage() {
           <div className="mx-auto mt-14 grid max-w-xl grid-cols-3 gap-4">
             {[
               { label: "Live Projects", value: liveCount },
-              { label: "In the Works", value: soonCount },
+              // Nothing is waiting to ship right now, so show the Android app
+              // (Splitzy on Google Play) in that slot instead of a zero.
+              soonCount > 0
+                ? { label: "In the Works", value: soonCount }
+                : { label: "Android App", value: 1 },
               { label: "Open Source", value: "100%" },
             ].map((stat, i) => (
               <div
@@ -89,7 +93,8 @@ export default function HomePage() {
             </h2>
           </div>
           <span className="hidden rounded-full border border-zinc-800 bg-zinc-900/50 px-3 py-1 text-xs text-zinc-400 backdrop-blur sm:inline-flex">
-            {liveCount} live · {soonCount} coming soon
+            {liveCount} live
+            {soonCount > 0 ? ` · ${soonCount} coming soon` : ""}
           </span>
         </div>
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">

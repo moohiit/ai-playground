@@ -8,13 +8,31 @@ const metadataBase = new URL(
   rawAppUrl.startsWith("http") ? rawAppUrl : `https://${rawAppUrl}`
 );
 
+const title = "AI Playground: ten GenAI tools in one app";
+const description =
+  "Resume matching, natural-language SQL, PDF chat with page citations, YouTube Q&A and more, in one Next.js app. Includes Splitzy, an AI expense tracker that is also an Android app.";
+
+// The share image comes from app/opengraph-image.tsx and app/twitter-image.tsx;
+// Next adds their tags by itself. Pages that set their own title keep it.
 export const metadata: Metadata = {
   metadataBase,
-  title: "AI Playground",
-  description:
-    "A collection of Generative AI projects in one place — resume matching, SQL generation, expense tracking, and more.",
+  title,
+  description,
+  applicationName: "AI Playground",
   authors: [{ name: "Mohit Patel", url: "https://mohitpatel.org" }],
   creator: "Mohit Patel",
+  openGraph: {
+    type: "website",
+    siteName: "AI Playground",
+    title,
+    description,
+    url: "/",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title,
+    description,
+  },
 };
 
 export default function RootLayout({

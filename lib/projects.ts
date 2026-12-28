@@ -53,30 +53,30 @@ export const projects: ProjectCardProps[] = [
     title: "GitHub Repo Explainer",
     description:
       "Point it at a public repo. Get a plain-English tour of the architecture, key files, and how data flows through the code.",
-    tags: ["Code", "Tree-sitter", "RAG"],
+    tags: ["Code", "GitHub API", "Structured Output"],
     href: "/projects/repo-explainer",
     status: "live",
   },
   {
     title: "Web Scraping Agent",
     description:
-      "Describe the data you want in plain English. The agent browses the page with tool use and returns clean structured JSON.",
-    tags: ["Agents", "Tool Use", "Playwright"],
+      "Give it a page URL and describe the data you want in plain English. It fetches the page and returns clean structured JSON.",
+    tags: ["Extraction", "Structured Output", "JSON"],
     href: "/projects/web-agent",
     status: "live",
   },
   {
     title: "Voice Assistant",
     description:
-      "Talk to a Gemini-powered assistant in the browser. Whisper for speech-to-text, Gemini for reasoning, TTS for the reply.",
-    tags: ["Voice", "Whisper", "TTS"],
+      "Talk to a Gemini-powered assistant in the browser. Your browser turns speech into text, Gemini answers, and the reply is read aloud.",
+    tags: ["Voice", "Web Speech API", "TTS"],
     href: "/projects/voice-assistant",
     status: "live",
   },
   {
     title: "LLM Eval Harness",
     description:
-      "LLM-as-judge evaluation framework running test suites across every project, with pass-rate tracking and regression alerts.",
+      "LLM-as-judge test suites for the other tools: each output is scored against the expected behaviour, with a pass rate per run.",
     tags: ["Evals", "LLM-as-judge", "Quality"],
     href: "/projects/eval-harness",
     status: "live",
