@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRef } from "react";
 import { cn } from "@/lib/utils";
+import { TOOL_ICONS, toolTone, type ToolIcon } from "./toolIcons";
 
 export type ProjectCardProps = {
   title: string;
@@ -10,6 +11,8 @@ export type ProjectCardProps = {
   tags: string[];
   href: string;
   status: "live" | "coming-soon";
+  /** Lucide icon shown beside the title (and on the home page's 3D tile). */
+  icon?: ToolIcon;
 };
 
 export function ProjectCard({
@@ -18,8 +21,11 @@ export function ProjectCard({
   tags,
   href,
   status,
+  icon,
 }: ProjectCardProps) {
   const isLive = status === "live";
+  const Icon = icon ? TOOL_ICONS[icon] : null;
+  const tone = icon ? toolTone(icon) : undefined;
   const ref = useRef<HTMLDivElement>(null);
 
   function handleMouseMove(e: React.MouseEvent<HTMLDivElement>) {
@@ -44,9 +50,20 @@ export function ProjectCard({
       <div className="pointer-events-none absolute inset-x-0 -top-px h-px bg-gradient-to-r from-transparent via-brand-500/60 to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
 
       <div className="relative mb-3 flex items-start justify-between gap-3">
-        <h3 className="text-base font-semibold text-zinc-100 transition-colors group-hover:text-white">
-          {title}
-        </h3>
+        <div className="flex min-w-0 items-center gap-3">
+          {Icon && (
+            <span
+              aria-hidden
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border transition-transform duration-300 group-hover:-rotate-6 group-hover:scale-110"
+              style={{ color: tone, borderColor: `${tone}40`, backgroundColor: `${tone}14` }}
+            >
+              <Icon className="h-[18px] w-[18px]" strokeWidth={2} />
+            </span>
+          )}
+          <h3 className="text-base font-semibold text-zinc-100 transition-colors group-hover:text-white">
+            {title}
+          </h3>
+        </div>
         <span
           className={cn(
             "relative flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide",

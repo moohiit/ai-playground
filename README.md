@@ -6,9 +6,9 @@ Ten small GenAI tools in one Next.js app, plus Splitzy, an AI expense tracker th
 
 **Try it without signing up:** open the site, choose **Try the demo** on the sign-in screen and you get a private account with sample data. It is deleted after 24 hours.
 
-| The tools | Splitzy: this month | Splitzy: a group trip |
+| The home page | Splitzy: this month | Splitzy: a group trip |
 |---|---|---|
-| ![The home page lists the ten tools](docs/screenshots/home-tools.jpg) | ![Splitzy dashboard with this month's spending](docs/screenshots/splitzy-dashboard.jpg) | ![A group showing who owes whom](docs/screenshots/splitzy-group.jpg) |
+| ![The home page: the ten tools as tiles orbiting a glowing core](docs/screenshots/home.jpg) | ![Splitzy dashboard with this month's spending](docs/screenshots/splitzy-dashboard.jpg) | ![A group showing who owes whom](docs/screenshots/splitzy-group.jpg) |
 
 The Splitzy pictures show the demo account's sample data.
 
@@ -47,6 +47,7 @@ Splitzy is the largest part of the project and has its own client: an Expo (Reac
 - **Google Gemini** for text, vision and embeddings, called through one wrapper (`lib/llm.ts`).
 - **Expo SDK 58 / React Native 0.88** for the Splitzy app in `mobile/`.
 - Cloudinary for images, Resend for email, Web Push for browser notifications.
+- **The home page's 3D scene** is three.js through React Three Fiber 8: the ten tools as tiles orbiting a model core, each tile opening its tool. It loads after the page, only where WebGL works, pauses off screen and holds still for reduced motion; a flat picture stands in otherwise. Motion animates the cards, and Lucide supplies the icons.
 
 ### Running on a free tier
 
@@ -82,8 +83,11 @@ The other eight tools work without them.
 
 ```bash
 npm run typecheck            # TypeScript
+npm test                     # split maths, on the server's and the app's copy
 npm run build                # production build
 ```
+
+GitHub Actions runs the typecheck, the tests and the build, and the app's typecheck, on every push and pull request (`.github/workflows/ci.yml`).
 
 ### The Splitzy app
 
@@ -104,6 +108,8 @@ app/                 pages and API route handlers
 modules/             each tool's logic (prompts, schemas, service)
 lib/                 shared code: database, auth, Gemini wrapper, limits
 models/              shared Mongoose models
+components/home/     the home page's 3D scene and its fallback
+tests/               unit tests (npm test)
 mobile/              the Splitzy app (Expo)
 docs/PLAN.md         the plan the project started from
 ```
