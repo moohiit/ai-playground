@@ -195,13 +195,40 @@ export function itemSplitBreakdown(
 }
 
 /**
+ * Share `amount` out in whole cents, in proportion to `weights` (which must
+ * not all be zero). Everyone first gets their exact share rounded down; the
+ * cents left over go one each to the people whose shares were cut the most.
+ * So the parts sum to exactly `amount`, nobody is more than a cent from their
+ * exact share, and a zero weight gets exactly zero — never a stray cent, never
+ * a negative one. On a tie the later member gets the cent, which keeps an even
+ * three-way split of 100 at 33.33 / 33.33 / 33.34, as it always was.
+ *
+ * mobile/lib/splits.ts has an exact copy; tests/splits.test.ts checks the two
+ * agree.
+ */
+export function shareInCents(amount: number, weights: number[]): number[] {
+  const sign = amount < 0 ? -1 : 1;
+  const cents = Math.round(Math.abs(amount) * 100);
+  const weightTotal = weights.reduce((s, w) => s + w, 0);
+  const exact = weights.map((w) => (w / weightTotal) * cents);
+  // A hair of slack so floating point's 2.9999999 for 3 rounds down to 3.
+  const parts = exact.map((x) => Math.floor(x + 1e-7));
+  let left = cents - parts.reduce((s, p) => s + p, 0);
+  const order = exact
+    .map((x, i) => ({ i, cut: x - parts[i] }))
+    .sort((a, b) => b.cut - a.cut || b.i - a.i);
+  for (let k = 0; left > 0 && k < order.length; k++, left--) parts[order[k].i] += 1;
+  return parts.map((p) => (p === 0 ? 0 : (sign * p) / 100));
+}
+
+/**
  * Divide `amount` among `splitAmong`.
  *
- * Whatever the mode, the parts always sum to exactly `amount`: each part is
- * rounded to cents as it is allocated and the final member takes the residue,
- * so repeated rounding can never leave the group a cent short or over. For
- * `exact` the caller's numbers are authoritative (the schema already checks
- * they sum), so nothing is adjusted.
+ * For the proportional modes (equal, shares, percent) the parts sum to exactly
+ * `amount` and none is negative: see shareInCents. The last member used to
+ * take whatever rounding left over, which could be -0.01 (0.02 among four) or
+ * a cent for someone on 0%. For `exact` and `items` the values are already
+ * amounts (the schema checks exact ones sum), so nothing is adjusted.
  */
 export function calculateSplits(
   amount: number,
@@ -230,18 +257,8 @@ export function calculateSplits(
   const totalWeight = weights.reduce((s, w) => s + w, 0);
   // Every weight zero (or missing) would divide by zero; fall back to equal
   // rather than handing the whole amount to the last member.
-  const effective = totalWeight > 0 ? weights : splitAmong.map(() => 1);
-  const effectiveTotal = totalWeight > 0 ? totalWeight : splitAmong.length;
-
-  let allocated = 0;
-  return splitAmong.map((m, i) => {
-    const isLast = i === splitAmong.length - 1;
-    const amt = isLast
-      ? round2(amount - allocated)
-      : round2((effective[i] / effectiveTotal) * amount);
-    allocated = round2(allocated + amt);
-    return { memberId: m.memberId, name: m.name, amount: amt };
-  });
+  const parts = shareInCents(amount, totalWeight > 0 ? weights : splitAmong.map(() => 1));
+  return splitAmong.map((m, i) => ({ memberId: m.memberId, name: m.name, amount: parts[i] }));
 }
 
 /**

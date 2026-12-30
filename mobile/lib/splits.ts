@@ -7,10 +7,9 @@ export type SplitValue = { memberId: string; value: number };
  *
  * The server is authoritative — this exists so the add-expense form can show
  * what each member will owe as the user types, rather than after a round trip.
- * Keep the two in step: the rounding rule (each part rounded to cents as it is
- * allocated, the last member taking the residue) is what guarantees the parts
- * sum to exactly the amount, and a divergence here would quietly promise a
- * different division from the one that gets saved.
+ * Keep the two in step: a divergence here would quietly promise a different
+ * division from the one that gets saved. tests/splits.test.ts at the repo
+ * root runs both copies on the same inputs.
  */
 export function calculateSplits(
   amount: number,
@@ -37,18 +36,30 @@ export function calculateSplits(
     mode === "equal" ? 1 : Math.max(0, byId.get(m.memberId) ?? 0)
   );
   const totalWeight = weights.reduce((s, w) => s + w, 0);
-  const effective = totalWeight > 0 ? weights : splitAmong.map(() => 1);
-  const effectiveTotal = totalWeight > 0 ? totalWeight : splitAmong.length;
+  const parts = shareInCents(amount, totalWeight > 0 ? weights : splitAmong.map(() => 1));
+  return splitAmong.map((m, i) => ({ memberId: m.memberId, name: m.name, amount: parts[i] }));
+}
 
-  let allocated = 0;
-  return splitAmong.map((m, i) => {
-    const isLast = i === splitAmong.length - 1;
-    const amt = isLast
-      ? round2(amount - allocated)
-      : round2((effective[i] / effectiveTotal) * amount);
-    allocated = round2(allocated + amt);
-    return { memberId: m.memberId, name: m.name, amount: amt };
-  });
+/**
+ * Exact copy of shareInCents in modules/expense-tracker/balance.ts: share
+ * `amount` out in whole cents in proportion to `weights` — everyone's exact
+ * share rounded down, then the leftover cents one each to those cut the most
+ * (the later member on a tie). Parts sum to the amount, a zero weight gets
+ * zero, and nothing goes negative.
+ */
+export function shareInCents(amount: number, weights: number[]): number[] {
+  const sign = amount < 0 ? -1 : 1;
+  const cents = Math.round(Math.abs(amount) * 100);
+  const weightTotal = weights.reduce((s, w) => s + w, 0);
+  const exact = weights.map((w) => (w / weightTotal) * cents);
+  // A hair of slack so floating point's 2.9999999 for 3 rounds down to 3.
+  const parts = exact.map((x) => Math.floor(x + 1e-7));
+  let left = cents - parts.reduce((s, p) => s + p, 0);
+  const order = exact
+    .map((x, i) => ({ i, cut: x - parts[i] }))
+    .sort((a, b) => b.cut - a.cut || b.i - a.i);
+  for (let k = 0; left > 0 && k < order.length; k++, left--) parts[order[k].i] += 1;
+  return parts.map((p) => (p === 0 ? 0 : (sign * p) / 100));
 }
 
 // ── Split by item ────────────────────────────────────

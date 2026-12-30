@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
-    "db:reset": "npx tsx scripts/reset-db.ts"
+    "db:reset": "npx tsx scripts/reset-db.ts",
+    "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
     "@google/generative-ai": "^0.24.0",
