@@ -60,12 +60,14 @@ export function SheetFrame({
             accessibilityRole="button"
             accessibilityLabel="Close"
             onPress={onClose}
-            style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(2,3,10,0.62)" }]}
+            style={[StyleSheet.absoluteFill, { backgroundColor: theme.scrim }]}
           />
-          {/* The bottom corners sit below the screen edge, so only the top is rounded. */}
+          {/* The bottom corners sit below the screen edge, so only the top is rounded.
+              The pane follows the phone's scheme: it was always dark, which put the
+              light theme's near-black title on a near-black sheet. */}
           <Glass
             radius={RADIUS}
-            tint="rgba(12,13,28,0.92)"
+            tint={theme.glass.sheet}
             style={{
               maxHeight: "92%",
               marginBottom: -RADIUS,
@@ -82,7 +84,8 @@ export function SheetFrame({
                   height: 5,
                   borderRadius: 3,
                   marginTop: 8,
-                  backgroundColor: "rgba(255,255,255,0.22)",
+                  backgroundColor:
+                    theme.scheme === "light" ? "rgba(20,22,50,0.18)" : "rgba(255,255,255,0.22)",
                 }}
               />
               <View

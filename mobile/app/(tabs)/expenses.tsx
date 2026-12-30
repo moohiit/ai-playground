@@ -1091,6 +1091,9 @@ function DayHeader({
   const styles = STYLES[theme.scheme];
   const what = flow === "income" ? "received" : flow === "all" ? "net" : "spent";
   const amount = `${sign}${formatMoney(total, base)}`;
+  // A dark wash under dark-scheme ink; in light mode the pill is white frost,
+  // so the near-black date and total stay readable.
+  const pillTint = theme.scheme === "light" ? theme.glass.fillStrong : "rgba(8,9,20,0.55)";
   return (
     <View
       accessible
@@ -1104,10 +1107,10 @@ function DayHeader({
         paddingBottom: 8,
       }}
     >
-      <Glass native radius={theme.radius.pill} tint="rgba(8,9,20,0.55)" style={styles.dayPill}>
+      <Glass native radius={theme.radius.pill} tint={pillTint} style={styles.dayPill}>
         <Text style={{ color: theme.ink.primary, fontSize: 13, fontWeight: "700" }}>{title}</Text>
       </Glass>
-      <Glass native radius={theme.radius.pill} tint="rgba(8,9,20,0.55)" style={styles.dayPill}>
+      <Glass native radius={theme.radius.pill} tint={pillTint} style={styles.dayPill}>
         <Text style={{ color: tone, fontSize: 13, fontWeight: "700", fontVariant: ["tabular-nums"] }}>
           {amount}
         </Text>
