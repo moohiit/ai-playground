@@ -49,4 +49,7 @@ jobs:
           cache: npm
           cache-dependency-path: mobile/package-lock.json
       - run: npm ci --ignore-scripts
+      # `expo start` writes this git-ignored file; without it the typecheck
+      # has no declaration for the global.css import (and Expo's other types).
+      - run: echo '/// <reference types="expo/types" />' > expo-env.d.ts
       - run: npm run typecheck
