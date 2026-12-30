@@ -114,6 +114,13 @@ mobile/              the Splitzy app (Expo)
 docs/PLAN.md         the plan the project started from
 ```
 
+## More projects
+
+- [PrivateChat](https://github.com/moohiit/PrivateChat): one-to-one chat encrypted in the browser; the servers relay only ciphertext · [live demo](https://chat.mohitpatel.org/demo)
+- [ShopEase](https://github.com/moohiit/e-com-shop): multi-vendor marketplace with one-click shopper, seller and admin demos · [live](https://shopease.mohitpatel.org)
+- [SastaGram](https://github.com/moohiit/sastagram): social app with stories, polls and real-time chat · [live](https://sastagram.mohitpatel.org)
+- [Portfolio](https://github.com/moohiit/portfolio): every project above with its build story · [mohitpatel.org](https://mohitpatel.org)
+
 ## About
 
 Built by [Mohit Patel](https://mohitpatel.org). The privacy policy for Splitzy is at [/privacy](https://aiplayground.mohitpatel.org/privacy).
