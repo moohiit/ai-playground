@@ -8,12 +8,13 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 15;
 
-type Params = { params: { id: string } };
+type Params = { params: Promise<{ id: string }> };
 
 const schema = z.object({ name: z.string().min(1).max(60) }).strict();
 
 // Add a non-user (guest) member to a group by name — no account required.
-export async function POST(req: Request, { params }: Params) {
+export async function POST(req: Request, ctx: Params) {
+  const params = await ctx.params;
   try {
     const auth = await requireAuth(req);
     const body = await req.json().catch(() => null);

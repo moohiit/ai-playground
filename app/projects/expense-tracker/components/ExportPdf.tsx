@@ -82,7 +82,9 @@ export function ExportPdfButton({ summary, groupId, groupName, base, filters }: 
 
     try {
       const { default: jsPDF } = await import("jspdf");
-      await import("jspdf-autotable");
+      // jspdf-autotable 5 no longer adds doc.autoTable() on import by itself.
+      const { applyPlugin } = await import("jspdf-autotable");
+      applyPlugin(jsPDF);
 
       const doc = new jsPDF();
       const pageWidth = doc.internal.pageSize.getWidth();

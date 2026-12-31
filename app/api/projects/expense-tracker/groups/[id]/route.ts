@@ -8,9 +8,10 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 15;
 
-type Params = { params: { id: string } };
+type Params = { params: Promise<{ id: string }> };
 
-export async function GET(req: Request, { params }: Params) {
+export async function GET(req: Request, ctx: Params) {
+  const params = await ctx.params;
   try {
     const auth = await requireAuth(req);
     const group = await getGroup(params.id, auth);
@@ -20,7 +21,8 @@ export async function GET(req: Request, { params }: Params) {
   }
 }
 
-export async function PUT(req: Request, { params }: Params) {
+export async function PUT(req: Request, ctx: Params) {
+  const params = await ctx.params;
   try {
     const auth = await requireAuth(req);
     const body = await req.json().catch(() => null);
@@ -35,7 +37,8 @@ export async function PUT(req: Request, { params }: Params) {
   }
 }
 
-export async function DELETE(req: Request, { params }: Params) {
+export async function DELETE(req: Request, ctx: Params) {
+  const params = await ctx.params;
   try {
     const auth = await requireAuth(req);
     await deleteGroup(params.id, auth);

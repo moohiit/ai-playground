@@ -39,7 +39,7 @@ export const geminiScrapeSchema: Schema = {
 };
 
 export const scrapeResultSchema = z.object({
-  data: z.array(z.record(z.unknown())),
+  data: z.array(z.record(z.string(), z.unknown())),
   summary: z.string(),
   fieldNames: z.array(z.string()),
   itemCount: z.number(),

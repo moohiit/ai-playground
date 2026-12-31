@@ -89,11 +89,13 @@ export const addMemberSchema = z
 
 // Category is validated against the right set in a refine (depends on `direction`).
 const ALL_CATEGORIES = [...CATEGORIES, ...INCOME_CATEGORIES] as const;
+const DIRECTIONS = ["expense", "income"] as const;
+const SPLIT_MODES = ["equal", "shares", "exact", "percent", "items"] as const;
 
 const expenseObjectSchema = z
   .object({
     type: z.enum(["personal", "group"]),
-    direction: z.enum(["expense", "income"]).default("expense"),
+    direction: z.enum(DIRECTIONS).default("expense"),
     currency: z.enum(SUPPORTED_CURRENCIES).optional(),
     accountId: z.string().nullish(),
     groupId: z.string().optional(),
@@ -117,9 +119,7 @@ const expenseObjectSchema = z
     // default, so every existing caller keeps working untouched.
     // "items" derives each member's share from the receipt lines assigned to
     // them; the server computes the values, the client never sends them.
-    splitMode: z
-      .enum(["equal", "shares", "exact", "percent", "items"])
-      .default("equal"),
+    splitMode: z.enum(SPLIT_MODES).default("equal"),
     splitValues: z
       .array(
         z.object({
@@ -279,7 +279,14 @@ export const createExpenseSchema = expenseObjectSchema
 
 // PATCH: every field optional. Category/direction consistency is re-validated in the
 // service against the stored row, since a partial update may omit `direction`.
+// No defaults either: a field left out keeps its stored value. (zod 4's
+// .partial() keeps .default() values, which would turn an edited income into
+// an expense and reset a custom split to equal.)
 export const updateExpenseSchema = expenseObjectSchema
+  .extend({
+    direction: z.enum(DIRECTIONS).optional(),
+    splitMode: z.enum(SPLIT_MODES).optional(),
+  })
   .partial()
   .superRefine(refineDirectionCategory)
   .superRefine(refineSplitValues);

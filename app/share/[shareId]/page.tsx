@@ -4,7 +4,7 @@
 // is wrapped by AuthGate) so anyone with the link — including non-users — can
 // open it without signing in. Mirrors the in-app group "Settle Up" tab:
 // hero total, who-pays-whom plan, and the full paid/share/net calculation.
-import { useEffect, useState } from "react";
+import { use, useEffect, useState } from "react";
 import { formatMoney } from "../../../modules/expense-tracker/currencies";
 
 type Shared = {
@@ -16,12 +16,13 @@ type Shared = {
   settlements: { from: string; to: string; amount: number }[];
 };
 
-export default function SharePage({ params }: { params: { shareId: string } }) {
+export default function SharePage({ params }: { params: Promise<{ shareId: string }> }) {
+  const { shareId } = use(params);
   const [data, setData] = useState<Shared | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch(`/api/projects/expense-tracker/share/${params.shareId}`)
+    fetch(`/api/projects/expense-tracker/share/${shareId}`)
       .then(async (r) => {
         if (!r.ok)
           throw new Error(
@@ -31,7 +32,7 @@ export default function SharePage({ params }: { params: { shareId: string } }) {
       })
       .then(setData)
       .catch((e) => setError(e instanceof Error ? e.message : "Link not found"));
-  }, [params.shareId]);
+  }, [shareId]);
 
   const cur = data?.currency ?? "INR";
   const money = (n: number) => formatMoney(n, cur);

@@ -7,7 +7,8 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 15;
 
 // PUBLIC — no auth. Read-only "who owes whom" for a shared group link.
-export async function GET(_req: Request, { params }: { params: { shareId: string } }) {
+export async function GET(_req: Request, ctx: { params: Promise<{ shareId: string }> }) {
+  const params = await ctx.params;
   try {
     const data = await getSharedGroup(params.shareId);
     return NextResponse.json(data);

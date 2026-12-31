@@ -4,7 +4,7 @@ import { SchemaType, type Schema } from "@google/generative-ai";
 export const testCaseSchema = z.object({
   name: z.string().min(1),
   project: z.string().min(1),
-  input: z.record(z.unknown()),
+  input: z.record(z.string(), z.unknown()),
   expectedBehavior: z.string().min(5),
 });
 

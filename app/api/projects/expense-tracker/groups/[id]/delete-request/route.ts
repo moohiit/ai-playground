@@ -10,10 +10,11 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 15;
 
-type Params = { params: { id: string } };
+type Params = { params: Promise<{ id: string }> };
 
 /** A member asks the creator to delete the group. */
-export async function POST(req: Request, { params }: Params) {
+export async function POST(req: Request, ctx: Params) {
+  const params = await ctx.params;
   try {
     const auth = await requireAuth(req);
     const result = await requestGroupDeletion(params.id, auth);
@@ -24,7 +25,8 @@ export async function POST(req: Request, { params }: Params) {
 }
 
 /** Withdraw your own request; as the creator, dismiss them all. */
-export async function DELETE(req: Request, { params }: Params) {
+export async function DELETE(req: Request, ctx: Params) {
+  const params = await ctx.params;
   try {
     const auth = await requireAuth(req);
     const result = await clearGroupDeletionRequest(params.id, auth);

@@ -8,13 +8,14 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 15;
 
-type Params = { params: { id: string; guestId: string } };
+type Params = { params: Promise<{ id: string; guestId: string }> };
 
 const schema = z.object({ email: z.string().email("Enter a valid email") }).strict();
 
 // Invite the real person behind a guest. Accepting hands them the guest's
 // place and every expense recorded for that guest in this group.
-export async function POST(req: Request, { params }: Params) {
+export async function POST(req: Request, ctx: Params) {
+  const params = await ctx.params;
   try {
     const auth = await requireAuth(req);
     const body = await req.json().catch(() => null);

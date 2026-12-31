@@ -12,8 +12,9 @@ export const dynamic = "force-dynamic";
 
 export async function PATCH(
   req: Request,
-  { params }: { params: { id: string } }
+  ctx: { params: Promise<{ id: string }> }
 ) {
+  const params = await ctx.params;
   try {
     const auth = await requireAuth(req);
     const body = await req.json().catch(() => null);
@@ -31,8 +32,9 @@ export async function PATCH(
 
 export async function DELETE(
   req: Request,
-  { params }: { params: { id: string } }
+  ctx: { params: Promise<{ id: string }> }
 ) {
+  const params = await ctx.params;
   try {
     const auth = await requireAuth(req);
     return NextResponse.json(await deleteWarranty(params.id, auth));

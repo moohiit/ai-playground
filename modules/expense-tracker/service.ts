@@ -844,7 +844,7 @@ export async function respondToInvite(
         respondedAt: new Date(),
       },
     },
-    { new: true }
+    { returnDocument: "after" }
   );
   if (!invite) throw new Error("Invite not found (it may already be answered)");
 
@@ -1520,7 +1520,11 @@ export async function createExpense(
         paidBy: isGroup ? created.paidBy : null,
         splitAmong: isGroup ? created.splitAmong : [],
         // An item split is frozen as the amounts it produced.
-        splitMode: isGroup ? (itemsMode ? "exact" : created.splitMode ?? "equal") : "equal",
+        splitMode: !isGroup
+          ? "equal"
+          : created.splitMode === "items"
+            ? "exact"
+            : created.splitMode ?? "equal",
         splitValues: isGroup
           ? itemsMode
             ? (created.splits ?? []).map((sp) => ({ memberId: sp.memberId, value: sp.amount }))
@@ -3626,7 +3630,7 @@ export async function settlePersonal(auth: JWTPayload) {
 
   const unsettledFilter = {
     createdBy: auth.userId,
-    type: "personal",
+    type: "personal" as const,
     $or: [{ settledAt: null }, { settledAt: { $exists: false } }],
   };
 
@@ -3762,7 +3766,7 @@ export async function updatePrefs(input: UpdatePrefsInput, auth: JWTPayload) {
           pendingBaseCurrency: input.baseCurrency,
         },
       },
-      { new: true, upsert: true, setDefaultsOnInsert: true }
+      { returnDocument: "after", upsert: true, setDefaultsOnInsert: true }
     );
 
     await migrateBaseCurrency(auth.userId, prevBase, input.baseCurrency!);
@@ -3775,7 +3779,7 @@ export async function updatePrefs(input: UpdatePrefsInput, auth: JWTPayload) {
         ? { ...input, pendingBaseCurrency: null }
         : input,
     },
-    { new: true, upsert: true, setDefaultsOnInsert: true }
+    { returnDocument: "after", upsert: true, setDefaultsOnInsert: true }
   ).lean();
 
   return {
@@ -3837,7 +3841,8 @@ type BulkModel = {
   countDocuments(filter: Record<string, unknown>): Promise<number>;
   updateMany(
     filter: Record<string, unknown>,
-    update: Record<string, unknown>[]
+    update: Record<string, unknown>[],
+    options: { updatePipeline: true }
   ): Promise<unknown>;
 };
 
@@ -3883,9 +3888,12 @@ async function migrateBaseCurrency(
   // member changing their own base must not rewrite the group's history.
   for (const b of await buckets(Expense, { createdBy: userId, type: "personal" })) {
     const rate = await convert(1, b.currency, toBase);
-    await Expense.updateMany(b.match, [
-      { $set: { amountBase: { $round: [{ $multiply: ["$amount", rate] }, 2] } } },
-    ]);
+    // An update pipeline (it reads $amount); mongoose 9 refuses those unless asked.
+    await Expense.updateMany(
+      b.match,
+      [{ $set: { amountBase: { $round: [{ $multiply: ["$amount", rate] }, 2] } } }],
+      { updatePipeline: true }
+    );
   }
 
   // ── Documents stored directly in the base currency ──
@@ -3900,7 +3908,7 @@ async function migrateBaseCurrency(
           $round: [{ $multiply: [{ $ifNull: [`$${f}`, 0] }, rate] }, 2],
         };
       }
-      await model.updateMany(b.match, [{ $set: set }]);
+      await model.updateMany(b.match, [{ $set: set }], { updatePipeline: true });
     }
   };
 
@@ -4521,7 +4529,7 @@ export async function postRecurring(id: string, auth: JWTPayload) {
           : {}),
       },
     },
-    { new: true }
+    { returnDocument: "after" }
   );
   if (!claim) throw new Error("This occurrence was already posted");
   await createExpenseFromRule(rule, date);

@@ -8,8 +8,9 @@ export const dynamic = "force-dynamic";
 
 export async function DELETE(
   req: Request,
-  { params }: { params: { id: string } }
+  ctx: { params: Promise<{ id: string }> }
 ) {
+  const params = await ctx.params;
   try {
     const auth = await requireAuth(req);
     await deleteVideo({ userId: auth.userId, id: params.id });

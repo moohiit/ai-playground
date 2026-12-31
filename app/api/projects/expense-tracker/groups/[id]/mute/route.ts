@@ -8,10 +8,11 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 15;
 
-type Params = { params: { id: string } };
+type Params = { params: Promise<{ id: string }> };
 
 /** Switch pushes about this group's activity on or off for the caller. */
-export async function PUT(req: Request, { params }: Params) {
+export async function PUT(req: Request, ctx: Params) {
+  const params = await ctx.params;
   try {
     const auth = await requireAuth(req);
     const body = await req.json().catch(() => null);

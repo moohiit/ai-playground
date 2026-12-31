@@ -125,7 +125,7 @@ export async function PATCH(req: Request) {
     const user = await User.findByIdAndUpdate(
       auth.userId,
       { name: parsed.data.name.trim() },
-      { new: true }
+      { returnDocument: "after" }
     );
     if (!user) throw new ApiError(404, "User not found");
 

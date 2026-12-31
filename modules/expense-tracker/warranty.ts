@@ -145,7 +145,7 @@ export async function updateWarranty(
   const doc = await Warranty.findOneAndUpdate(
     { _id: toObjectId(id), userId: auth.userId },
     { $set },
-    { new: true }
+    { returnDocument: "after" }
   ).lean();
   if (!doc) throw new Error("Warranty not found");
   return { warranty: decorate(doc as Record<string, unknown>, new Date()) };
