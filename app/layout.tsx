@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { Providers } from "@/components/shared/Providers";
 import { SiteHeader } from "@/components/shared/SiteHeader";
@@ -33,6 +33,11 @@ export const metadata: Metadata = {
     title,
     description,
   },
+};
+
+// Tints the browser bar to the page background (the manifest is app/manifest.ts).
+export const viewport: Viewport = {
+  themeColor: "#05060a",
 };
 
 export default function RootLayout({

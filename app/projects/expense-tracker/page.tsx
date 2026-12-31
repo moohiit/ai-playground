@@ -26,6 +26,9 @@ export const metadata: Metadata = {
   // "black-translucent" always drew it white, unreadable over the light aurora.
   appleWebApp: { capable: true, title: "Splitzy", statusBarStyle: "default" },
   icons: { apple: "/icon-192.png" },
+  // Its own install manifest, so an installed Splitzy opens here and not on
+  // the playground's home page (app/manifest.ts).
+  manifest: "/splitzy.webmanifest",
   title: "Splitzy AI — Expense Tracker, Bill Split & Budget App",
   description:
     "Splitzy AI is a free AI expense tracker: scan receipts, split group bills, track money you've lent, set budgets and savings goals. On the web and Android.",
