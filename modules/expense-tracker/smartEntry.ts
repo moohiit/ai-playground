@@ -14,7 +14,7 @@
  * short warnings about anything left for them to pick.
  */
 import { completeJSON } from "@/lib/llm";
-import { SPLITZY_FALLBACK_MODELS, SPLITZY_MODEL } from "./aiModels";
+import { SPLITZY_FALLBACK_MODELS, SPLITZY_GEMINI_ONLY, SPLITZY_MODEL } from "./aiModels";
 import {
   CATEGORIES,
   INCOME_CATEGORIES,
@@ -718,6 +718,7 @@ const askGemini = (prompt: string) =>
     maxOutputTokens: 2048,
     model: SPLITZY_MODEL,
     fallbackModels: SPLITZY_FALLBACK_MODELS,
+    geminiOnly: SPLITZY_GEMINI_ONLY,
   });
 
 export async function parseSmartEntry(input: SmartEntryInput): Promise<SmartEntryResult> {

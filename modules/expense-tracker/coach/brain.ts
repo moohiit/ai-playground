@@ -33,7 +33,7 @@ import {
   type CoachQuery,
 } from "./dsl";
 import { loadActionContext, loadCoachGroups, runQuery, type CoachDataContext } from "./execute";
-import { SPLITZY_FALLBACK_MODELS, SPLITZY_MODEL } from "../aiModels";
+import { SPLITZY_FALLBACK_MODELS, SPLITZY_GEMINI_ONLY, SPLITZY_MODEL } from "../aiModels";
 import { scrubForLLM } from "./privacy";
 import type { CoachAction, CoachCard, QueryResult } from "./types";
 
@@ -111,6 +111,7 @@ async function plan(
       model: PLANNER_MODEL,
       disableThinking: true,
       fallbackModels: PLANNER_FALLBACKS,
+      geminiOnly: SPLITZY_GEMINI_ONLY,
       temperature: 0,
       maxOutputTokens: 1024,
       retryBudgetMs: PLANNER_BUDGET_MS,
@@ -232,6 +233,7 @@ export async function* coachTurn(
     system: scrubForLLM(system),
     model: ANSWER_MODEL,
     fallbackModels: ANSWER_FALLBACKS,
+    geminiOnly: SPLITZY_GEMINI_ONLY,
     temperature: 0.3,
     maxOutputTokens: 800,
     retryBudgetMs: ANSWER_BUDGET_MS,

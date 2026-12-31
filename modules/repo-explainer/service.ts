@@ -147,9 +147,8 @@ export async function analyzeRepo(repoUrl: string): Promise<{
       system: SYSTEM_PROMPT,
       maxOutputTokens: 8192,
       // Big prompts get shed with 503s on the free tier, and each model has its
-      // own 20 requests/day quota. Fall back once, keeping total attempts well
-      // inside the route's 60 s maxDuration.
-      fallbackModels: ["gemini-2.5-flash"],
+      // own daily quota. lib/llm's default fallbacks take over; this budget
+      // keeps total attempts well inside the route's 60 s maxDuration.
       retryBudgetMs: 30_000,
     }
   );

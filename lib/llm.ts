@@ -3,6 +3,13 @@ import {
   TaskType,
   type Schema,
 } from "@google/generative-ai";
+import {
+  fallbackComplete,
+  fallbackConfig,
+  fallbackStream,
+  fallbackStreamText,
+  type FallbackConfig,
+} from "./fallbackProvider";
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 
@@ -12,6 +19,14 @@ if (!GEMINI_API_KEY) {
 
 const DEFAULT_TEXT_MODEL = "gemini-2.5-flash-lite";
 const DEFAULT_VISION_MODEL = "gemini-2.5-flash-lite";
+/**
+ * Tried in order when a call names no fallbacks of its own. The free tier
+ * counts requests per model per day (AI Studio, 2026-12-25: 2.5 Flash-Lite
+ * 20, 3.5 Flash Lite 500, 2.5 Flash 20), so each one adds a fresh allowance.
+ * 2.5 Flash runs with thinking off as a fallback (see below). Pass
+ * `fallbackModels: []` to use the first model only.
+ */
+const DEFAULT_FALLBACK_MODELS = ["gemini-3.5-flash-lite", "gemini-2.5-flash"];
 const DEFAULT_EMBED_MODEL = "gemini-embedding-001";
 const DEFAULT_EMBED_DIMS = 768;
 
@@ -171,13 +186,73 @@ async function withModelFallback<T>(
   throw new Error("No Gemini model configured");
 }
 
+/** The first model, then its fallbacks (the default list if none are given), each once. */
+function modelChain(first: string, fallbacks: string[] | undefined): string[] {
+  return Array.from(new Set([first, ...(fallbacks ?? DEFAULT_FALLBACK_MODELS)]));
+}
+
+/**
+ * The second provider for this call, or null: not configured, or the caller
+ * keeps its data on Gemini (`geminiOnly`).
+ */
+function secondProvider(opts: { geminiOnly?: boolean }): FallbackConfig | null {
+  return opts.geminiOnly ? null : fallbackConfig();
+}
+
+/** Not worth starting the second provider with less of the retry budget left than this. */
+const PROVIDER_MIN_MS = 3000;
+
+/**
+ * withModelFallback, then the second provider (when there is one) if every
+ * Gemini model was busy or out of quota and there is time left; it gets the
+ * rest of the retry budget to start answering. If the provider fails too,
+ * the Gemini error is what the caller sees, so the message stays the
+ * friendly "busy" or "try again tomorrow".
+ */
+async function withFallback<T>(
+  models: string[],
+  run: (model: string, isFallback: boolean) => Promise<T>,
+  retryBudgetMs: number = DEFAULT_RETRY_BUDGET_MS,
+  provider: FallbackConfig | null,
+  runProvider: (cfg: FallbackConfig, msLeft: number) => Promise<T>
+): Promise<T> {
+  const started = Date.now();
+  try {
+    return await withModelFallback(models, run, retryBudgetMs);
+  } catch (err) {
+    if (!provider || !(err instanceof GeminiError)) throw err;
+    const msLeft = retryBudgetMs - (Date.now() - started);
+    if (msLeft < PROVIDER_MIN_MS) throw err;
+    console.warn(
+      `[llm] every Gemini model unavailable (${err.upstreamStatus}); trying ${provider.model} on the fallback provider`
+    );
+    try {
+      return await runProvider(provider, msLeft);
+    } catch (providerErr) {
+      console.error(
+        "[llm] fallback provider failed:",
+        providerErr instanceof Error ? providerErr.message : providerErr
+      );
+      throw err;
+    }
+  }
+}
+
+/** For tests: forget which models ran out of daily quota. */
+export function clearModelSkips(): void {
+  dailyQuotaSkipUntil.clear();
+}
+
 type CompleteOptions = {
   system?: string;
   maxOutputTokens?: number;
   temperature?: number;
   responseSchema?: Schema;
   model?: string;
-  /** Models to try, in order, when `model` is busy or out of quota. */
+  /**
+   * Models to try, in order, when `model` is busy or out of quota (default:
+   * DEFAULT_FALLBACK_MODELS; [] for none).
+   */
   fallbackModels?: string[];
   /**
    * Switch thinking off (thinkingBudget 0) on every model tried, not only on
@@ -189,6 +264,11 @@ type CompleteOptions = {
   retryBudgetMs?: number;
   /** Abort the request (and, for streamText, stop reading the stream). */
   signal?: AbortSignal;
+  /**
+   * Never send this prompt to the second provider (FALLBACK_LLM_*). For
+   * Splitzy: its privacy policy names Gemini as the only AI service.
+   */
+  geminiOnly?: boolean;
 };
 
 async function callGeminiRaw(
@@ -265,8 +345,8 @@ export async function complete(
   prompt: string,
   opts: CompleteOptions = {}
 ): Promise<string> {
-  const models = [opts.model ?? DEFAULT_TEXT_MODEL, ...(opts.fallbackModels ?? [])];
-  return withModelFallback(
+  const models = modelChain(opts.model ?? DEFAULT_TEXT_MODEL, opts.fallbackModels);
+  return withFallback(
     models,
     (model, isFallback) =>
       callGeminiRaw(
@@ -283,7 +363,18 @@ export async function complete(
         opts.retryBudgetMs,
         opts.signal
       ),
-    opts.retryBudgetMs
+    opts.retryBudgetMs,
+    secondProvider(opts),
+    (cfg, msLeft) =>
+      fallbackComplete(cfg, {
+        prompt,
+        system: opts.system,
+        temperature: opts.temperature,
+        maxOutputTokens: opts.maxOutputTokens,
+        responseSchema: opts.responseSchema,
+        signal: opts.signal,
+        timeoutMs: msLeft,
+      })
   );
 }
 
@@ -306,13 +397,15 @@ export async function* streamText(
   prompt: string,
   opts: Omit<CompleteOptions, "responseSchema"> = {}
 ): AsyncGenerator<string> {
-  // Fallback models (when given) are only tried while opening the stream: once
-  // text has started flowing, switching models would repeat or garble it.
-  const models = [opts.model ?? DEFAULT_TEXT_MODEL, ...(opts.fallbackModels ?? [])];
-  const res = await withModelFallback(
+  // Fallbacks (other models, then the second provider) are only tried while
+  // opening the stream: once text has started flowing, switching would repeat
+  // or garble it.
+  const models = modelChain(opts.model ?? DEFAULT_TEXT_MODEL, opts.fallbackModels);
+  const { res, fromProvider } = await withFallback(
     models,
-    (modelName, isFallback) =>
-      geminiFetch(
+    async (modelName, isFallback) => ({
+      fromProvider: false,
+      res: await geminiFetch(
         `${API_BASE}/${modelName}:streamGenerateContent?alt=sse&key=${GEMINI_API_KEY}`,
         {
           method: "POST",
@@ -333,7 +426,20 @@ export async function* streamText(
         "stream",
         opts.retryBudgetMs
       ),
-    opts.retryBudgetMs
+    }),
+    opts.retryBudgetMs,
+    secondProvider(opts),
+    async (cfg, msLeft) => ({
+      fromProvider: true,
+      res: await fallbackStream(cfg, {
+        prompt,
+        system: opts.system,
+        temperature: opts.temperature,
+        maxOutputTokens: opts.maxOutputTokens,
+        signal: opts.signal,
+        timeoutMs: msLeft,
+      }),
+    })
   );
 
   if (!res.body) throw new Error("Gemini stream error: empty response body");
@@ -358,9 +464,14 @@ export async function* streamText(
       for (const line of lines) {
         if (!line.startsWith("data:")) continue;
         const payload = line.slice(5).trim();
-        if (!payload) continue;
+        if (!payload || payload === "[DONE]") continue;
         try {
           const parsed = JSON.parse(payload);
+          if (fromProvider) {
+            const text = fallbackStreamText(parsed);
+            if (text) yield text;
+            continue;
+          }
           const parts: Array<{ text?: string }> =
             parsed?.candidates?.[0]?.content?.parts ?? [];
           for (const part of parts) {
@@ -401,7 +512,7 @@ type VisionInput = {
   maxOutputTokens?: number;
   /** The model to try first (default: the shared vision model). */
   model?: string;
-  /** Models to try, in order, when the vision model is busy or out of quota. */
+  /** Models to try, in order, when the vision model is busy or out of quota (default as for text). */
   fallbackModels?: string[];
 };
 
@@ -439,8 +550,9 @@ export async function vision(input: VisionInput): Promise<string> {
 
   // Same per-model daily buckets as text: a fallback keeps receipt scans
   // working when the first model's free allowance for the day is gone.
+  // Images never go to the second provider.
   return withModelFallback(
-    [input.model ?? DEFAULT_VISION_MODEL, ...(input.fallbackModels ?? [])],
+    modelChain(input.model ?? DEFAULT_VISION_MODEL, input.fallbackModels),
     (model, isFallback) =>
       callGeminiRaw(
         model,
