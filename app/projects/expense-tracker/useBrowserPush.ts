@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "../../../lib/authContext";
+import { deviceTimeZone } from "../../../lib/utils";
 import { showAlert } from "./dialog";
 
 /**
@@ -95,7 +96,7 @@ export function useBrowserPush() {
       const res = await authFetch("/api/push/web", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ subscription: sub.toJSON() }),
+        body: JSON.stringify({ subscription: sub.toJSON(), timeZone: deviceTimeZone() || undefined }),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));

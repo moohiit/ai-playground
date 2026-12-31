@@ -279,6 +279,11 @@ export type UserPrefsDoc = {
   upiId?: string | null;
   /** Monday's weekly AI check-in push. Missing (older rows) means on. */
   weeklyCheckinPush?: boolean;
+  /**
+   * IANA time zone ("Europe/London") the user's app or browser reported, so
+   * the weekly check-in comes on their own Monday. Missing means Asia/Kolkata.
+   */
+  timeZone?: string | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -296,6 +301,7 @@ const userPrefsSchema = new Schema<UserPrefsDoc>(
     weekStart: { type: Number, default: 1 },
     expoPushToken: { type: String, default: null },
     weeklyCheckinPush: { type: Boolean, default: true },
+    timeZone: { type: String, default: null },
   },
   { timestamps: true }
 );

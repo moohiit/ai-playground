@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useState } from "react";
 import { ArrowDown, ArrowUp, Lightbulb, MessageCircle, Minus, Sparkles, X } from "lucide-react";
-import { cn, localISODate } from "../../../../../lib/utils";
+import { cn, deviceTimeZone, localISODate } from "../../../../../lib/utils";
 import { useAuth } from "../../../../../lib/authContext";
 import { headlineMoney } from "../../ui";
 import { navigateTo } from "../shell/events";
@@ -96,7 +96,9 @@ export function CheckinCard() {
       };
     }
 
-    authFetch(`/api/projects/expense-tracker/checkin?today=${today}`)
+    authFetch(
+      `/api/projects/expense-tracker/checkin?today=${today}&tz=${encodeURIComponent(deviceTimeZone())}`
+    )
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (!d || !("checkin" in d)) return; // an error body: stay hidden

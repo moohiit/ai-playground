@@ -9,6 +9,17 @@ export function localISODate(d: Date = new Date()): string {
   return `${d.getFullYear()}-${m}-${day}`;
 }
 
+// This device's IANA time zone ("Asia/Kolkata"), or "" if it can't tell.
+// Sent with the check-in and push sign-up so Monday's push follows the
+// user's own clock.
+export function deviceTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone ?? "";
+  } catch {
+    return "";
+  }
+}
+
 // "2h ago" / "3d ago" — relative activity stamps for list rows.
 export function relativeTime(iso: string): string {
   const then = Date.parse(iso);

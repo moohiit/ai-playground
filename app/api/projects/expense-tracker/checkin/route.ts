@@ -6,6 +6,7 @@ import { logAiUsage } from "@/lib/usageLimit";
 import { isDemoUser } from "@/lib/demo";
 import { ensureCheckin } from "@/modules/expense-tracker/checkin/service";
 import { resolveToday } from "@/modules/expense-tracker/checkin/core";
+import { rememberTimeZone } from "@/modules/expense-tracker/timeZone";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,7 +16,8 @@ const PROJECT_SLUG = "expense-tracker";
 const ACTION = "checkin";
 
 // Last week's AI check-in for Home: { checkin } or { checkin: null } when last
-// week had too few expenses. `today` is the device's local date (YYYY-MM-DD).
+// week had too few expenses. `today` is the device's local date (YYYY-MM-DD)
+// and `tz` its IANA time zone, kept so Monday's push follows the user's clock.
 // The model is asked once per user per week and the result stored, so this
 // does not take a slot of the monthly AI allowance; calls are still logged.
 export async function GET(req: Request) {
@@ -29,11 +31,14 @@ export async function GET(req: Request) {
       throw new ApiError(429, "Too many check-in requests. Try again later.");
     }
 
-    const today = resolveToday(new URL(req.url).searchParams.get("today"));
+    const params = new URL(req.url).searchParams;
+    const today = resolveToday(params.get("today"));
     // This is the one AI call no allowance stands in front of, and Home makes
     // it by itself. A demo account gets the computed text instead of the
     // model's, or every visitor who tried the demo would cost a request.
     const useAi = !(await isDemoUser(auth.userId));
+    // A demo account gets no push, so its zone is never needed.
+    if (useAi) await rememberTimeZone(auth.userId, params.get("tz"));
     const { checkin, ai } = await ensureCheckin(auth, today, { ai: useAi, retryBudgetMs: 8000 });
 
     if (ai) {

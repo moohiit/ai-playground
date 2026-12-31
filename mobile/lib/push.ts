@@ -1,5 +1,6 @@
 import Constants, { ExecutionEnvironment } from "expo-constants";
 import { Platform } from "react-native";
+import { deviceTimeZone } from "./dates";
 
 // expo-notifications was removed from Expo Go in SDK 53. Lazy-require it only
 // in dev-client / production builds to avoid the side-effect crash in Expo Go.
@@ -64,7 +65,8 @@ export async function registerPushToken(
     await authFetch("/api/push/register", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token: tokenData.data }),
+      // The phone's time zone, so the weekly check-in comes on its Monday.
+      body: JSON.stringify({ token: tokenData.data, timeZone: deviceTimeZone() || undefined }),
     });
   } catch {
     // best-effort — never crash the app over push setup

@@ -4,7 +4,7 @@ import { UserPrefs, WebPushSubscription } from "../models";
 import { getPushConfigs, notifyWeeklyCheckin } from "../push";
 import { WeeklyCheckin } from "./model";
 import { authForUser, ensureCheckin } from "./service";
-import { firstSentence, isMondayIST, istDate, lastFullWeekStart } from "./core";
+import { firstSentence, lastFullWeekStart, mondayFor, mondaySomewhere } from "./core";
 
 /** Users looked at per run. Anyone not reached gets the check-in on Home instead. */
 const MAX_USERS = 100;
@@ -49,40 +49,54 @@ function shuffle<T>(xs: T[]): T[] {
 }
 
 /**
- * Monday mornings (IST): write last week's check-in for everyone who can get
- * a push and has not turned the weekly one off, and send it. Rides the daily
- * cron, which other jobs share, so it stops starting new users at `deadline`
- * (ms since epoch) and takes at most MAX_USERS. Each push is claimed on the
- * stored check-in first, so a second run the same day sends nothing twice.
+ * On each user's own Monday: write last week's check-in for everyone who can
+ * get a push and has not turned the weekly one off, and send it. The daily
+ * cron runs at 01:00 UTC, so it is Monday for people east of UTC-1 on its
+ * Monday run (06:30 in India) and for people west of it on its Tuesday run
+ * (Monday afternoon or evening in the Americas). The zone is the one stored
+ * in their prefs (see ../timeZone.ts), else India's.
+ *
+ * Rides the daily cron, which other jobs share, so it stops starting new
+ * users at `deadline` (ms since epoch) and takes at most MAX_USERS. Each push
+ * is claimed on the stored check-in first, so a second run the same day
+ * sends nothing twice.
  */
 export async function runWeeklyCheckinPush(
   now: Date,
   opts: { deadline: number }
 ): Promise<WeeklyCheckinRun> {
-  if (!isMondayIST(now)) return { ran: false, reason: "not Monday in IST" };
+  // Every user who is on a Monday right now is on this same date.
+  const monday = mondaySomewhere(now);
+  if (!monday) return { ran: false, reason: "not Monday in any time zone" };
+  const today: string = monday;
   await connectDB();
-  const today = istDate(now);
   const weekStart = lastFullWeekStart(today);
 
   // Reachable (a phone token or a subscribed browser) and not opted out.
   // A missing preference means on.
-  const [phoneUsers, webUserIds] = await Promise.all([
+  const [phonePrefs, webUserIds] = await Promise.all([
     UserPrefs.find({ expoPushToken: { $nin: [null, ""] }, weeklyCheckinPush: { $ne: false } })
-      .select("userId")
+      .select("userId timeZone")
       .lean(),
     WebPushSubscription.distinct("userId") as Promise<string[]>,
   ]);
+  const webPrefs = await UserPrefs.find({ userId: { $in: webUserIds } })
+    .select("userId timeZone weeklyCheckinPush")
+    .lean();
   const webOptedOut = new Set(
-    (
-      await UserPrefs.find({ userId: { $in: webUserIds }, weeklyCheckinPush: false })
-        .select("userId")
-        .lean()
-    ).map((p) => p.userId)
+    webPrefs.filter((p) => p.weeklyCheckinPush === false).map((p) => p.userId)
   );
-  const candidates = new Set<string>([
-    ...phoneUsers.map((p) => p.userId),
-    ...webUserIds.filter((id) => !webOptedOut.has(id)),
-  ]);
+  const timeZones = new Map<string, string | null | undefined>(
+    [...webPrefs, ...phonePrefs].map((p) => [p.userId, p.timeZone])
+  );
+  // Only those for whom it is Monday now; the rest are reached on the run
+  // that falls on their Monday.
+  const candidates = new Set<string>(
+    [
+      ...phonePrefs.map((p) => p.userId),
+      ...webUserIds.filter((id) => !webOptedOut.has(id)),
+    ].filter((id) => mondayFor(now, timeZones.get(id)) === today)
+  );
   const done = new Set(
     (await WeeklyCheckin.distinct("userId", {
       weekStart,

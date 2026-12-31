@@ -6,6 +6,7 @@ import { webPushPublicKey } from "@/modules/expense-tracker/webPush";
 import { requireAuth } from "@/lib/auth";
 import { ApiError, handleRouteError } from "@/lib/apiError";
 import { isDemoUser } from "@/lib/demo";
+import { rememberTimeZone } from "@/modules/expense-tracker/timeZone";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,6 +19,9 @@ const subscribeSchema = z
       endpoint: z.string().url().startsWith("https://").max(2000),
       keys: z.object({ p256dh: z.string().min(1).max(300), auth: z.string().min(1).max(300) }),
     }),
+    // The browser's IANA time zone, for the weekly check-in. Never a reason
+    // to refuse the subscription: anything odd is dropped.
+    timeZone: z.string().max(64).optional().catch(undefined),
   })
   .strict();
 
@@ -55,6 +59,7 @@ export async function POST(req: Request) {
       },
       { upsert: true, setDefaultsOnInsert: true }
     );
+    await rememberTimeZone(auth.userId, parsed.data.timeZone);
     return NextResponse.json({ ok: true }, { status: 201 });
   } catch (err) {
     return handleRouteError(err);

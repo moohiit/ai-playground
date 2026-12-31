@@ -1,6 +1,6 @@
 import { connectDB } from "@/lib/db";
 import { completeJSON, GeminiError } from "@/lib/llm";
-import { SPLITZY_FALLBACK_MODELS, SPLITZY_MODEL } from "../aiModels";
+import { SPLITZY_FALLBACK_MODELS, SPLITZY_GEMINI_ONLY, SPLITZY_MODEL } from "../aiModels";
 import type { JWTPayload } from "@/lib/auth";
 import { getSummary } from "../service";
 import { WeeklyCheckin, type WeeklyCheckinDoc } from "./model";
@@ -75,6 +75,7 @@ async function writeText(
       retryBudgetMs,
       model: SPLITZY_MODEL,
       fallbackModels: SPLITZY_FALLBACK_MODELS,
+      geminiOnly: SPLITZY_GEMINI_ONLY,
     });
     const text = acceptModelText(raw, facts);
     const latencyMs = Date.now() - started;
@@ -163,7 +164,7 @@ async function maybeUpgrade(
         generatedAt: new Date(),
       },
     },
-    { new: true }
+    { returnDocument: "after" }
   ).lean();
   return { doc: updated ?? doc, ai: written.ai };
 }
@@ -244,7 +245,7 @@ async function load(
     saved = await WeeklyCheckin.findOneAndUpdate(
       { userId, weekStart },
       { $setOnInsert: fresh },
-      { upsert: true, new: true, setDefaultsOnInsert: true }
+      { upsert: true, returnDocument: "after", setDefaultsOnInsert: true }
     ).lean();
   } catch (err) {
     if ((err as { code?: number }).code !== 11000) throw err;

@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from "react-native";
 import Animated, { FadeInDown, FadeOut } from "react-native-reanimated";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useAuth } from "../../lib/auth";
-import { localISODate } from "../../lib/dates";
+import { deviceTimeZone, localISODate } from "../../lib/dates";
 import { headlineMoney } from "../../lib/format";
 import { haptic } from "../../lib/haptics";
 import { useTheme, type Theme } from "../../lib/theme";
@@ -113,7 +113,9 @@ export function CheckinCard() {
       if (cache?.key === key) {
         show(cache.checkin);
       } else {
-        authFetch(`/api/projects/expense-tracker/checkin?today=${today}`)
+        authFetch(
+          `/api/projects/expense-tracker/checkin?today=${today}&tz=${encodeURIComponent(deviceTimeZone())}`
+        )
           .then((r) => (r.ok ? r.json() : null))
           .then((d) => {
             if (!d || !("checkin" in d)) return; // an error body: stay hidden

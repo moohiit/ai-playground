@@ -35,7 +35,6 @@ export const HEADLINE_MAX = 70;
 const BODY_MAX = 240;
 const TIP_MAX = 140;
 const DAY_MS = 86_400_000;
-const IST_OFFSET_MS = 5.5 * 3_600_000;
 
 // ── Dates ──────────────────────────────────────────
 
@@ -94,13 +93,70 @@ export function weekRanges(weekStart: string) {
   };
 }
 
-/** Today's date in India — the cron runs at 01:00 UTC, 06:30 IST. */
-export function istDate(now: Date = new Date()): string {
-  return isoDay(new Date(now.getTime() + IST_OFFSET_MS));
+// ── Time zones ─────────────────────────────────────
+
+/** For anyone whose time zone is not known: most users are in India. */
+export const DEFAULT_TIME_ZONE = "Asia/Kolkata";
+
+/** One date formatter per known zone: the cron asks for many users at once. */
+const dayFormats = new Map<string, Intl.DateTimeFormat>();
+
+function dayFormat(tz: unknown): Intl.DateTimeFormat | null {
+  if (typeof tz !== "string" || tz.length === 0 || tz.length > 64) return null;
+  const cached = dayFormats.get(tz);
+  if (cached) return cached;
+  try {
+    const f = new Intl.DateTimeFormat("en-US", {
+      timeZone: tz,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    dayFormats.set(tz, f);
+    return f;
+  } catch {
+    return null; // not a zone; not cached, so junk input cannot grow the map
+  }
 }
 
-export function isMondayIST(now: Date = new Date()): boolean {
-  return parseISODay(istDate(now))!.getUTCDay() === 1;
+/** An IANA time zone name this runtime knows, such as "Europe/London". */
+export function isTimeZone(tz: unknown): tz is string {
+  return dayFormat(tz) !== null;
+}
+
+/** The date (YYYY-MM-DD) it is in `timeZone` at `now`; an unknown zone counts as India. */
+export function localDate(now: Date, timeZone: string | null | undefined): string {
+  const parts = (dayFormat(timeZone) ?? dayFormat(DEFAULT_TIME_ZONE)!).formatToParts(now);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
+/**
+ * The Monday it is somewhere on Earth at `now`, or null. Clocks run from
+ * UTC-12 to UTC+14, so at most three dates are current at once and only one
+ * of them can be a Monday. The daily cron (01:00 UTC) finds one on its Monday
+ * and Tuesday runs: east of UTC-1 it is Monday on the first, west of it on
+ * the second.
+ */
+export function mondaySomewhere(now: Date): string | null {
+  const candidates = [-12, 0, 14].map((h) => isoDay(new Date(now.getTime() + h * 3_600_000)));
+  return candidates.find((d) => parseISODay(d)!.getUTCDay() === 1) ?? null;
+}
+
+/** The user's own date at `now` if it is a Monday there, else null. */
+export function mondayFor(now: Date, timeZone: string | null | undefined): string | null {
+  const day = localDate(now, timeZone);
+  return parseISODay(day)!.getUTCDay() === 1 ? day : null;
+}
+
+/**
+ * Which time zone to store for a user, or null to leave it as it is: the one
+ * the device reports, when it is a real zone and not already stored. Nothing
+ * is guessed from the IP address (the privacy policy says we do not collect
+ * location).
+ */
+export function timeZoneToStore(stored: string | null | undefined, device: unknown): string | null {
+  return isTimeZone(device) && device !== stored ? device : null;
 }
 
 // ── Numbers ────────────────────────────────────────

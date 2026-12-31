@@ -4,6 +4,7 @@ import { UserPrefs } from "@/modules/expense-tracker/models";
 import { requireAuth } from "@/lib/auth";
 import { handleRouteError } from "@/lib/apiError";
 import { isDemoUser } from "@/lib/demo";
+import { rememberTimeZone } from "@/modules/expense-tracker/timeZone";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,7 +13,8 @@ export async function POST(req: Request) {
   try {
     const auth = await requireAuth(req);
     const body = await req.json().catch(() => ({}));
-    const { token } = body as { token?: unknown };
+    // timeZone: the phone's IANA zone, for the weekly check-in (app builds after 1.18.1).
+    const { token, timeZone } = body as { token?: unknown; timeZone?: unknown };
     if (!token || typeof token !== "string") {
       return NextResponse.json({ error: "token required" }, { status: 400 });
     }
@@ -36,6 +38,7 @@ export async function POST(req: Request) {
       { $set: { expoPushToken: token } },
       { upsert: true, setDefaultsOnInsert: true }
     );
+    await rememberTimeZone(auth.userId, timeZone);
     return NextResponse.json({ ok: true });
   } catch (err) {
     return handleRouteError(err);

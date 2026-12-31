@@ -7,7 +7,7 @@ export const metadata: Metadata = {
     "Privacy policy for the Splitzy AI expense tracker: what we collect, how the AI features use it, who can see it, and how to delete it.",
 };
 
-const UPDATED = "December 25, 2026";
+const UPDATED = "December 31, 2026";
 const CONTACT = "pmohit645@gmail.com";
 
 export default function PrivacyPolicyPage() {
@@ -74,6 +74,8 @@ export default function PrivacyPolicyPage() {
             <li>
               <b>Notifications.</b> A push token for your phone, or a push
               subscription for your browser, if you turn notifications on.
+              Also your device&rsquo;s time zone setting, so the weekly
+              check-in arrives on your own Monday.
             </li>
             <li>
               <b>Error reports.</b> If the App hits an error, it sends us the
