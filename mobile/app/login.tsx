@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type Ref } from "react";
 import {
   AccessibilityInfo,
+  ActivityIndicator,
   Platform,
   Pressable,
   StyleSheet,
@@ -15,12 +16,13 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import { AuthApiError, useAuth } from "../lib/auth";
 import { AppBackground, GradientButton, KeyboardAwareScreen } from "../components/ui";
-import { Glass, GlassSegmented } from "../components/glass";
+import { Glass, GlassButton, GlassSegmented } from "../components/glass";
 import { haptic } from "../lib/haptics";
 import { useTheme } from "../lib/theme";
-import { ArrowLeft, HandCoins, MailCheck, type LucideIcon } from "../lib/icons";
+import { ArrowLeft, FlaskConical, HandCoins, MailCheck, type LucideIcon } from "../lib/icons";
 import { apiUrl } from "../lib/api";
-import { homeAfterSignIn } from "./onboarding";
+import { localISODate } from "../lib/dates";
+import { homeAfterSignIn, markOnboardingSeen } from "./onboarding";
 
 import { Tap } from "../components/Tap";
 type Mode = "login" | "register";
@@ -42,6 +44,8 @@ export default function LoginScreen() {
   const [otp, setOtp] = useState("");
   const [verifying, setVerifying] = useState(false);
   const [info, setInfo] = useState<string | null>(null);
+  const [demoLoading, setDemoLoading] = useState(false);
+  const [demoError, setDemoError] = useState<string | null>(null);
 
   const emailRef = useRef<TextInputInstance>(null);
   const passwordRef = useRef<TextInputInstance>(null);
@@ -95,6 +99,39 @@ export default function LoginScreen() {
         fail(err instanceof Error ? err.message : "Something went wrong");
       }
       setLoading(false);
+    }
+  }
+
+  // "Try the demo", as on the website: one tap, no form. The server makes a
+  // private account with sample data (deleted after 24 hours) and answers
+  // like a sign-in. What a demo account may not do is enforced there.
+  async function handleTryDemo() {
+    setError(null);
+    setDemoError(null);
+    setDemoLoading(true);
+    try {
+      const res = await fetch(apiUrl("/api/auth/demo"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        // The phone's own date, so the sample data is dated from its today.
+        body: JSON.stringify({ today: localISODate() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.token) {
+        throw new Error(data.error ?? "Couldn't start the demo. Please try again.");
+      }
+      // The sample data is the tour: go straight to Home, not the intro.
+      await markOnboardingSeen(data.user.id);
+      await applyAuth(data.token, {
+        userId: data.user.id,
+        email: data.user.email,
+        name: data.user.name,
+      });
+      // The focus effect above moves on once the session is set.
+    } catch (err) {
+      haptic.warning();
+      setDemoError(err instanceof Error ? err.message : "Couldn't start the demo. Please try again.");
+      setDemoLoading(false);
     }
   }
 
@@ -272,6 +309,26 @@ export default function LoginScreen() {
                 {mode === "login" && (
                   <TextLink label="Forgot password?" onPress={() => router.push("/forgot-password")} />
                 )}
+
+                <View style={[styles.divider, { backgroundColor: t.glass.stroke }]} />
+                <GlassButton
+                  size="lg"
+                  label={demoLoading ? "Setting up your demo…" : "Try the demo"}
+                  accessibilityLabel="Try the demo"
+                  icon={
+                    demoLoading ? (
+                      <ActivityIndicator color={t.ink.primary} />
+                    ) : (
+                      <FlaskConical size={18} color={t.accent.violet} strokeWidth={2.25} />
+                    )
+                  }
+                  disabled={demoLoading || loading}
+                  onPress={handleTryDemo}
+                />
+                <Text style={{ color: t.ink.muted, fontSize: 12, textAlign: "center" }}>
+                  No sign-up. You get sample data to play with; it is deleted after 24 hours.
+                </Text>
+                {demoError && <Notice tone="error" text={demoError} />}
               </>
             )}
           </Glass>
@@ -444,4 +501,5 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth * 2,
   },
   textLink: { minHeight: 44, alignItems: "center", justifyContent: "center" },
+  divider: { height: StyleSheet.hairlineWidth * 2, marginVertical: 2 },
 });

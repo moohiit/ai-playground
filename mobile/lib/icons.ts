@@ -50,6 +50,7 @@ export { default as UserMinus } from "lucide-react-native/icons/user-minus";
 export { default as UserRoundPlus } from "lucide-react-native/icons/user-round-plus";
 export { default as Dot } from "lucide-react-native/icons/dot";
 export { default as Sparkles } from "lucide-react-native/icons/sparkles";
+export { default as FlaskConical } from "lucide-react-native/icons/flask-conical";
 export { default as Camera } from "lucide-react-native/icons/camera";
 export { default as Lock } from "lucide-react-native/icons/lock";
 export { default as ChevronUp } from "lucide-react-native/icons/chevron-up";
