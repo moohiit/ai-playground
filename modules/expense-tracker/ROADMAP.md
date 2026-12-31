@@ -265,7 +265,19 @@ A feature is **done** only when all of these are true:
 
 ## 7. Changelog (append newest at top)
 
-- 2026-12-31 — **Dependencies up to date** *(not committed or released yet)*: Next.js 16 with
+- 2026-12-31 — **Open in the app, and a one-time app suggestion on Android.** *(web only; no app
+  build needed)* App links open Splitzy only from a link tapped somewhere else: a page already
+  open in the browser, a typed address or a bookmark stays in the browser. So on Android the
+  Splitzy page's Play button is now "Open in the Splitzy app", an `intent:` link naming the app:
+  it opens the app when installed and the Play Store listing when not (`androidApp.ts`; in-app
+  web views such as Instagram's get the Play listing, as they ignore `intent:` links). Android
+  visitors also get a one-time card, "Splitzy is on Android", with the same link: on the sign-in
+  page when it leads to Splitzy (every /projects page is signed-in only, so a first visit lands
+  there), and otherwise above the tab bar, held back while a sheet or the intro is open. Once
+  per browser (`splitzy-android-app-tip-seen`); tapping the header button counts too. iPhone
+  keeps its Add to Home Screen tip; computers get neither.
+
+- 2026-12-31 — **Dependencies up to date** *(live on the web 2026-12-31)*: Next.js 16 with
   React 19, mongoose 9, zod 4, jsPDF 4 with jspdf-autotable 5, unpdf 3; `npm audit` clean. Every
   API route keeps its path, method, auth and response shape (each route's status and JSON
   shape compared before and after). Code changes it needed: route handlers await `params`;
@@ -276,7 +288,7 @@ A feature is **done** only when all of these are true:
   "Invalid input: expected string, received undefined"); every custom message is the same.
 
 - 2026-12-31 — **Check-in on your own Monday, a demo in the app, an installable web app.**
-  *(not committed or released yet)* The weekly check-in push follows each user's time zone
+  *(web live 2026-12-31; the app part needs a build)* The weekly check-in push follows each user's time zone
   (D-12): both clients send it (`tz` on `GET /checkin`, `timeZone` on push sign-up) and the
   cron picks the users for whom it is Monday on each run, so the Americas get it on the Tuesday
   (UTC) run. The app's sign-in screen has "Try the demo", the same `POST /api/auth/demo` flow
