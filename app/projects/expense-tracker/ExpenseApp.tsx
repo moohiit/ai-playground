@@ -23,6 +23,7 @@ import { AddExpenseModal, type AddExpensePrefill } from "./components/AddExpense
 import { AddFab } from "./components/shell/AddFab";
 import { FirstRunIntro } from "./components/shell/FirstRunIntro";
 import { HomeScreenTip } from "./components/shell/HomeScreenTip";
+import { AndroidAppTip } from "./components/shell/AndroidAppTip";
 import { WhatsNew } from "./components/shell/WhatsNew";
 import { AppLock } from "./components/shell/AppLock";
 import { useAnySheetOpen } from "./components/shell/useAnySheetOpen";
@@ -412,6 +413,7 @@ export function ExpenseApp() {
         onVisibleChange={setIntroVisible}
       />
       <HomeScreenTip suppressed={anySheetOpen || moreOpen || !!addRequest || introVisible} />
+      <AndroidAppTip aboveTabBar suppressed={anySheetOpen || moreOpen || !!addRequest || introVisible} />
       {/* Once per release, on Home, for people who were already using Splitzy. */}
       <WhatsNew
         userId={user.userId}

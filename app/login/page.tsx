@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { FlaskConical, LoaderCircle } from "lucide-react";
 import { AuthApiError, useAuth } from "../../lib/authContext";
 import { cn } from "../../lib/utils";
+import { AndroidAppTip } from "../projects/expense-tracker/components/shell/AndroidAppTip";
 
 type Mode = "login" | "register";
 
@@ -86,6 +87,9 @@ function LoginContent() {
   const redirectParam = searchParams?.get("redirect") ?? null;
   const redirectTo =
     redirectParam && redirectParam.startsWith("/") ? redirectParam : "/";
+  // A first visit to Splitzy lands here (app/projects is signed-in only), so
+  // this is where Android visitors first hear about the app.
+  const forSplitzy = redirectTo.startsWith("/projects/expense-tracker");
 
   // ?mode=register opens on the register form. It is where the demo banner's
   // "Create your own account" points.
@@ -312,6 +316,7 @@ function LoginContent() {
   return (
     <>
       <AuthBackground />
+      {forSplitzy && <AndroidAppTip />}
       <AuthCard>
         <div className="mb-6 text-center">
           <BrandBadge />

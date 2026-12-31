@@ -1,10 +1,10 @@
 import Link from "next/link";
-import { ArrowLeft, Play } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import type { Metadata, Viewport } from "next";
 import { ExpenseApp } from "./ExpenseApp";
+import { PLAY_URL } from "./androidApp";
+import { OpenInAppButton } from "./components/shell/OpenInAppButton";
 
-const PLAY_URL =
-  "https://play.google.com/store/apps/details?id=com.moohiit.expensetracker";
 const PAGE_URL = "https://aiplayground.mohitpatel.org/projects/expense-tracker";
 
 // iPhone Safari: draw edge to edge (safe areas are padded in globals.css) and
@@ -115,15 +115,8 @@ export default function ExpenseTrackerPage() {
           AI, keep notes on money you&apos;ve lent, and stay on budget — on the
           web and Android.
         </p>
-        <a
-          href={PLAY_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex w-fit items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-2 text-sm font-semibold text-emerald-300 transition-colors hover:bg-emerald-500/20"
-        >
-          <Play aria-hidden="true" className="h-3.5 w-3.5 fill-current" />
-          Get Splitzy AI on Google Play
-        </a>
+        {/* On Android: opens the app, or the Play Store when it isn't installed. */}
+        <OpenInAppButton className="inline-flex w-fit items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-2 text-sm font-semibold text-emerald-300 transition-colors hover:bg-emerald-500/20" />
       </header>
 
       <ExpenseApp />
