@@ -14,6 +14,12 @@ export const maxDuration = 60;
 // is that first knock: Vercel Cron calls it once a day (see vercel.json) and
 // it requests each site's health URL, which starts the daytime loop.
 //
+// The sites keep each other awake only from 10:00 to 19:00 IST (04:30-13:30
+// UTC; backend/utils/keepAlive.js in each), so that two of them fit in
+// Render's 750 free hours a month. A Hobby cron fires somewhere within its
+// hour, so "0 5 * * *" lands between 10:30 and 11:30 IST: always inside that
+// window. A knock before 10:00 IST would only wake a site for 15 minutes.
+//
 // It lives here because this app is always on and already has a daily cron.
 // The old alarm was a scheduled GitHub workflow, which GitHub switched off
 // after 60 days without a commit and which fired hours late when it ran.
