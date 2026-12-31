@@ -41,26 +41,27 @@ Splitzy is the largest part of the project and has its own client: an Expo (Reac
 
 ## How it is built
 
-- **Next.js 14 (App Router), React 18, TypeScript, Tailwind CSS.** The pages and the API live in one project and deploy together on Vercel.
+- **Next.js 16 (App Router, Turbopack), React 19, TypeScript, Tailwind CSS.** The pages and the API live in one project and deploy together on Vercel.
 - **One module per tool.** Each tool's logic sits in `modules/<name>/` (prompts, schemas, service). The route handlers in `app/api/projects/<name>/` only check input and call the module.
 - **MongoDB Atlas** through Mongoose for users and data, with **Atlas Vector Search** for the two retrieval tools.
 - **Google Gemini** for text, vision and embeddings, called through one wrapper (`lib/llm.ts`).
 - **Expo SDK 58 / React Native 0.88** for the Splitzy app in `mobile/`.
 - Cloudinary for images, Resend for email, Web Push for browser notifications.
-- **The home page's 3D scene** is three.js through React Three Fiber 8: the ten tools as tiles orbiting a model core, each tile opening its tool. It loads after the page, only where WebGL works, pauses off screen and holds still for reduced motion; a flat picture stands in otherwise. Motion animates the cards, and Lucide supplies the icons.
+- **The home page's 3D scene** is three.js through React Three Fiber 9: the ten tools as tiles orbiting a model core, each tile opening its tool. It loads after the page, only where WebGL works, pauses off screen and holds still for reduced motion; a flat picture stands in otherwise. Motion animates the cards, and Lucide supplies the icons.
 
 ### Running on a free tier
 
 The whole thing runs on free plans, so the code is written to stay inside them:
 
-- **Model fallback.** When a Gemini model is busy or its daily quota is used up, the wrapper retries and then moves to the next model in the list.
+- **Model fallback.** The free tier counts requests per model per day, so when a Gemini model is busy or its daily quota is used up, the wrapper retries and then moves to the next model (2.5 Flash-Lite, then 3.5 Flash Lite, then 2.5 Flash). A model that is out for the day is skipped for 30 minutes.
+- **An optional second provider.** Set `FALLBACK_LLM_API_KEY` and `FALLBACK_LLM_MODEL` (and `FALLBACK_LLM_BASE_URL` for anything but Groq) and the text tools try any OpenAI-compatible endpoint, such as Groq, OpenRouter or Cloudflare Workers AI, once every Gemini model is out. Answers come back in the same shape. Receipt scans, embeddings and Splitzy stay on Gemini only.
 - **Per-user monthly limits** for every tool (`lib/limits.ts`), and a per-client rate limit on each AI route.
 - **Input validation** with Zod on every route, and structured (schema-constrained) model output wherever a tool needs data and not prose.
 - **Sessions that can be revoked.** Tokens carry a version number, so a password change signs every other device out.
 
 ## Run it locally
 
-You need Node.js 20 or newer, a MongoDB database (a free Atlas cluster works) and a Gemini API key.
+You need Node.js 20.19 or newer (22 is what CI uses), a MongoDB database (a free Atlas cluster works) and a Gemini API key.
 
 ```bash
 git clone https://github.com/moohiit/ai-playground.git
@@ -83,7 +84,8 @@ The other eight tools work without them.
 
 ```bash
 npm run typecheck            # TypeScript
-npm test                     # split maths, on the server's and the app's copy
+npm run lint                 # ESLint with the Next.js rules
+npm test                     # split maths, request schemas, AI fallback order, check-in time zones
 npm run build                # production build
 ```
 

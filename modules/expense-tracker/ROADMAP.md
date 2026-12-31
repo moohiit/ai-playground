@@ -256,12 +256,32 @@ A feature is **done** only when all of these are true:
 | D-10 | 2026-12-25 | **The coach reads real data through a fixed query language, and never writes.** A planner call picks lookups (`coach/dsl.ts`); the server runs them scoped to the caller (`coach/execute.ts`) and builds the cards from the results. Anything the coach "does" is a proposed request the client sends only after the user taps Confirm. | The model never sees raw rows it wasn't asked about, can't invent figures on a card, and can't change data by itself. | Active |
 | D-11 | 2026-12-25 | **Design for Gemini's free tier, which counts requests per model per day** (AI Studio, 2026-12-25: 500 on Gemini 3.5 Flash Lite, 20 each on 2.5 Flash-Lite and 2.5 Flash). Splitzy's AI calls use 3.5 Flash Lite first and fall back to the 2.5 models (`aiModels.ts`); 3.x models get no `thinkingBudget` (they reject it). The weekly check-in writes at most 60 with the model per cron run and the rest from computed text; system-written entries (`SYSTEM_AI_ACTIONS`) never count against a user's monthly allowance. Test against a mock (`GEMINI_API_BASE`), not the live API. The free tier lets Google use submitted content to improve its products, which the privacy policy states; a paid key would change that. | One user action must not use up the day's allowance, and a morning cron must not leave the interactive features dead until the reset. | Active |
 
+| D-12 | 2026-12-31 | **Splitzy's AI stays on Gemini only, and the weekly check-in follows the user's own time zone.** lib/llm can fall back to a second, OpenAI-compatible provider for the other playground tools, but Splitzy's calls pass `geminiOnly` (`SPLITZY_GEMINI_ONLY` in `aiModels.ts`). The check-in push goes out on the cron run that falls on each user's Monday, in the IANA zone their app or browser reports (`UserPrefs.timeZone`), else Asia/Kolkata; nothing is guessed from the IP address. | The privacy policy and the Play data safety form name Gemini as the only AI service and say no location is collected. A push about "last week" must not arrive before that week has ended where the user lives. | Active |
+
 > All Phase-1 / Phase-2 / AI-scope decisions resolved. **Cron caveat:** Hobby cron is once-daily, ±59min —
 > fine for batch bill posting, not time-critical work. Default new RecurringRules to `autoPost:false` until trusted.
 
 ---
 
 ## 7. Changelog (append newest at top)
+
+- 2026-12-31 — **Dependencies up to date** *(not committed or released yet)*: Next.js 16 with
+  React 19, mongoose 9, zod 4, jsPDF 4 with jspdf-autotable 5, unpdf 3; `npm audit` clean. Every
+  API route keeps its path, method, auth and response shape (each route's status and JSON
+  shape compared before and after). Code changes it needed: route handlers await `params`;
+  the base-currency switch marks its two update pipelines (`updatePipeline: true`); the PATCH
+  expense schema no longer fills in `direction`/`splitMode` defaults (zod 4's `.partial()`
+  keeps them, which would have turned an edited income into an expense); the PDF export calls
+  `applyPlugin` for autoTable. Zod's built-in error wording changed ("Required" now reads
+  "Invalid input: expected string, received undefined"); every custom message is the same.
+
+- 2026-12-31 — **Check-in on your own Monday, a demo in the app, an installable web app.**
+  *(not committed or released yet)* The weekly check-in push follows each user's time zone
+  (D-12): both clients send it (`tz` on `GET /checkin`, `timeZone` on push sign-up) and the
+  cron picks the users for whom it is Monday on each run, so the Americas get it on the Tuesday
+  (UTC) run. The app's sign-in screen has "Try the demo", the same `POST /api/auth/demo` flow
+  as the web; it needs an app build. The Splitzy page has its own web app manifest
+  (`public/splitzy.webmanifest`), so installing it from the browser opens Splitzy.
 
 - 2026-12-25 — **AI round: a coach that knows your data, and smarter entry.** *(branch
   `feat/ai-coach-and-smart-entry`; not yet released)*
