@@ -7,7 +7,7 @@ export const metadata: Metadata = {
     "Privacy policy for the Splitzy AI expense tracker: what we collect, how the AI features use it, who can see it, and how to delete it.",
 };
 
-const UPDATED = "December 31, 2026";
+const UPDATED = "January 1, 2027";
 const CONTACT = "pmohit645@gmail.com";
 
 export default function PrivacyPolicyPage() {
@@ -94,10 +94,12 @@ export default function PrivacyPolicyPage() {
             </li>
           </ul>
           <p className="mt-3">
-            We do <b>not</b> collect your location or contacts, and the App
-            contains no advertising or analytics trackers. The App does not
-            read your SMS inbox: it only sees a message when you paste or
-            share it yourself.
+            We do <b>not</b> collect your contacts or your precise location,
+            and the App contains no advertising trackers. The Android app has
+            no analytics. The web app counts page views with Vercel Web
+            Analytics, which records an approximate location (see
+            Third-party services). The App does not read your SMS inbox: it
+            only sees a message when you paste or share it yourself.
           </p>
         </Section>
 
@@ -227,7 +229,12 @@ export default function PrivacyPolicyPage() {
             </li>
             <li>
               <b>Vercel</b> hosts the web app and the servers the Android app
-              talks to.
+              talks to. On the web app, Vercel Web Analytics counts page
+              views without third-party cookies and without identifying you:
+              for each view it records the page&rsquo;s address (we remove
+              anything after a &ldquo;?&rdquo; and the id in share links), the
+              site you came from, an approximate location, and your browser,
+              operating system and device type.
             </li>
             <li>
               <b>Resend</b> delivers verification and password reset emails.

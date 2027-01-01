@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { Providers } from "@/components/shared/Providers";
 import { SiteHeader } from "@/components/shared/SiteHeader";
+import { SiteAnalytics } from "@/components/shared/SiteAnalytics";
 
 const rawAppUrl = process.env.APP_URL || "http://localhost:3000";
 const metadataBase = new URL(
@@ -66,6 +67,7 @@ export default function RootLayout({
             </footer>
           </div>
         </Providers>
+        <SiteAnalytics />
       </body>
     </html>
   );
