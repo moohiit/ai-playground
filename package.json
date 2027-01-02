@@ -9,7 +9,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "db:reset": "npx tsx scripts/reset-db.ts",
-    "test": "tsx --test tests/*.test.ts"
+    "test": "tsx --experimental-test-module-mocks --test tests/*.test.ts"
   },
   "dependencies": {
     "@google/generative-ai": "^0.24.0",

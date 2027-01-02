@@ -36,18 +36,13 @@ export async function POST(req: Request) {
     const email = parsed.data.email.toLowerCase();
     const user = await User.findOne({ email });
 
-    // Already verified — let them proceed (idempotent).
+    // Already verified: there is no code left to check, so this route must not
+    // sign anyone in. (It used to return a session here without looking at the
+    // code, which let anyone who knew a verified email take over the account.)
+    // Both login screens show this message; the person signs in with their
+    // password instead.
     if (user?.emailVerified) {
-      const jwt = signToken({
-        userId: user._id.toString(),
-        email: user.email,
-        name: user.name,
-        tv: user.tokenVersion ?? 0,
-      });
-      return NextResponse.json({
-        token: jwt,
-        user: { id: user._id.toString(), name: user.name, email: user.email },
-      });
+      throw new ApiError(400, "This email is already verified. Sign in with your password.");
     }
 
     if (
