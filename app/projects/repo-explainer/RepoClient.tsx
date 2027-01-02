@@ -2,12 +2,14 @@
 
 import { useState, type FormEvent } from "react";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/lib/authContext";
 import type { RepoAnalysis } from "@/modules/repo-explainer/schemas";
 
 type Status = "idle" | "analyzing" | "done" | "error";
 type Meta = { owner: string; repo: string; fileCount: number; analyzedFiles: string[] };
 
 export function RepoClient() {
+  const { authFetch } = useAuth();
   const [url, setUrl] = useState("");
   const [status, setStatus] = useState<Status>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -23,7 +25,7 @@ export function RepoClient() {
     setMeta(null);
 
     try {
-      const res = await fetch("/api/projects/repo-explainer/analyze", {
+      const res = await authFetch("/api/projects/repo-explainer/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ repoUrl: url.trim() }),

@@ -2,11 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/lib/authContext";
 import type { SuiteResult, EvalResult } from "@/modules/eval-harness/schemas";
 
 type Status = "idle" | "running" | "done" | "error";
 
 export function EvalClient() {
+  const { authFetch } = useAuth();
   const [projects, setProjects] = useState<string[]>([]);
   const [selected, setSelected] = useState("");
   const [status, setStatus] = useState<Status>("idle");
@@ -29,7 +31,7 @@ export function EvalClient() {
     setResult(null);
 
     try {
-      const res = await fetch("/api/projects/eval-harness/run", {
+      const res = await authFetch("/api/projects/eval-harness/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ projectSlug: selected }),

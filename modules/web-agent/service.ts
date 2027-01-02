@@ -6,46 +6,7 @@ import {
   type ScrapeResult,
 } from "./schemas";
 import { SYSTEM_PROMPT, buildScrapePrompt } from "./prompts";
-
-const BLOCKED_HOSTS = [
-  "localhost",
-  "127.0.0.1",
-  "0.0.0.0",
-  "[::1]",
-  "metadata.google.internal",
-  "169.254.169.254",
-];
-
-const BLOCKED_HOST_PATTERNS = [
-  /^10\.\d+\.\d+\.\d+$/,
-  /^172\.(1[6-9]|2\d|3[01])\.\d+\.\d+$/,
-  /^192\.168\.\d+\.\d+$/,
-  /\.internal$/,
-  /\.local$/,
-];
-
-function validateUrl(url: string): void {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw new Error("Invalid URL");
-  }
-
-  if (!["http:", "https:"].includes(parsed.protocol)) {
-    throw new Error("Only HTTP and HTTPS URLs are allowed");
-  }
-
-  const host = parsed.hostname.toLowerCase();
-
-  if (BLOCKED_HOSTS.includes(host)) {
-    throw new Error("This URL points to a restricted address");
-  }
-
-  if (BLOCKED_HOST_PATTERNS.some((p) => p.test(host))) {
-    throw new Error("This URL points to a private network address");
-  }
-}
+import { fetchPublicPage } from "./safeFetch";
 
 function stripHtml(html: string): string {
   let cleaned = html
@@ -67,29 +28,14 @@ function stripHtml(html: string): string {
 }
 
 export async function scrapeUrl(input: ScrapeInput): Promise<ScrapeResult> {
-  validateUrl(input.url);
-
-  const res = await fetch(input.url, {
-    headers: {
-      "User-Agent":
-        "Mozilla/5.0 (compatible; AIPlayground/1.0; +https://github.com)",
-      Accept: "text/html",
-    },
-    signal: AbortSignal.timeout(15_000),
+  // Checks every hop against private addresses, follows redirects itself,
+  // and stops at 2 MB and 15 seconds (see safeFetch.ts).
+  const page = await fetchPublicPage(input.url, {
+    maxBytes: 2 * 1024 * 1024,
+    timeoutMs: 15_000,
+    accept: ["text/html", "text/plain"],
   });
-
-  if (!res.ok) {
-    throw new Error(`Failed to fetch URL: ${res.status} ${res.statusText}`);
-  }
-
-  const contentType = res.headers.get("content-type") ?? "";
-  if (!contentType.includes("text/html") && !contentType.includes("text/plain")) {
-    throw new Error(
-      `URL returned ${contentType}. Only HTML pages are supported.`
-    );
-  }
-
-  const html = await res.text();
+  const html = page.text;
   const stripped = stripHtml(html);
 
   const raw = await completeJSON<unknown>(

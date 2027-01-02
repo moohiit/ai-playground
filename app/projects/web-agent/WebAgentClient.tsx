@@ -2,11 +2,13 @@
 
 import { useState, type FormEvent } from "react";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/lib/authContext";
 import type { ScrapeResult } from "@/modules/web-agent/schemas";
 
 type Status = "idle" | "scraping" | "done" | "error";
 
 export function WebAgentClient() {
+  const { authFetch } = useAuth();
   const [url, setUrl] = useState("");
   const [instruction, setInstruction] = useState("");
   const [status, setStatus] = useState<Status>("idle");
@@ -22,7 +24,7 @@ export function WebAgentClient() {
     setResult(null);
 
     try {
-      const res = await fetch("/api/projects/web-agent/scrape", {
+      const res = await authFetch("/api/projects/web-agent/scrape", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: url.trim(), instruction: instruction.trim() }),

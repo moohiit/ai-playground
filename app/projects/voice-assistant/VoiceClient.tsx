@@ -2,11 +2,13 @@
 
 import { useState, useRef, useEffect } from "react";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/lib/authContext";
 
 type Message = { role: "user" | "assistant"; content: string };
 type Status = "idle" | "listening" | "thinking" | "speaking";
 
 export function VoiceClient() {
+  const { authFetch } = useAuth();
   const [messages, setMessages] = useState<Message[]>([]);
   const [status, setStatus] = useState<Status>("idle");
   const [transcript, setTranscript] = useState("");
@@ -77,7 +79,7 @@ export function VoiceClient() {
     setError(null);
 
     try {
-      const res = await fetch("/api/projects/voice-assistant/chat", {
+      const res = await authFetch("/api/projects/voice-assistant/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

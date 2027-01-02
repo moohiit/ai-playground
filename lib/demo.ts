@@ -40,6 +40,10 @@ export const DEMO_AI_LIMITS: Record<ProjectSlug, number> = {
   "content-generator": 2,
   "pdf-chat": 6,
   "youtube-qa": 3,
+  "repo-explainer": 2,
+  "web-agent": 3,
+  "voice-assistant": 10,
+  "eval-harness": 1,
 };
 
 export const DEMO_NO_REGISTERED_PEOPLE =

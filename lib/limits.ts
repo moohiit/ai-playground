@@ -5,6 +5,10 @@ export const PROJECT_SLUGS = [
   "content-generator",
   "pdf-chat",
   "youtube-qa",
+  "repo-explainer",
+  "web-agent",
+  "voice-assistant",
+  "eval-harness",
 ] as const;
 
 export type ProjectSlug = (typeof PROJECT_SLUGS)[number];
@@ -16,6 +20,11 @@ export const DEFAULT_MONTHLY_REQUEST_LIMITS: Record<ProjectSlug, number> = {
   "content-generator": 30,
   "pdf-chat": 80,
   "youtube-qa": 80,
+  "repo-explainer": 30,
+  "web-agent": 40,
+  "voice-assistant": 100,
+  // One run asks the model about twice per test case in the suite.
+  "eval-harness": 10,
 };
 
 export const PROJECT_LABELS: Record<ProjectSlug, string> = {
@@ -25,6 +34,10 @@ export const PROJECT_LABELS: Record<ProjectSlug, string> = {
   "content-generator": "Content Generator",
   "pdf-chat": "PDF Chat",
   "youtube-qa": "YouTube Q&A",
+  "repo-explainer": "Repo Explainer",
+  "web-agent": "Web Scraping Agent",
+  "voice-assistant": "Voice Assistant",
+  "eval-harness": "LLM Eval Harness",
 };
 
 /**
